@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package profile.v1;
+
+option go_package = "ms2/gen/profile/v1;profilev1";
+
+message Profile {
+  string user_id = 1;
+  string nickname = 2;
+  string bio = 3;
+  string avatar_url = 4;
+  string created_at = 5;
+  string updated_at = 6;
+}
+
+message GetProfileRequest {
+  string user_id = 1;
+}
+
+message GetProfileResponse {
+  Profile profile = 1;
+}
+
+message UpdateProfileRequest {
+  string user_id = 1;
+  string nickname = 2;
+  string bio = 3;
+  string avatar_url = 4;
+}
+
+message UpdateProfileResponse {
+  Profile profile = 1;
+}
+
+service ProfileService {
+  rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
+  rpc UpdateProfile(UpdateProfileRequest) returns (UpdateProfileResponse);
+}

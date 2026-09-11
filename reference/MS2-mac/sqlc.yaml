@@ -1,0 +1,37 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    schema: "deployments/migrations/000001_init_schema.sql"
+    queries: "internal/gateway/db/query.sql"
+    gen:
+      go:
+        package: "db"
+        out: "internal/gateway/db"
+        sql_package: "pgx/v5"
+        emit_json_tags: true
+        emit_prepared_queries: false
+        emit_interface: true
+
+  - engine: "postgresql"
+    schema: "deployments/migrations/000001_init_schema.sql"
+    queries: "internal/profile/db/query.sql"
+    gen:
+      go:
+        package: "db"
+        out: "internal/profile/db"
+        sql_package: "pgx/v5"
+        emit_json_tags: true
+        emit_prepared_queries: false
+        emit_interface: true
+
+  - engine: "postgresql"
+    schema: "deployments/migrations/000001_init_schema.sql"
+    queries: "internal/billing/db/query.sql"
+    gen:
+      go:
+        package: "db"
+        out: "internal/billing/db"
+        sql_package: "pgx/v5"
+        emit_json_tags: true
+        emit_prepared_queries: false
+        emit_interface: true

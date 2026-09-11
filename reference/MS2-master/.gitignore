@@ -1,0 +1,28 @@
+# Binaries
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Dependency logs
+*_deps.txt
+*_all_deps.txt
+*_only_deps.txt
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Go
+vendor/
+*.test
+*.out
+cover.out
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo

@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package payment.v1;
+
+option go_package = "ms2/internal/gen/proto/payment/v1;paymentv1";
+
+service PaymentService {
+  rpc ProcessPayment(ProcessPaymentRequest) returns (ProcessPaymentResponse);
+  rpc ChargeWallet(ChargeWalletRequest) returns (ChargeWalletResponse);
+  rpc PurchaseProduct(PurchaseProductRequest) returns (PurchaseProductResponse);
+}
+
+message ProcessPaymentRequest {
+  string request_id = 1;
+  double amount = 2;
+  string user_id = 3;
+}
+
+message ProcessPaymentResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message ChargeWalletRequest {
+  string user_id = 1;
+  double amount = 2;
+  string request_id = 3;
+}
+
+message ChargeWalletResponse {
+  bool success = 1;
+  double new_balance = 2;
+}
+
+message PurchaseProductRequest {
+  string user_id = 1;
+  string product_id = 2;
+  double price = 3;
+  string request_id = 4;
+}
+
+message PurchaseProductResponse {
+  bool success = 1;
+  string transaction_id = 2;
+}
+

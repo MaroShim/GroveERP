@@ -1,0 +1,38 @@
+# Binaries
+bin/
+**/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# External large reference repositories
+reference/erpnext/
+
+# Test and coverage
+*.out
+*.test
+*.prof
+
+# Architecture & Local Environment
+.env
+.env.local
+*.log
+
+# Docker Volumes & Local DB data
+pb_data/
+*.db
+*.sqlite
+*.sqlite-journal
+
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+
+# Temporary files
+tmp/
+scratch/

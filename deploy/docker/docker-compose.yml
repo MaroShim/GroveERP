@@ -1,0 +1,130 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL 16 (Primary SSOT Storage)
+  postgres:
+    image: postgres:16-alpine
+    container_name: grove-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: grove_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - grove_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d grove_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - grove-net
+
+  # 2. MariaDB 11 (Dual Storage Support Verification)
+  mariadb:
+    image: mariadb:11.4
+    container_name: grove-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: rootpassword
+      MARIADB_DATABASE: grove_db
+      MARIADB_USER: grove
+      MARIADB_PASSWORD: grovepassword
+    ports:
+      - "3306:3306"
+    volumes:
+      - grove_mariadb_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - grove-net
+
+  # 3. Valkey (High-Performance L1/L2 Cache & Distributed Lock)
+  valkey:
+    image: valkey/valkey:7.2-alpine
+    container_name: grove-valkey
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - grove_valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - grove-net
+
+  # 4. NATS JetStream (Asynchronous Domain Event Streaming)
+  nats:
+    image: nats:2.10-alpine
+    container_name: grove-nats
+    restart: unless-stopped
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222" # NATS Client
+      - "8222:8222" # NATS Monitoring / HTTP Management
+    volumes:
+      - grove_nats_data:/data
+    networks:
+      - grove-net
+
+  # 5. HashiCorp Consul (Service Discovery & Health Check)
+  consul:
+    image: hashicorp/consul:1.18
+    container_name: grove-consul
+    restart: unless-stopped
+    command: ["agent", "-dev", "-client=0.0.0.0", "-ui"]
+    ports:
+      - "8500:8500"
+    networks:
+      - grove-net
+
+  # 6. Traefik v3 (Edge Ingress Router & Load Balancer)
+  traefik:
+    image: traefik:v3.0
+    container_name: grove-traefik
+    restart: unless-stopped
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "80:80"
+      - "8081:8080" # Traefik Web UI Dashboard
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - grove-net
+
+  # 7. PocketBase (Isolated IdP & Web Admin UI)
+  pocketbase:
+    image: ghcr.io/muchobien/pocketbase:latest
+    container_name: grove-pocketbase
+    restart: unless-stopped
+    command: ["serve", "--http=0.0.0.0:8090", "--dir=/pb_data"]
+    ports:
+      - "8090:8090"
+    volumes:
+      - grove_pb_data:/pb_data
+    networks:
+      - grove-net
+
+networks:
+  grove-net:
+    driver: bridge
+
+volumes:
+  grove_postgres_data:
+  grove_mariadb_data:
+  grove_valkey_data:
+  grove_nats_data:
+  grove_pb_data:

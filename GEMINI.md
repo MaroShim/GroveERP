@@ -1,0 +1,159 @@
+# Grove Ground Rules & Engineering Guidelines
+
+> Project Motto: Grow services together
+> Core Architecture: Cloud-Native Hybrid Microservice Platform in Go
+
+---
+
+## 1. Project Overview & Philosophy
+
+Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, Consul)를 결합한 고성능 클라우드 네이티브 마이크로서비스 ERP 플랫폼입니다.
+
+- Philosophy: Develop as a Monolith, Deploy as Microservices (하이브리드 브릿지 패턴)
+- Code Toggle: 비즈니스 로직 수정 없이 설정 하나(APP_MODE=monolith vs microservice)로 인메모리 함수 호출(0ms)과 분산 RPC 네트워크 호출을 투명하게 전환합니다.
+
+---
+
+## 2. Core Ground Rules
+
+### Rule 1. PocketBase 격리 IdP 원칙 (선택지 A)
+- 목적: 초기 부트스트랩 단계에서 브라우저 기반 관리자 화면(/_/)과 인증 UI를 즉시 활용하여 빠른 시각적 피드백을 확보합니다.
+- 엄격한 경계 준수:
+  1. PocketBase의 내장 SQLite에는 오직 계정(이메일, 비밀번호, 역할) 및 토큰 발급 관련 메타데이터만 보관합니다.
+  2. ERP 비즈니스 데이터(주문, 재고, 품목, 회계 분개 등)는 절대로 PocketBase SQLite에 저장하지 않습니다.
+  3. Hertz Gateway는 PocketBase 소스나 DB를 직접 참조하지 않고, 발급된 JWT 서명 검증만 수행하여 완전한 결합도 분리를 유지합니다.
+
+### Rule 2. RDBMS 단일 진실 공급원 (SSOT) 및 듀얼 스토리지 지원
+- 모든 ERP 비즈니스 도메인 데이터와 거래 불변 원장(Ledger)은 PostgreSQL 또는 MariaDB에만 영속화합니다.
+- Repository 인터페이스 기반 의존성 역전(DIP):
+  - 도메인 서비스는 RDBMS 구현체를 직접 참조하지 않고 OrderRepository, InventoryRepository 등의 순수 Go 인터페이스만 의존합니다.
+- sqlc 멀티 엔진:
+  - sqlc.yaml에서 PostgreSQL(pgx/v5)과 MariaDB(mysql) 코드를 각각 생성합니다.
+  - 런타임 환경변수(DB_DRIVER=postgres | mariadb)로 재컴파일 없이 스토리지를 교체할 수 있어야 합니다.
+
+### Rule 3. goose DB 마이그레이션 및 //go:embed 원칙
+- 마이그레이션 도구는 goose로 일원화합니다.
+- DDL 파일은 //go:embed를 통해 단일 Go 바이너리에 내장하여, 앱 실행 시 DB 자동 마이그레이션을 지원합니다.
+- 디렉터리 분리 규칙:
+  - internal/db/migrations/postgres/*.sql (PostgreSQL 방언)
+  - internal/db/migrations/mariadb/*.sql (MariaDB 방언)
+- 단일 파일 내 +goose Up 및 +goose Down을 함께 관리합니다.
+
+### Rule 4. IDL Protobuf 단일 진실 공급원 (SSOT) 원칙
+- 모든 서비스 인터페이스와 데이터 모델은 Protobuf로 통일합니다.
+- Thrift 이중 작성을 금지하며, idl/proto/*.proto 파일 하나로부터 다음을 동시 생성합니다:
+  1. 내부 초고속 RPC 스텁: Kitex Netpoll RPC (kitex -type protobuf)
+  2. 외부 표준 gRPC 스텁: grpc-go
+- 빌드 자동화: grove idl gen 명령으로 일괄 생성합니다.
+
+### Rule 5. 네트워크 계층 분리 및 shmipc-go Fallback 원칙
+- 외부 통신:
+  - Ingress: Traefik (Consul 태그 기반 동적 라우팅)
+  - REST: Hertz (Netpoll I/O 멀티플렉싱 + Sonic SIMD JSON)
+  - External gRPC: grpc-go
+- 내부 통신:
+  - Kitex Netpoll RPC
+- Local IPC 환경 적응:
+  - 로컬 개발 환경(macOS): Unix Domain Socket(UDS) 또는 Loopback TCP로 개발 생산성 보장.
+  - 프로덕션 배포(Linux Nomad 노드): 플래그 활성화로 shmipc-go 무복사(Zero-Copy) 공유 메모리 가속 적용.
+
+### Rule 6. 단일 go.mod 모노레포 원칙
+- services/ 아래 개별 마이크로서비스마다 go.mod를 분리하지 않고, 루트에 단 하나의 go.mod를 유지합니다.
+- 모듈 분리로 인한 replace 지옥을 방지하고, 브릿지 패턴(모놀리스 인메모리 호출 vs 마이크로서비스 RPC)을 손쉽게 전환할 수 있도록 구조를 단순화합니다.
+
+### Rule 7. 다단계 캐싱 및 이벤트 스트리밍 원칙
+- L1/L2 캐싱: Rueidis Client-Side Caching(CSC)을 적용하여 Gateway의 인증 토큰 검증 및 핫키 조회를 로컬 메모리(L1)에서 즉시 반환합니다.
+- 분산 락: 동시성 재고 차감 시 Valkey 기반 분산 락(lock:inventory:item:*)을 획득하여 경합을 방지합니다.
+- 이벤트 스트리밍: 데이터 정합성이 필요한 이벤트는 Transactional Outbox 패턴으로 DB에 원자적 커밋 후, NATS JetStream을 통해 비동기 전파합니다.
+
+### Rule 8. 수직 슬라이스 검증 우선 원칙 (Backbone First)
+- 수백 개의 ERP 엔터티를 한 번에 구현하려 하지 않습니다.
+- 아래의 단 하나의 핵심 E2E 트랜잭션 흐름을 우선 완성하여 전체 스택을 철저히 검증합니다:
+  1. POST /api/orders (Traefik -> Hertz)
+  2. 상품 정보 조회 (Kitex RPC / shmipc-go)
+  3. 재고 선점 (Rueidis -> Valkey 분산 락)
+  4. 주문 저장 & Outbox (sqlc -> PostgreSQL / MariaDB)
+  5. 비동기 전파 (NATS JetStream -> Inventory 실원장 차감 & Billing 전표 생성)
+
+### Rule 9. 단계별 관측 가능성(Observability) 원칙 (Code Hook First, Infra Later)
+- PoC/초기 개발 단계:
+  1. 무거운 모니터링 인프라(OTel Collector, Jaeger, Prometheus, Grafana)는 배포하지 않습니다 (YAGNI 원칙 및 리소스 절약).
+  2. 코드 레벨의 추적 뼈대는 처음부터 필수 적용합니다:
+     - 모든 핸들러, 서비스, Repository 함수는 context.Context를 제1인자로 전달합니다.
+     - Hertz Gateway에서 고유한 X-Request-ID(UUID)를 생성하여 Kitex RPC 메타데이터로 전파합니다.
+     - 구조화 로거(Zap)는 모든 로그 출력 시 trace_id(request_id)와 service_name을 함께 기록하여 터미널만으로 단일 요청 흐름을 추적할 수 있어야 합니다.
+- 프로덕션/MVP 단계:
+  - 이미 코드에 주입된 context.Context에 OpenTelemetry SDK Tracer 미들웨어를 플러그인처럼 연결하여 비즈니스 코드 수정 없이 APM 및 메트릭 수집 인프라를 확장합니다.
+
+
+### Rule 10. 라이브 유지보수 대비 6대 아키텍처 뼈대 (Production Skeletons)
+- 상세 규격 레퍼런스: design/PRODUCTION_SKELETONS.md
+- PoC 단계부터 코드 레벨에 반드시 심어두어야 할 6대 규격:
+  1. 표준 도메인 에러 규격 (Unified AppError): 모든 서비스가 일관된 에러 코드와 HTTP 상태를 반환하도록 중앙 미들웨어 매핑.
+  2. 멱등성(Idempotency) 키 수용: 결제, 주문 등 주요 쓰기 API에 Idempotency-Key 헤더를 수용하고 Valkey 분산 락 검사 뼈대 마련.
+  3. 무중단 배포 규격: 모든 프로세스에 SIGTERM 수신 시 최대 10초 대기 후 종료하는 Graceful Shutdown 및 /livez, /readyz 표준화.
+  4. 감사 추적(Audit Trail) 필수화: 모든 비즈니스 DDL에 created_at, created_by, updated_at, updated_by 4대 메타데이터 컬럼 강제.
+  5. 계층형 타임아웃 격리: Gateway(5s) > RPC(2s) > DB(1.5s) > Cache(0.2s) 타임아웃을 강제하여 연쇄 장애(Cascading Failure) 차단.
+  6. 12-Factor 계층형 설정: 환경변수(GROVE_*) > config.yaml > 기본값 우선순위 로더를 구현하여 무수정 프로덕션 배포 보장.
+
+---
+
+## 3. Directory Structure Convention
+
+```text
+grove/
+├── gateway/          # Traefik 동적 라우팅 설정
+├── services/         # 도메인별 마이크로서비스
+│   ├── auth/         # 인증 서비스 (PocketBase IdP 바인딩)
+│   ├── product/      # 상품 카탈로그
+│   ├── inventory/    # 재고 수불부
+│   ├── order/        # 주문
+│   └── billing/      # 회계 / 청구
+├── idl/              # Protobuf SSOT 인터페이스 정의
+│   ├── buf.yaml      # Buf 설정
+│   └── proto/        # .proto 파일들
+├── internal/         # 공통 패키지 (단일 go.mod)
+│   ├── config/       # 환경 설정 & Consul 바인딩
+│   ├── logger/       # Zap 구조화 로거
+│   ├── tracer/       # OpenTelemetry 분산 추적
+│   ├── event/        # NATS JetStream 이벤트 래퍼
+│   └── db/           # DB 추상화 & 마이그레이션
+│       ├── repository.go # 도메인 DB 인터페이스 (DIP)
+│       ├── postgres/     # PostgreSQL sqlc & pgx
+│       ├── mariadb/      # MariaDB sqlc & mysql driver
+│       └── migrations/   # goose DDL 마이그레이션 (//go:embed)
+│           ├── postgres/
+│           └── mariadb/
+├── design/           # 아키텍처 설계 문서 및 프로덕션 규격 (Design Docs)
+├── deploy/           # 배포 매니페스트 (Nomad Job spec, Consul 설정)
+├── docs/             # 사용자 가이드 및 API 문서
+├── go.mod            # 루트 단일 Go 모듈
+├── GEMINI.md         # 프로젝트 엔지니어링 그라운드 룰
+└── Makefile          # 빌드/테스트 자동화
+```
+
+---
+
+## 4. CLI Workflow Convention
+
+```bash
+# 1. 신규 마이크로서비스 보일러플레이트 생성
+grove new service <name>
+
+# 2. Protobuf 코드 일괄 생성 (Kitex RPC + gRPC)
+grove idl gen
+
+# 3. goose DB 마이그레이션 실행
+grove db migrate --driver=postgres
+grove db migrate --driver=mariadb
+
+# 4. 로컬 인프라 구동 (Consul, Valkey, PostgreSQL, MariaDB, NATS)
+grove dev up
+
+# 5. 하이브리드 모드 빌드 및 실행
+grove run --mode=monolith       # 통합 모놀리스 바이너리 실행
+grove run --mode=microservice   # 분산 마이크로서비스 실행
+
+# 6. Nomad 클러스터 배포
+grove deploy --env=prod
+```

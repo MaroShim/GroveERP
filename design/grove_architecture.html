@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Grove Architecture Dashboard</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body {
+      background-color: var(--background, #0f172a);
+      color: var(--foreground, #f8fafc);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    .card {
+      background-color: var(--card, #1e293b);
+      border: 1px solid var(--border, #334155);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.2rem 0.6rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .tab-active {
+      border-bottom: 2px solid #22c55e;
+      color: #22c55e;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body class="p-6 antialiased">
+  <div class="max-w-6xl mx-auto space-y-6">
+
+    <!-- Header Banner -->
+    <header class="card rounded-2xl p-6 shadow-lg bg-gradient-to-r from-emerald-950/40 via-slate-900 to-slate-900 border-emerald-800/40">
+      <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="w-14 h-14 rounded-xl bg-emerald-600 flex items-center justify-center text-white text-3xl shadow-inner shadow-emerald-400/20 font-bold">
+            🌲
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-2xl font-bold tracking-tight text-white">Grove</h1>
+              <span class="badge bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Go Cloud-Native Platform</span>
+            </div>
+            <p class="text-sm text-slate-400 mt-1">"Grow services together" · 고성능 마이크로서비스 ERP 레퍼런스 플랫폼</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 text-xs">
+          <span class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 font-mono">ByteDance Stack (Hertz + Kitex)</span>
+          <span class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 font-mono">HashiCorp (Nomad + Consul)</span>
+          <span class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 font-mono">PostgreSQL / MariaDB + Valkey</span>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="flex border-b border-slate-800 mt-6 gap-6 text-sm font-medium">
+        <button onclick="switchTab('arch')" id="tab-btn-arch" class="tab-btn pb-3 text-slate-400 hover:text-white transition-colors tab-active">
+          🏛️ 시스템 아키텍처
+        </button>
+        <button onclick="switchTab('stack')" id="tab-btn-stack" class="tab-btn pb-3 text-slate-400 hover:text-white transition-colors">
+          ⚡ 기술 스택 매트릭스
+        </button>
+        <button onclick="switchTab('flow')" id="tab-btn-flow" class="tab-btn pb-3 text-slate-400 hover:text-white transition-colors">
+          🔄 핵심 시나리오 (주문→재고→청구)
+        </button>
+        <button onclick="switchTab('structure')" id="tab-btn-structure" class="tab-btn pb-3 text-slate-400 hover:text-white transition-colors">
+          📂 저장소 & CLI 구조
+        </button>
+        <button onclick="switchTab('chat')" id="tab-btn-chat" class="tab-btn pb-3 text-slate-400 hover:text-white transition-colors">
+          💬 전체 18개 문답 보기
+        </button>
+      </div>
+    </header>
+
+    <!-- Tab 1: Architecture Diagram -->
+    <div id="tab-arch" class="tab-content space-y-6">
+      <div class="card rounded-2xl p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-bold text-white flex items-center gap-2">
+            <span>📡</span> Grove 런타임 데이터 & 제어 흐름
+          </h2>
+          <span class="text-xs text-slate-400 font-mono">Traefik ➔ Hertz/gRPC ➔ Kitex/shmipc ➔ Storage</span>
+        </div>
+
+        <!-- Architecture Flow Boxes -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <!-- Client & Gateway -->
+          <div class="space-y-3">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-400">1. Client & Ingress</div>
+            <div class="p-4 rounded-xl bg-slate-800/80 border border-slate-700">
+              <div class="font-bold text-white text-sm">Web / Mobile / Third-Party</div>
+              <p class="text-xs text-slate-400 mt-1">REST API & gRPC 클라이언트</p>
+            </div>
+            <div class="text-center text-slate-500">▼ HTTP / gRPC</div>
+            <div class="p-4 rounded-xl bg-indigo-950/40 border border-indigo-700/50 shadow-sm">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-indigo-300 text-sm">Traefik Gateway</span>
+                <span class="badge bg-indigo-500/20 text-indigo-300 text-[10px]">Ingress</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">경로 기반 라우팅, SSL/TLS 종료, Load Balancing</p>
+            </div>
+          </div>
+
+          <!-- API Adapters -->
+          <div class="space-y-3">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-400">2. External Adapters</div>
+            <div class="p-4 rounded-xl bg-sky-950/40 border border-sky-700/50">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sky-300 text-sm">Hertz (ByteDance)</span>
+                <span class="badge bg-sky-500/20 text-sky-300 text-[10px]">REST</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">Netpoll 기반 초고속 HTTP 엔진, Swagger/OpenAPI 연동</p>
+            </div>
+            <div class="p-4 rounded-xl bg-cyan-950/40 border border-cyan-700/50">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-cyan-300 text-sm">grpc-go</span>
+                <span class="badge bg-cyan-500/20 text-cyan-300 text-[10px]">gRPC</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">외부 파트너 및 시스템 연동용 표준 gRPC 엔드포인트</p>
+            </div>
+            <div class="p-4 rounded-xl bg-purple-950/40 border border-purple-700/50">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-purple-300 text-sm">PocketBase (IdP)</span>
+                <span class="badge bg-purple-500/20 text-purple-300 text-[10px]">격리된 어드민/인증</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">웹 어드민 UI(/_/) + JWT 발급 전용 격리. ERP 비즈니스 데이터 침범 0화</p>
+            </div>
+          </div>
+
+          <!-- Internal Services -->
+          <div class="space-y-3">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-400">3. Internal Services</div>
+            <div class="p-4 rounded-xl bg-emerald-950/40 border border-emerald-700/50">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-emerald-300 text-sm">Kitex (ByteDance)</span>
+                <span class="badge bg-emerald-500/20 text-emerald-300 text-[10px]">RPC</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">Thrift/Protobuf 기반 고성능 내부 RPC 프레임워크</p>
+            </div>
+            <div class="p-4 rounded-xl bg-teal-950/40 border border-teal-700/50">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-teal-300 text-sm">shmipc-go</span>
+                <span class="badge bg-teal-500/20 text-teal-300 text-[10px]">Shared Memory</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">동일 Nomad 노드 내 마이크로서비스 간 무복사(Zero-copy) IPC</p>
+            </div>
+            <div class="p-3 rounded-lg bg-slate-800/60 border border-slate-700 text-xs text-slate-300">
+              <span class="font-semibold text-white">마이크로서비스 도메인:</span>
+              <div class="flex flex-wrap gap-1 mt-1">
+                <span class="bg-slate-700 px-1.5 py-0.5 rounded">Order</span>
+                <span class="bg-slate-700 px-1.5 py-0.5 rounded">Inventory</span>
+                <span class="bg-slate-700 px-1.5 py-0.5 rounded">Product</span>
+                <span class="bg-slate-700 px-1.5 py-0.5 rounded">Billing</span>
+                <span class="bg-slate-700 px-1.5 py-0.5 rounded">Member</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- State & Persistence -->
+          <div class="space-y-3">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-400">4. Storage & Event Bus</div>
+            <div class="p-4 rounded-xl bg-blue-950/40 border border-blue-700/50">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-blue-300 text-sm">PostgreSQL / MariaDB</span>
+                <span class="badge bg-blue-500/20 text-blue-300 text-[10px]">Dual Storage</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">sqlc 멀티 엔진, Repository 인터페이스(DIP) 기반 플러그형 DB 지원</p>
+            </div>
+            <div class="p-4 rounded-xl bg-rose-950/40 border border-rose-700/50">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-rose-300 text-sm">Valkey + Rueidis</span>
+                <span class="badge bg-rose-500/20 text-rose-300 text-[10px]">Fast State</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">초고속 클라이언트 자동 파이프라이닝, 분산 락, 캐시</p>
+            </div>
+            <div class="p-4 rounded-xl bg-amber-950/40 border border-amber-700/50">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-amber-300 text-sm">NATS JetStream</span>
+                <span class="badge bg-amber-500/20 text-amber-300 text-[10px]">Event Stream</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">OrderCreated, StockChanged 비동기 이벤트 분배</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Orchestration Bar -->
+        <div class="mt-6 p-4 rounded-xl bg-slate-900/90 border border-slate-700 flex flex-col md:flex-row items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <span class="text-xl">☸️</span>
+            <div>
+              <span class="text-sm font-bold text-white">클라우드 네이티브 오케스트레이션</span>
+              <span class="text-xs text-slate-400 ml-2">Kubernetes 없이도 가볍고 강력한 HashiCorp 스택</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-3">
+            <div class="px-3 py-1 rounded bg-slate-800 text-xs font-mono text-emerald-400 border border-emerald-900">
+              Nomad (스케줄링/배포)
+            </div>
+            <div class="px-3 py-1 rounded bg-slate-800 text-xs font-mono text-cyan-400 border border-cyan-900">
+              Consul (서비스 디스커버리 / Health Check)
+            </div>
+            <div class="px-3 py-1 rounded bg-slate-800 text-xs font-mono text-purple-400 border border-purple-900">
+              OpenTelemetry (분산 추적)
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Tech Stack Matrix -->
+    <div id="tab-stack" class="tab-content hidden space-y-4">
+      <div class="card rounded-2xl p-6 overflow-x-auto">
+        <h2 class="text-lg font-bold text-white mb-4 flex items-center gap-2">
+          <span>⚡</span> Grove 최종 선정 기술 스택 매트릭스
+        </h2>
+        <table class="w-full text-left text-sm">
+          <thead>
+            <tr class="border-b border-slate-700 text-slate-400 text-xs uppercase font-semibold">
+              <th class="py-3 px-4">영역 (Domain)</th>
+              <th class="py-3 px-4">선정 기술</th>
+              <th class="py-3 px-4">주요 역할 및 특징</th>
+              <th class="py-3 px-4">선정 근거 & 장점</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800 text-slate-300 text-xs">
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">API Gateway</td>
+              <td class="py-3 px-4"><span class="badge bg-indigo-500/20 text-indigo-300">Traefik</span></td>
+              <td class="py-3 px-4">외부 HTTP/gRPC 트래픽 라우팅, SSL 종단</td>
+              <td class="py-3 px-4 text-slate-400">Consul/Nomad 서비스 태그 기반 자동 라우팅, 가벼운 설정</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">External REST</td>
+              <td class="py-3 px-4"><span class="badge bg-sky-500/20 text-sky-300">Hertz</span></td>
+              <td class="py-3 px-4">외부 클라이언트 대상 고성능 REST API 서버</td>
+              <td class="py-3 px-4 text-slate-400">ByteDance 개발, Netpoll 기반 고성능, Kitex와 완벽한 통합</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">External gRPC</td>
+              <td class="py-3 px-4"><span class="badge bg-cyan-500/20 text-cyan-300">grpc-go</span></td>
+              <td class="py-3 px-4">외부 시스템 및 B2B 연동용 gRPC 엔드포인트</td>
+              <td class="py-3 px-4 text-slate-400">내부 Kitex와 외부 gRPC를 분리하여 프로토콜 독립성 유지</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">Internal RPC</td>
+              <td class="py-3 px-4"><span class="badge bg-emerald-500/20 text-emerald-300">Kitex</span></td>
+              <td class="py-3 px-4">마이크로서비스 간 고속 동기 RPC 통신</td>
+              <td class="py-3 px-4 text-slate-400">Thrift/Protobuf 지원, Go 표준 RPC 대비 압도적 지연시간 감소</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">Local IPC</td>
+              <td class="py-3 px-4"><span class="badge bg-teal-500/20 text-teal-300">shmipc-go (Fallback)</span></td>
+              <td class="py-3 px-4">동일 호스트 프로세스 간 통신 (Mac UDS/TCP ➔ Linux shmipc)</td>
+              <td class="py-3 px-4 text-slate-400">로컬(Mac)에서는 Unix Domain Socket/Loopback으로 개발하고, 프로덕션(Linux Nomad)에서 공유 메모리 활성화</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">Database</td>
+              <td class="py-3 px-4"><span class="badge bg-blue-500/20 text-blue-300">PostgreSQL &amp; MariaDB</span></td>
+              <td class="py-3 px-4">ERP 불변 원장 및 영속 저장소 (듀얼 스토리지 지원)</td>
+              <td class="py-3 px-4 text-slate-400">ERPNext 표준 계승. 고객사 인프라에 맞춰 PG(고급 JSONB/분석) 또는 MariaDB(갈레라 클러스터) 선택 가능</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">DB Abstraction</td>
+              <td class="py-3 px-4"><span class="badge bg-blue-500/20 text-blue-300">Repository (DIP)</span></td>
+              <td class="py-3 px-4">도메인 로직과 특정 RDBMS 구현체 분리</td>
+              <td class="py-3 px-4 text-slate-400">OrderRepository 등의 순수 Go 인터페이스를 두고 런타임 설정(DB_DRIVER)에 따라 PG/MariaDB 교체</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">SQL Tool</td>
+              <td class="py-3 px-4"><span class="badge bg-blue-500/20 text-blue-300">sqlc</span></td>
+              <td class="py-3 px-4">순수 SQL 기반 컴파일 타임 타입 검증 Go 코드 생성</td>
+              <td class="py-3 px-4 text-slate-400">PostgreSQL(pgx/v5) 및 MariaDB(mysql) 멀티 엔진 쿼리 자동 생성</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">DB Migration</td>
+              <td class="py-3 px-4"><span class="badge bg-blue-500/20 text-blue-300">goose</span></td>
+              <td class="py-3 px-4">//go:embed 기반 단일 바이너리 자동 DB 마이그레이션</td>
+              <td class="py-3 px-4 text-slate-400">Dirty-state 락 지옥 회피, 단일 파일 내 Up/Down 통합, 복잡한 데이터 변환용 Go 함수 마이그레이션 지원</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">IDL (SSOT)</td>
+              <td class="py-3 px-4"><span class="badge bg-emerald-500/20 text-emerald-300">Protobuf</span></td>
+              <td class="py-3 px-4">단일 스키마로 내부 Kitex RPC와 외부 gRPC 동시 생성</td>
+              <td class="py-3 px-4 text-slate-400">Thrift 이중 작성 제거, 스키마 단일 진실 공급원(SSOT) 확립 및 Buf 도구 체계 활용</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">Cache & Lock</td>
+              <td class="py-3 px-4"><span class="badge bg-rose-500/20 text-rose-300">Valkey</span></td>
+              <td class="py-3 px-4">고속 캐싱, 세션 저장소, 재고 차감 분산 락</td>
+              <td class="py-3 px-4 text-slate-400">오픈소스 라이선스 보장, 멀티스레드 I/O, Redis 100% 호환</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">Go Cache Client</td>
+              <td class="py-3 px-4"><span class="badge bg-rose-500/20 text-rose-300">Rueidis</span></td>
+              <td class="py-3 px-4">Go 애플리케이션의 고성능 Valkey/Redis 클라이언트</td>
+              <td class="py-3 px-4 text-slate-400">Auto Pipelining, 클라이언트 사이드 캐싱(RESP3), 고루틴 경합 최소화</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">Event Stream</td>
+              <td class="py-3 px-4"><span class="badge bg-amber-500/20 text-amber-300">NATS JetStream</span></td>
+              <td class="py-3 px-4">비동기 도메인 이벤트 발행/구독 및 메시지 브로커</td>
+              <td class="py-3 px-4 text-slate-400">Kafka보다 가볍고 단일 바이너리로 배포 용이, Outbox 패턴 구현</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">Auth & Admin (IdP)</td>
+              <td class="py-3 px-4"><span class="badge bg-purple-500/20 text-purple-300">PocketBase (선택지 A)</span></td>
+              <td class="py-3 px-4">격리된 IdP, JWT 토큰 발급, 즉시 사용 가능한 웹 관리자 UI(/_/)</td>
+              <td class="py-3 px-4 text-slate-400">[원칙] 계정/인증 전용 격리. 비즈니스 데이터 침범 금지. Hertz는 JWT 서명만 검증하여 완전한 느슨한 결합 유지</td>
+            </tr>
+            <tr class="hover:bg-slate-800/40">
+              <td class="py-3 px-4 font-semibold text-white">Orchestration</td>
+              <td class="py-3 px-4"><span class="badge bg-emerald-500/20 text-emerald-300">Nomad + Consul</span></td>
+              <td class="py-3 px-4">컨테이너/바이너리 스케줄링 및 서비스 디스커버리</td>
+              <td class="py-3 px-4 text-slate-400">Kubernetes 대비 가벼운 단일 에이전트 아키텍처, 온프레미스/클라우드 최적</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 3: Core Scenario Flow -->
+    <div id="tab-flow" class="tab-content hidden space-y-4">
+      <div class="card rounded-2xl p-6">
+        <h2 class="text-lg font-bold text-white mb-2 flex items-center gap-2">
+          <span>🔄</span> 핵심 E2E 시나리오: 주문 ➔ 재고 ➔ 청구 (검증용 척추)
+        </h2>
+        <p class="text-xs text-slate-400 mb-6">
+          수백 개의 엔터티를 다 구현할 필요 없이, 이 하나의 트랜잭션 흐름으로 Grove의 전체 기술 스택(Hertz + Kitex + Valkey + sqlc + NATS + Traefik)을 완벽하게 검증합니다.
+        </p>
+
+        <div class="space-y-4">
+          <!-- Step 1 -->
+          <div class="flex items-start gap-4 p-4 rounded-xl bg-slate-900/60 border border-slate-800">
+            <div class="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center font-bold text-sm shrink-0">1</div>
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white text-sm">POST /api/orders 요청 수신</span>
+                <span class="badge bg-sky-500/20 text-sky-300 text-[10px]">Traefik ➔ Hertz</span>
+              </div>
+              <p class="text-xs text-slate-400">클라이언트가 주문서를 제출합니다. Traefik이 라우팅하고 Hertz 핸들러가 DTO 유효성을 검사합니다.</p>
+            </div>
+          </div>
+
+          <!-- Step 2 -->
+          <div class="flex items-start gap-4 p-4 rounded-xl bg-slate-900/60 border border-slate-800">
+            <div class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-sm shrink-0">2</div>
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white text-sm">상품 정보 조회 (동기 RPC)</span>
+                <span class="badge bg-emerald-500/20 text-emerald-300 text-[10px]">Order ➔ Product (Kitex / shmipc)</span>
+              </div>
+              <p class="text-xs text-slate-400">Order 서비스가 Product 서비스에 RPC를 호출하여 상품 상태 및 가격 정보를 가져옵니다. 로컬 노드인 경우 shmipc로 무복사 통신합니다.</p>
+            </div>
+          </div>
+
+          <!-- Step 3 -->
+          <div class="flex items-start gap-4 p-4 rounded-xl bg-slate-900/60 border border-slate-800">
+            <div class="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center font-bold text-sm shrink-0">3</div>
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white text-sm">재고 선점 (Distributed Lock & Reservation)</span>
+                <span class="badge bg-rose-500/20 text-rose-300 text-[10px]">Rueidis ➔ Valkey</span>
+              </div>
+              <p class="text-xs text-slate-400"><code class="text-rose-300 bg-slate-800 px-1 py-0.5 rounded">lock:inventory:item:1001</code> 키를 획득하고 단기 재고 수량을 차감 예약합니다.</p>
+            </div>
+          </div>
+
+          <!-- Step 4 -->
+          <div class="flex items-start gap-4 p-4 rounded-xl bg-slate-900/60 border border-slate-800">
+            <div class="w-8 h-8 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold text-sm shrink-0">4</div>
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white text-sm">주문 영속화 & Transactional Outbox</span>
+                <span class="badge bg-blue-500/20 text-blue-300 text-[10px]">sqlc ➔ PostgreSQL / MariaDB</span>
+              </div>
+              <p class="text-xs text-slate-400">단일 DB 트랜잭션 안에서 <code class="text-blue-300">orders</code> 테이블에 저장하고, 동시에 <code class="text-blue-300">outbox_events</code> 테이블에 이벤트를 커밋합니다. (PostgreSQL / MariaDB 투명 지원)</p>
+            </div>
+          </div>
+
+          <!-- Step 5 -->
+          <div class="flex items-start gap-4 p-4 rounded-xl bg-slate-900/60 border border-slate-800">
+            <div class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold text-sm shrink-0">5</div>
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white text-sm">비동기 도메인 이벤트 전파</span>
+                <span class="badge bg-amber-500/20 text-amber-300 text-[10px]">NATS JetStream ➔ Inventory & Billing</span>
+              </div>
+              <p class="text-xs text-slate-400">릴레이 워커가 Outbox에서 <code class="text-amber-300">OrderCreated</code> 이벤트를 읽어 NATS로 발행합니다. Inventory(실재고 영구 차감)와 Billing(청구서/전표 생성)이 각각 독립적으로 소비합니다.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 4: Repository & CLI Structure -->
+    <div id="tab-structure" class="tab-content hidden space-y-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Directory Tree -->
+        <div class="card rounded-2xl p-6">
+          <h2 class="text-base font-bold text-white mb-3 flex items-center gap-2">
+            <span>📁</span> Grove 디렉터리 구성
+          </h2>
+          <pre class="bg-slate-900 p-4 rounded-xl text-xs text-emerald-400 font-mono overflow-x-auto leading-relaxed">
+grove/
+├── gateway/          # Traefik 설정 및 라우팅 규칙
+├── services/         # 개별 마이크로서비스 도메인
+│   ├── auth/         # 인증 서비스 (PocketBase 바인딩)
+│   ├── member/       # 회원 / 거래처 관리
+│   ├── product/      # 상품 / 카탈로그
+│   ├── inventory/    # 재고 수불부 / 창고
+│   ├── order/        # 주문 / 계약
+│   └── billing/      # 회계 / 청구 / 분개
+├── idl/              # 인터페이스 정의 (Protobuf SSOT 단일화)
+│   ├── buf.yaml      # Buf 린트 및 설정
+│   └── proto/        # Kitex RPC 및 외부 gRPC 동시 생성 소스
+│       ├── order/v1/order.proto
+│       ├── inventory/v1/inventory.proto
+│       ├── product/v1/product.proto
+│       └── billing/v1/billing.proto
+├── internal/         # 공통 인프라 패키지 (단일 go.mod 모노레포)
+│   ├── config/       # 환경 변수 & Consul 바인딩
+│   ├── logger/       # Zap 기반 구조화 로거
+│   ├── tracer/       # OpenTelemetry 설정
+│   ├── db/           # DB 추상화 & 마이그레이션 레이어
+│   │   ├── repository.go # 도메인 DB 인터페이스 (DIP)
+│   │   ├── postgres/     # PostgreSQL sqlc 코드 & pgx 구현체
+│   │   ├── mariadb/      # MariaDB sqlc 코드 & 드라이버 구현체
+│   │   └── migrations/   # goose DDL 마이그레이션 (//go:embed 내장)
+│   │       ├── postgres/ # *.sql (PostgreSQL 방언)
+│   │       └── mariadb/  # *.sql (MariaDB 방언)
+│   ├── cache/        # Valkey + Rueidis 클라이언트
+│   └── event/        # NATS JetStream 래퍼
+├── deploy/           # 배포 매니페스트
+│   ├── nomad/        # Nomad Job 스펙 (.nomad)
+│   └── consul/       # Consul 서비스 등록 설정
+└── docs/             # 아키텍처 및 API 문서</pre>
+        </div>
+
+        <!-- CLI & Modularity -->
+        <div class="card rounded-2xl p-6 flex flex-col justify-between">
+          <div>
+            <h2 class="text-base font-bold text-white mb-3 flex items-center gap-2">
+              <span>💻</span> 통일된 CLI (`grove`) 인터페이스
+            </h2>
+            <p class="text-xs text-slate-400 mb-4">개발 생산성을 위해 보일러플레이트 생성과 로컬 구동을 돕는 전용 도구 체계를 갖춥니다.</p>
+            <pre class="bg-slate-900 p-4 rounded-xl text-xs text-sky-300 font-mono overflow-x-auto leading-relaxed mb-4">
+# 신규 마이크로서비스 뼈대 생성
+grove new service product
+
+# IDL (Protobuf SSOT) 코드 일괄 생성 (Kitex + gRPC)
+grove idl gen
+
+# goose DB 마이그레이션 실행 (PG 또는 MariaDB)
+grove db migrate --driver=postgres
+
+# 로컬 개발 환경 실행 (Consul, Valkey, Postgres/MariaDB)
+grove dev up
+
+# Nomad Job 배포 실행
+grove deploy --env=prod</pre>
+          </div>
+
+          <div class="p-4 rounded-xl bg-emerald-950/30 border border-emerald-800/40">
+            <div class="text-xs font-bold text-emerald-300 mb-1">핵심 설계 원칙 (Engineering Guidelines)</div>
+            <ul class="text-xs text-slate-300 list-disc list-inside space-y-1">
+              <li>공통 라이브러리(`internal/`) 과대 비대화 방지 (Go의 단순성 유지)</li>
+              <li><b>Protobuf SSOT 단일화</b>: 단일 .proto 파일로 Kitex RPC와 외부 gRPC 동시 코드 생성</li>
+              <li><b>goose 자동 마이그레이션</b>: //go:embed 내장 DDL로 바이너리 구동 시 DB 자동 최신화</li>
+              <li><b>PostgreSQL / MariaDB 듀얼 스토리지</b>: sqlc 멀티 엔진 + Repository 인터페이스(DIP)</li>
+              <li><b>shmipc 환경 Fallback</b>: Mac(로컬) UDS/TCP ➔ Linux Nomad(프로덕션) shmipc 무복사 가속</li>
+              <li><b>단일 go.mod 모노레포</b>: 루트 단일 모듈 관리로 의존성 지옥 방지 및 브릿지 패턴 최적화</li>
+              <li><b>PocketBase 격리 IdP 원칙 (선택지 A)</b>: PocketBase는 계정 발급 및 어드민 UI로만 격리 사용하고, 모든 ERP 원본 데이터는 RDBMS(PG/MariaDB)에만 저장</li>
+              <li><b>단계별 Observability 원칙 (Code Hook First)</b>: PoC 단계는 무거운 OTel 인프라 없이 context.Context 전파 + 구조화 로거(X-Request-ID)로 경량 추적하고, 프로덕션 배포 시 OTel/Jaeger 수집기 연결</li>
+              <li><b>라이브 유지보수 대비 6대 뼈대 (PRODUCTION_SKELETONS.md)</b>: 표준 AppError, 멱등성 키, Graceful Shutdown(/readyz), 4대 감사 DDL 컬럼, 계층형 타임아웃, 12-Factor 환경설정 준수</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 5: Full Chat History (18 Q&As) -->
+    <div id="tab-chat" class="tab-content hidden space-y-3">
+      <div class="card rounded-2xl p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-bold text-white flex items-center gap-2">
+            <span>💬</span> ChatGPT 대화 기록 (18개 질문 및 핵심 답변)
+          </h2>
+          <span class="text-xs text-slate-400">클릭하여 열고 닫을 수 있습니다</span>
+        </div>
+
+        <div id="qa-container" class="space-y-3">
+          <!-- Accordions generated dynamically -->
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('tab-active'));
+      document.getElementById('tab-' + tabId).classList.remove('hidden');
+      document.getElementById('tab-btn-' + tabId).classList.add('tab-active');
+    }
+
+    const qaList = [
+      { q: "1. Go로 마이크로서비스 프레임워크를 만들려고 하는데, 샘플로 사용할 만한 erp 소스가 있을까", a: "ERP 전체보다 도메인 모델만 참고하여 Go로 서비스 분리하는 방식을 추천합니다. ERPNext(Python)의 도메인 설계(판매/구매/재고/회계)를 최우선 레퍼런스로 추천했습니다." },
+      { q: "2. Hertz 사용하려고 해", a: "ByteDance의 Hertz는 HTTP 성능이 뛰어나고 Kitex, Netpoll, Nomad/Consul과 완벽히 호환되므로 최고의 선택입니다." },
+      { q: "3. Kitex, shmipc-go 사용하고", a: "외부 REST는 Hertz, 내부 RPC는 Kitex, 같은 노드 간 통신은 shmipc-go(공유 메모리 IPC)로 분리하는 ByteDance 스타일 고성능 조합을 구성했습니다." },
+      { q: "4. Traefik으로 해줘", a: "Traefik + Hertz + Kitex + shmipc 조합은 Kubernetes 없이도 Nomad/Consul 환경에서 라우팅과 로드밸런싱에 가장 깔끔합니다." },
+      { q: "5. 저장소에 pocketbase, postgresql 추가", a: "PocketBase를 인증/관리 백엔드로, PostgreSQL을 ERP의 원본 영속 저장소로 배치하여 실용성을 극대화했습니다." },
+      { q: "6. Sqlc 사용", a: "sqlx나 GORM보다 sqlc를 강력 추천합니다. SQL 직접 작성 + 타입 안전한 Go 코드 생성 방식으로 ERP의 복잡한 쿼리 유지보수에 가장 적합합니다." },
+      { q: "7. 외부 grpc도 제공하는건?", a: "외벽은 REST(Hertz) + gRPC(grpc-go), 내벽은 Kitex(shmipc)로 명확히 분리하여 외/내부 통신의 독립성과 고성능을 동시에 확보했습니다." },
+      { q: "8. Nng 사용하면", a: "NNG는 Kitex 대체보다는 초저지연 메시징 용도이지만, 통신 기술이 과도하게 많아지므로 NATS JetStream으로 단순화하는 것이 낫습니다." },
+      { q: "9. 이 구조에 어떤 erp 샘플이 가장 좋을까", a: "기존 완성형 ERP를 통째로 복제하기보다 ERPNext의 Sales/Inventory 도메인 모델만 벤치마크하여 Go로 재구현하는 방식을 제안했습니다." },
+      { q: "10. Erpnext는 무슨 언어로 구현됨", a: "Python 기반의 Frappe Framework 위에서 구현되어 있음을 안내했습니다." },
+      { q: "11. Postgres와 mysql 어느 쪽이 낫나", a: "ERP의 엄격한 트랜잭션, 정합성, sqlc와의 궁합, JSONB 지원 측면에서 PostgreSQL을 명확히 선택했습니다." },
+      { q: "12. Redis 또는 valkey 빼먹음", a: "캐시/세션/분산 락을 위해 Valkey(또는 Redis)를 스택에 필수 구성 요소로 추가했습니다." },
+      { q: "13. Valkey 앞에 rueidis 던가", a: "맞습니다. Go용 고성능 클라이언트인 Rueidis(Auto Pipelining, 클라이언트 사이드 캐싱)를 매핑했습니다." },
+      { q: "14. 그렇게 정리해줘", a: "Traefik + Hertz + Kitex + shmipc + Valkey/Rueidis + PostgreSQL/sqlc + PocketBase + NATS + Nomad/Consul 통합 스택을 1차 종합 정리했습니다." },
+      { q: "15. 더 조언하고 싶은건?", a: "1) DB는 처음부터 물리 분리하지 말고 단일 PG 내 스키마 분리로 시작, 2) NNG 제외하고 스택 단순화, 3) OpenTelemetry 초기 도입, 4) '주문→재고→청구' 핵심 1개 시나리오 우선 완성 조언." },
+      { q: "16. 좋아 프로젝트 이름도 하나 제안해봐", a: "ForgeERP, Northstack, Aster 등을 제안했습니다." },
+      { q: "17. G로 시작하는건 없을까", a: "Grain, Graft, Grove, Grail, Grit, Grid 등을 제안하며 의미를 설명했습니다." },
+      { q: "18. 난 grove 맘에 드네", a: "최종적으로 'Grove' 채택! 슬로건 'Grow services together', 디렉터리 구성, CLI 네이밍(grove) 확립." },
+      { q: "19. ERPNext처럼 MariaDB와 PostgreSQL을 둘 다 지원하는 것은 어떨까?", a: "엔터프라이즈 환경 제약을 없애기 위해 매우 훌륭한 방향입니다. sqlc의 멀티 엔진 지원과 Repository 인터페이스(DIP)를 결합하여, 비즈니스 로직 수정 없이 런타임 설정(DB_DRIVER)으로 PostgreSQL과 MariaDB를 투명하게 교체할 수 있도록 아키텍처에 반영했습니다." },
+      { q: "20. IDL 단일화, goose 마이그레이션, shmipc Fallback, 모노레포 원칙 확정", a: "1) Protobuf를 단일 진실 공급원(SSOT)으로 삼아 Kitex/gRPC 코드를 생성하고, 2) //go:embed 단일 바이너리 마이그레이션에 최적화된 goose를 채택했으며, 3) Mac(UDS/TCP) ➔ Linux(shmipc) Fallback 전략과 단일 go.mod 모노레포 원칙을 확정했습니다." },
+      { q: "21. PocketBase를 처음부터 뺄 것인가, 초기 부트스트랩에 활용할 것인가?", a: "선택지 A(격리된 IdP/어드민 서비스)로 확정했습니다. curl/Postman 대신 즉시 브라우저 어드민 화면(/_/)과 로그인 UI를 통해 빠른 시각적 피드백을 얻되, PocketBase SQLite에는 오직 계정 인증만 담고 모든 비즈니스 데이터는 PostgreSQL/MariaDB에만 저장한다는 엄격한 경계를 수립했습니다." },
+      { q: "22. Observability(관측 가능성)는 처음부터 해야 할까, 나중에 해야 할까?", a: "단계별 전략(Code Hook First, Infra Later)을 채택했습니다. PoC 단계에서는 리소스 낭비를 막기 위해 Jaeger/Prometheus 등 무거운 모니터링 인프라를 띄우지 않는 대신, 코드 레벨에서 context.Context와 X-Request-ID를 전파하고 Zap 구조화 로거로 터미널에서 즉시 요청 흐름을 추적할 수 있는 뼈대를 먼저 구축합니다. 이후 프로덕션 단계에서 비즈니스 코드 수정 없이 OpenTelemetry를 플러그인 형태로 연결합니다." },
+      { q: "23. 라이브 유지보수까지 고려했을 때 지금 미리 틀을 잡아두어야 할 뼈대는?", a: "1) 표준 AppError 도메인 에러 규격, 2) 이중 결제/재고 방지 Idempotency-Key 수용 규격, 3) 무중단 롤링 배포를 위한 Graceful Shutdown 및 /readyz 헬스체크, 4) 회계 감사 대응 4대 DDL 메타데이터(created_by 등), 5) 연쇄 장애 방지 계층형 Context Timeout, 6) 12-Factor 계층형 환경설정 등 6대 뼈대를 PRODUCTION_SKELETONS.md에 표준화하고 가이드라인에 반영했습니다." }
+    ];
+
+    const container = document.getElementById('qa-container');
+    qaList.forEach((item, idx) => {
+      const card = document.createElement('div');
+      card.className = "rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden";
+      card.innerHTML = `
+        <button onclick="toggleQa(${idx})" class="w-full text-left p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
+          <span class="text-sm font-semibold text-white">👤 ${item.q}</span>
+          <span id="qa-arrow-${idx}" class="text-xs text-slate-500 font-mono">▼</span>
+        </button>
+        <div id="qa-body-${idx}" class="p-4 pt-0 text-xs text-slate-300 hidden border-t border-slate-800/60 bg-slate-950/40 leading-relaxed">
+          <div class="mt-3 text-emerald-400 font-semibold mb-1">🤖 답변 요약</div>
+          <div>${item.a}</div>
+        </div>
+      `;
+      container.appendChild(card);
+    });
+
+    function toggleQa(idx) {
+      const body = document.getElementById('qa-body-' + idx);
+      const arrow = document.getElementById('qa-arrow-' + idx);
+      if (body.classList.contains('hidden')) {
+        body.classList.remove('hidden');
+        arrow.textContent = '▲';
+      } else {
+        body.classList.add('hidden');
+        arrow.textContent = '▼';
+      }
+    }
+  </script>
+</body>
+</html>

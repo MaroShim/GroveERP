@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package exchange.v1;
+
+option go_package = "ms2/internal/gen/proto/exchange/v1;exchangev1";
+
+service ExchangeService {
+  rpc PlaceOrder(PlaceOrderRequest) returns (PlaceOrderResponse);
+}
+
+message PlaceOrderRequest {
+  string symbol = 1;
+  double quantity = 2;
+  double price = 3;
+  string side = 4; // "BUY" or "SELL"
+}
+
+message PlaceOrderResponse {
+  string order_id = 1;
+  string status = 2;
+}
+
