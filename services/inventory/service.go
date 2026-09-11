@@ -3,8 +3,10 @@ package inventory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"grove/internal/cache"
 	"grove/internal/db"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 )
@@ -12,12 +14,27 @@ import (
 // Service implements InventoryService for Kitex and gRPC.
 type Service struct {
 	inventoryv1.UnimplementedInventoryServiceServer
-	repo db.InventoryRepository
+	repo   db.InventoryRepository
+	locker *cache.Locker
+}
+
+// ServiceOption configures the Inventory Service.
+type ServiceOption func(*Service)
+
+// WithLocker binds a Valkey distributed lock to serialize concurrent item reservations (Rule 7).
+func WithLocker(l *cache.Locker) ServiceOption {
+	return func(s *Service) {
+		s.locker = l
+	}
 }
 
 // NewService creates a new Inventory domain service instance.
-func NewService(repo db.InventoryRepository) *Service {
-	return &Service{repo: repo}
+func NewService(repo db.InventoryRepository, opts ...ServiceOption) *Service {
+	s := &Service{repo: repo}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *Service) GetInventory(ctx context.Context, req *inventoryv1.GetInventoryRequest) (*inventoryv1.GetInventoryResponse, error) {
@@ -38,6 +55,14 @@ func (s *Service) GetInventory(ctx context.Context, req *inventoryv1.GetInventor
 func (s *Service) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStockRequest) (*inventoryv1.ReserveStockResponse, error) {
 	if req == nil || req.ItemId == "" || req.Quantity <= 0 {
 		return nil, errors.New("valid item_id and positive quantity are required")
+	}
+
+	if s.locker != nil {
+		unlock, err := s.locker.Acquire(ctx, cache.InventoryItemLockKey(req.ItemId), 3*time.Second)
+		if err != nil {
+			return nil, fmt.Errorf("failed to acquire inventory distributed lock: %w", err)
+		}
+		defer unlock()
 	}
 
 	operator := req.Operator
@@ -70,6 +95,14 @@ func (s *Service) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStoc
 func (s *Service) DeductStock(ctx context.Context, req *inventoryv1.DeductStockRequest) (*inventoryv1.DeductStockResponse, error) {
 	if req == nil || req.ItemId == "" || req.Quantity <= 0 {
 		return nil, errors.New("valid item_id and positive quantity are required")
+	}
+
+	if s.locker != nil {
+		unlock, err := s.locker.Acquire(ctx, cache.InventoryItemLockKey(req.ItemId), 3*time.Second)
+		if err != nil {
+			return nil, fmt.Errorf("failed to acquire inventory distributed lock: %w", err)
+		}
+		defer unlock()
 	}
 
 	operator := req.Operator

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"grove/internal/cache"
 	"grove/internal/db"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 )
@@ -112,5 +113,65 @@ func TestInventoryService(t *testing.T) {
 	}
 	if !relRes.Success || relRes.RemainingAvailable != 40 {
 		t.Errorf("expected success=true remaining=40, got %+v", relRes)
+	}
+}
+
+func TestInventoryServiceWithValkeyLock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	repo, err := db.NewRepository(ctx, db.DriverPostgres, "postgres://postgres:postgrespassword@localhost:5432/grove_db?sslmode=disable")
+	if err != nil {
+		t.Skipf("skipping live db test: %v", err)
+		return
+	}
+	defer repo.Close()
+
+	locker, err := cache.NewLocker("localhost:6379")
+	if err != nil {
+		t.Skipf("skipping live valkey test: %v", err)
+		return
+	}
+	defer locker.Close()
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	itemID := "item_lock_" + suffix
+
+	// Seed item and 100 units of stock
+	if err := repo.Items().Create(ctx, &db.Item{
+		ID:        itemID,
+		SKU:       "SKU-LOCK-" + suffix,
+		Name:      "Locked Item",
+		Price:     5000,
+		CreatedBy: "tester",
+		UpdatedBy: "tester",
+	}); err != nil {
+		t.Fatalf("failed to create base item: %v", err)
+	}
+
+	if err := repo.Inventories().Create(ctx, &db.Inventory{
+		ItemID:           itemID,
+		Quantity:         100,
+		ReservedQuantity: 0,
+		CreatedBy:        "tester",
+		UpdatedBy:        "tester",
+	}); err != nil {
+		t.Fatalf("failed to create base inventory: %v", err)
+	}
+
+	svc := NewService(repo.Inventories(), WithLocker(locker))
+
+	// Reserve 25 units under lock
+	res, err := svc.ReserveStock(ctx, &inventoryv1.ReserveStockRequest{
+		ItemId:   itemID,
+		Quantity: 25,
+		OrderId:  "ord_lock_1",
+		Operator: "tester",
+	})
+	if err != nil {
+		t.Fatalf("failed to reserve stock under lock: %v", err)
+	}
+	if !res.Success || res.RemainingAvailable != 75 {
+		t.Errorf("expected 75 remaining, got %+v", res)
 	}
 }
