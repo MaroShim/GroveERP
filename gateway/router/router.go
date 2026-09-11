@@ -8,11 +8,19 @@ import (
 	"grove/internal/bridge"
 )
 
+const DefaultDevJWTSecret = "grove-secret-jwt-key-for-auth-32b"
+
 // RegisterRoutes sets up all middlewares and routes on the Hertz engine.
 func RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
+	RegisterRoutesWithAuth(h, b, DefaultDevJWTSecret)
+}
+
+// RegisterRoutesWithAuth sets up routes with explicit JWT authentication config.
+func RegisterRoutesWithAuth(h *server.Hertz, b bridge.BridgeRegistry, jwtSecret string) {
 	// Global Middlewares
 	h.Use(middleware.RequestID())
 	h.Use(middleware.ErrorHandler())
+	h.Use(middleware.AuthMiddleware(jwtSecret, "/livez", "/readyz", "/api/auth/token"))
 
 	// Health Endpoints (Skeleton 3)
 	h.GET("/livez", handler.Livez)
@@ -21,10 +29,14 @@ func RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
 	// Handlers
 	prodHandler := handler.NewProductHandler(b.Product())
 	orderHandler := handler.NewOrderHandler(b)
+	authHandler := handler.NewAuthHandler(jwtSecret)
 
 	// API Group
 	api := h.Group("/api")
 	{
+		// Auth
+		api.POST("/auth/token", authHandler.IssueToken)
+
 		// Products
 		api.GET("/products", prodHandler.ListProducts)
 		api.GET("/products/:id", prodHandler.GetProduct)

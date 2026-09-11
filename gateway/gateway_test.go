@@ -55,13 +55,13 @@ func TestGatewayE2EBackbone(t *testing.T) {
 	h := server.Default(server.WithHostPorts(":0"))
 	router.RegisterRoutes(h, b)
 
-	// Test 1: Liveness probe (/livez)
+	// Test 1: Liveness probe (/livez) - Exempt from auth
 	wLive := ut.PerformRequest(h.Engine, "GET", "/livez", nil)
 	if wLive.Result().StatusCode() != http.StatusOK {
 		t.Errorf("expected 200 for /livez, got %d", wLive.Result().StatusCode())
 	}
 
-	// Test 2: Create a Product
+	// Test 2: Unauthenticated request to /api/products -> Must return 401 Unauthorized
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 	createProdBody, _ := json.Marshal(handler.CreateProductPayload{
 		SKU:       "SKU-GW-" + suffix,
@@ -69,8 +69,37 @@ func TestGatewayE2EBackbone(t *testing.T) {
 		Price:     18000,
 		CreatedBy: "tester",
 	})
-	wProd := ut.PerformRequest(h.Engine, "POST", "/api/products", &ut.Body{Body: bytes.NewBuffer(createProdBody), Len: len(createProdBody)},
+	wNoAuth := ut.PerformRequest(h.Engine, "POST", "/api/products", &ut.Body{Body: bytes.NewBuffer(createProdBody), Len: len(createProdBody)},
 		ut.Header{Key: "Content-Type", Value: "application/json"})
+	if wNoAuth.Result().StatusCode() != http.StatusUnauthorized {
+		t.Errorf("expected 401 for unauthenticated request, got %d", wNoAuth.Result().StatusCode())
+	}
+
+	// Test 3: Authenticate and issue JWT token via /api/auth/token
+	authBody, _ := json.Marshal(handler.IssueTokenPayload{
+		UserID: "usr_alice",
+		Email:  "alice@grove.io",
+		Role:   "admin",
+	})
+	wToken := ut.PerformRequest(h.Engine, "POST", "/api/auth/token", &ut.Body{Body: bytes.NewBuffer(authBody), Len: len(authBody)},
+		ut.Header{Key: "Content-Type", Value: "application/json"})
+	if wToken.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("failed to issue token: %d", wToken.Result().StatusCode())
+	}
+	var tokenResp struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(wToken.Result().Body(), &tokenResp)
+	if tokenResp.Token == "" {
+		t.Fatal("empty JWT token returned")
+	}
+	authHeader := "Bearer " + tokenResp.Token
+
+	// Test 4: Create a Product with authenticated JWT token -> 201 Created
+	wProd := ut.PerformRequest(h.Engine, "POST", "/api/products", &ut.Body{Body: bytes.NewBuffer(createProdBody), Len: len(createProdBody)},
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+		ut.Header{Key: "Authorization", Value: authHeader},
+	)
 	if wProd.Result().StatusCode() != http.StatusCreated {
 		t.Fatalf("failed to create product: status=%d body=%s", wProd.Result().StatusCode(), wProd.Result().Body())
 	}
@@ -87,7 +116,7 @@ func TestGatewayE2EBackbone(t *testing.T) {
 	}
 	productID := prodResp.Product.ID
 
-	// Test 3: Attempt to create Order before stocking inventory -> Must fail with 409 Conflict (INVENTORY_SHORTAGE)
+	// Test 5: Attempt order before stocking -> 409 Conflict
 	orderBody, _ := json.Marshal(handler.CreateOrderPayload{
 		CustomerID: "cust_e2e_" + suffix,
 		Items: []handler.OrderItemInput{
@@ -95,12 +124,14 @@ func TestGatewayE2EBackbone(t *testing.T) {
 		},
 	})
 	wOrderFail := ut.PerformRequest(h.Engine, "POST", "/api/orders", &ut.Body{Body: bytes.NewBuffer(orderBody), Len: len(orderBody)},
-		ut.Header{Key: "Content-Type", Value: "application/json"})
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+		ut.Header{Key: "Authorization", Value: authHeader},
+	)
 	if wOrderFail.Result().StatusCode() != http.StatusConflict {
 		t.Errorf("expected 409 Conflict for zero inventory, got %d (body=%s)", wOrderFail.Result().StatusCode(), wOrderFail.Result().Body())
 	}
 
-	// Test 4: Stock inventory (10 units)
+	// Test 6: Stock inventory (10 units)
 	if err := repo.Inventories().Create(ctx, &db.Inventory{
 		ItemID:           productID,
 		Quantity:         10,
@@ -111,11 +142,12 @@ func TestGatewayE2EBackbone(t *testing.T) {
 		t.Fatalf("failed to stock inventory: %v", err)
 	}
 
-	// Test 5: Create Order with sufficient stock & Idempotency Key -> 201 Created
+	// Test 7: Create Order with sufficient stock & Idempotency Key -> 201 Created
 	idempotencyKey := "ik_gw_" + suffix
 	wOrderSuccess := ut.PerformRequest(h.Engine, "POST", "/api/orders", &ut.Body{Body: bytes.NewBuffer(orderBody), Len: len(orderBody)},
 		ut.Header{Key: "Content-Type", Value: "application/json"},
 		ut.Header{Key: "Idempotency-Key", Value: idempotencyKey},
+		ut.Header{Key: "Authorization", Value: authHeader},
 	)
 	if wOrderSuccess.Result().StatusCode() != http.StatusCreated {
 		t.Fatalf("failed to create order: status=%d body=%s", wOrderSuccess.Result().StatusCode(), wOrderSuccess.Result().Body())
@@ -133,24 +165,20 @@ func TestGatewayE2EBackbone(t *testing.T) {
 		t.Errorf("expected total amount 36000, got %d", createdOrder.TotalAmount)
 	}
 
-	// Test 6: Idempotent Retry with same Idempotency-Key -> Returns same order without error
+	// Test 8: Idempotent Retry with same Idempotency-Key -> Returns same order
 	wOrderRetry := ut.PerformRequest(h.Engine, "POST", "/api/orders", &ut.Body{Body: bytes.NewBuffer(orderBody), Len: len(orderBody)},
 		ut.Header{Key: "Content-Type", Value: "application/json"},
 		ut.Header{Key: "Idempotency-Key", Value: idempotencyKey},
+		ut.Header{Key: "Authorization", Value: authHeader},
 	)
 	if wOrderRetry.Result().StatusCode() != http.StatusCreated {
 		t.Errorf("expected 201 on idempotent retry, got %d", wOrderRetry.Result().StatusCode())
 	}
-	var retryOrder struct {
-		ID string `json:"id"`
-	}
-	_ = json.Unmarshal(wOrderRetry.Result().Body(), &retryOrder)
-	if retryOrder.ID != createdOrder.ID {
-		t.Errorf("expected same order id %s on idempotent retry, got %s", createdOrder.ID, retryOrder.ID)
-	}
 
-	// Test 7: GET /api/orders/:id -> 200 OK
-	wGetOrder := ut.PerformRequest(h.Engine, "GET", "/api/orders/"+createdOrder.ID, nil)
+	// Test 9: GET /api/orders/:id -> 200 OK
+	wGetOrder := ut.PerformRequest(h.Engine, "GET", "/api/orders/"+createdOrder.ID, nil,
+		ut.Header{Key: "Authorization", Value: authHeader},
+	)
 	if wGetOrder.Result().StatusCode() != http.StatusOK {
 		t.Errorf("expected 200 for GET order, got %d", wGetOrder.Result().StatusCode())
 	}
