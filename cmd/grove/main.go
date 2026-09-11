@@ -146,16 +146,23 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port string) {
 	}
 	fmt.Println("[Grove] Hybrid Bridge initialized (mode=monolith, in-memory=0ms)")
 
-	// 4. Start NATS JetStream Outbox Dispatcher (Rule 7)
+	// 4. Start NATS JetStream Outbox Dispatcher & Fulfillment Consumer (Rule 7, Rule 8)
 	nc, err := nats.Connect(natsURL)
 	if err == nil {
 		dispatcher, dErr := event.NewOutboxDispatcher(repo.Outbox(), nc)
 		if dErr == nil {
 			dispatcher.Start(ctx)
 			fmt.Printf("[Grove] NATS JetStream Outbox Dispatcher active (%s)\n", natsURL)
-			defer nc.Close()
 			defer dispatcher.Stop()
 		}
+
+		consumer, cErr := event.NewOrderFulfillmentConsumer(nc, b.Inventory(), b.Billing())
+		if cErr == nil {
+			_ = consumer.Start(ctx)
+			fmt.Printf("[Grove] NATS Order Fulfillment Consumer active (%s)\n", event.OrderCreatedSubject)
+			defer consumer.Stop()
+		}
+		defer nc.Close()
 	} else {
 		fmt.Printf("[Grove] Notice: NATS not reachable at %s, outbox events will remain queued\n", natsURL)
 	}

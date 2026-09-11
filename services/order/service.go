@@ -84,12 +84,22 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 		return nil, fmt.Errorf("failed to persist order: %w", err)
 	}
 
+	itemsPayload := make([]map[string]any, len(req.Items))
+	for i, it := range req.Items {
+		itemsPayload[i] = map[string]any{
+			"item_id":    it.ItemId,
+			"quantity":   it.Quantity,
+			"unit_price": it.UnitPrice,
+		}
+	}
+
 	// Publish to Transactional Outbox for NATS JetStream propagation
 	payloadBytes, _ := json.Marshal(map[string]any{
 		"order_id":     order.ID,
 		"customer_id":  order.CustomerID,
 		"total_amount": order.TotalAmount,
 		"status":       order.Status,
+		"items":        itemsPayload,
 	})
 
 	outboxEvent := &db.OutboxEvent{
