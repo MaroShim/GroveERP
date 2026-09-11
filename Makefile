@@ -1,4 +1,4 @@
-.PHONY: help dev-up dev-down dev-status dev-logs dev-clean test tidy
+.PHONY: help dev-up dev-down dev-status dev-logs dev-clean test tidy build migrate-pg migrate-mariadb
 
 COMPOSE_FILE := deploy/docker/docker-compose.yml
 
@@ -6,6 +6,11 @@ help: ## 사용 가능한 명령어 목록 출력
 	@echo "Grove Platform Makefile"
 	@echo "-----------------------"
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+build: ## Grove 통합 CLI 바이너리 빌드
+	@echo "Building Grove CLI..."
+	@mkdir -p bin
+	@go build -buildvcs=false -o bin/grove ./cmd/grove
 
 dev-up: ## 7대 로컬 인프라 (PG, MariaDB, Valkey, NATS, Consul, Traefik, PocketBase) 구동
 	@echo "Starting Grove local infrastructure..."
@@ -25,6 +30,12 @@ dev-logs: ## 로컬 인프라 로그 실시간 모니터링
 dev-clean: ## 로컬 인프라 및 영속 볼륨 완전 삭제 (초기화)
 	@echo "Removing Grove containers and persistent volumes..."
 	docker compose -f $(COMPOSE_FILE) down -v
+
+migrate-pg: build ## PostgreSQL 마이그레이션 실행
+	@./bin/grove db migrate --driver=postgres
+
+migrate-mariadb: build ## MariaDB 마이그레이션 실행
+	@./bin/grove db migrate --driver=mariadb
 
 tidy: ## Go 모듈 의존성 정리
 	@go mod tidy
