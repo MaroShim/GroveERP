@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -233,4 +234,108 @@ func runRepositoryTests(ctx context.Context, t *testing.T, repo RepositoryRegist
 	if err := repo.Outbox().MarkPublished(ctx, outboxEvent.ID, "nats_dispatcher"); err != nil {
 		t.Fatalf("failed to mark outbox event published: %v", err)
 	}
+
+	// 5. Inventory Transactions Test
+	invTx := &InventoryTransaction{
+		ID:              "itx_" + suffix,
+		ItemID:          item.ID,
+		TransactionType: TxTypeReserve,
+		Quantity:        2,
+		BalanceAfter:    8,
+		ReferenceID:     order.ID,
+		CreatedBy:       "inventory_svc",
+		UpdatedBy:       "inventory_svc",
+	}
+	if err := repo.InventoryTransactions().Create(ctx, invTx); err != nil {
+		t.Fatalf("failed to create inventory transaction: %v", err)
+	}
+
+	txList, err := repo.InventoryTransactions().ListByItem(ctx, item.ID, 10)
+	if err != nil {
+		t.Fatalf("failed to list inventory transactions: %v", err)
+	}
+	if len(txList) == 0 || txList[0].ReferenceID != order.ID {
+		t.Errorf("expected inventory transaction with reference_id %s, got %+v", order.ID, txList)
+	}
+
+	// 6. Billing & Double-Entry Journal Test
+	invoice := &Invoice{
+		ID:             "inv_" + suffix,
+		OrderID:        order.ID,
+		IdempotencyKey: "idemp_inv_" + suffix,
+		Amount:         30000,
+		Status:         "ISSUED",
+		CreatedBy:      "billing_svc",
+		UpdatedBy:      "billing_svc",
+	}
+	if err := repo.Billing().CreateInvoice(ctx, invoice); err != nil {
+		t.Fatalf("failed to create invoice: %v", err)
+	}
+
+	fetchedInvoice, err := repo.Billing().GetInvoice(ctx, invoice.ID)
+	if err != nil || fetchedInvoice.Amount != 30000 {
+		t.Fatalf("failed to get invoice: %v", err)
+	}
+
+	byKey, err := repo.Billing().GetInvoiceByIdempotencyKey(ctx, invoice.IdempotencyKey)
+	if err != nil || byKey.ID != invoice.ID {
+		t.Fatalf("failed to get invoice by idempotency key: %v", err)
+	}
+
+	// Duplicate idempotency key check
+	dupInv := &Invoice{
+		ID:             "inv_dup_" + suffix,
+		OrderID:        order.ID,
+		IdempotencyKey: invoice.IdempotencyKey,
+		Amount:         50000,
+		Status:         "ISSUED",
+		CreatedBy:      "billing_svc",
+		UpdatedBy:      "billing_svc",
+	}
+	if err := repo.Billing().CreateInvoice(ctx, dupInv); !errors.Is(err, ErrDuplicateKey) {
+		t.Fatalf("expected ErrDuplicateKey, got %v", err)
+	}
+
+	// Unbalanced journal rejection test (대차 불일치 차단)
+	badEntry := &JournalEntry{
+		ID:          "je_bad_" + suffix,
+		InvoiceID:   invoice.ID,
+		Description: "Unbalanced Entry",
+		TotalAmount: 30000,
+		CreatedBy:   "billing_svc",
+		UpdatedBy:   "billing_svc",
+	}
+	badLines := []*JournalLine{
+		{ID: "jl_bad1_" + suffix, AccountCode: "1100", AccountName: "A/R", DebitAmount: 30000, CreditAmount: 0, CreatedBy: "billing_svc", UpdatedBy: "billing_svc"},
+		{ID: "jl_bad2_" + suffix, AccountCode: "4100", AccountName: "Sales", DebitAmount: 0, CreditAmount: 20000, CreatedBy: "billing_svc", UpdatedBy: "billing_svc"}, // 10000 shortage!
+	}
+	if err := repo.Billing().CreateJournal(ctx, badEntry, badLines); !errors.Is(err, ErrUnbalancedJournal) {
+		t.Fatalf("expected ErrUnbalancedJournal for unbalanced lines, got %v", err)
+	}
+
+	// Balanced journal creation test (대차평균의 원리 100% 충족)
+	goodEntry := &JournalEntry{
+		ID:          "je_good_" + suffix,
+		InvoiceID:   invoice.ID,
+		Description: "Order Sales Invoice",
+		TotalAmount: 30000,
+		CreatedBy:   "billing_svc",
+		UpdatedBy:   "billing_svc",
+	}
+	goodLines := []*JournalLine{
+		{ID: "jl_g1_" + suffix, AccountCode: "1100", AccountName: "Accounts Receivable", DebitAmount: 30000, CreditAmount: 0, CreatedBy: "billing_svc", UpdatedBy: "billing_svc"},
+		{ID: "jl_g2_" + suffix, AccountCode: "4100", AccountName: "Product Sales Revenue", DebitAmount: 0, CreditAmount: 30000, CreatedBy: "billing_svc", UpdatedBy: "billing_svc"},
+	}
+	if err := repo.Billing().CreateJournal(ctx, goodEntry, goodLines); err != nil {
+		t.Fatalf("failed to create balanced journal entry: %v", err)
+	}
+
+	fetchedJournal, err := repo.Billing().GetJournal(ctx, goodEntry.ID)
+	if err != nil {
+		t.Fatalf("failed to get journal entry: %v", err)
+	}
+	if fetchedJournal.TotalAmount != 30000 || len(fetchedJournal.Lines) != 2 {
+		t.Errorf("expected journal with 2 lines totaling 30000, got %+v", fetchedJournal)
+	}
 }
+

@@ -11,18 +11,27 @@ import (
 
 type Querier interface {
 	CreateInventory(ctx context.Context, arg CreateInventoryParams) error
+	CreateInventoryTransaction(ctx context.Context, arg CreateInventoryTransactionParams) error
+	CreateInvoice(ctx context.Context, arg CreateInvoiceParams) error
 	CreateItem(ctx context.Context, arg CreateItemParams) error
+	CreateJournalEntry(ctx context.Context, arg CreateJournalEntryParams) error
+	CreateJournalLine(ctx context.Context, arg CreateJournalLineParams) error
 	CreateOrder(ctx context.Context, arg CreateOrderParams) error
 	CreateOrderItem(ctx context.Context, arg CreateOrderItemParams) error
 	CreateOutboxEvent(ctx context.Context, arg CreateOutboxEventParams) error
 	DeductInventory(ctx context.Context, arg DeductInventoryParams) (sql.Result, error)
 	GetInventory(ctx context.Context, itemID string) (Inventory, error)
+	GetInvoice(ctx context.Context, id string) (Invoice, error)
+	GetInvoiceByIdempotencyKey(ctx context.Context, idempotencyKey string) (Invoice, error)
 	GetItem(ctx context.Context, id string) (Item, error)
 	GetItemBySKU(ctx context.Context, sku string) (Item, error)
+	GetJournalEntry(ctx context.Context, id string) (JournalEntry, error)
 	GetOrder(ctx context.Context, id string) (Order, error)
 	GetOrderByIdempotencyKey(ctx context.Context, idempotencyKey sql.NullString) (Order, error)
 	IncrementOutboxEventRetry(ctx context.Context, arg IncrementOutboxEventRetryParams) error
+	ListInventoryTransactionsByItem(ctx context.Context, arg ListInventoryTransactionsByItemParams) ([]InventoryTransaction, error)
 	ListItems(ctx context.Context, arg ListItemsParams) ([]Item, error)
+	ListJournalLinesByEntry(ctx context.Context, journalEntryID string) ([]JournalLine, error)
 	ListOrderItems(ctx context.Context, orderID string) ([]OrderItem, error)
 	ListOrdersByCustomer(ctx context.Context, arg ListOrdersByCustomerParams) ([]Order, error)
 	ListPendingOutboxEvents(ctx context.Context, limit int32) ([]OutboxEvent, error)

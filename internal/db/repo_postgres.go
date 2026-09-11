@@ -18,7 +18,9 @@ type postgresRegistry struct {
 	queries     *postgres.Queries
 	items       *pgItemRepo
 	inventories *pgInventoryRepo
+	invTx       *pgInventoryTxRepo
 	orders      *pgOrderRepo
+	billing     *pgBillingRepo
 	outbox      *pgOutboxRepo
 }
 
@@ -29,15 +31,19 @@ func NewPostgresRegistry(pool *pgxpool.Pool) RepositoryRegistry {
 		queries:     q,
 		items:       &pgItemRepo{queries: q},
 		inventories: &pgInventoryRepo{queries: q},
+		invTx:       &pgInventoryTxRepo{queries: q},
 		orders:      &pgOrderRepo{pool: pool, queries: q},
+		billing:     &pgBillingRepo{pool: pool, queries: q},
 		outbox:      &pgOutboxRepo{queries: q},
 	}
 }
 
-func (r *postgresRegistry) Items() ItemRepository           { return r.items }
-func (r *postgresRegistry) Inventories() InventoryRepository { return r.inventories }
-func (r *postgresRegistry) Orders() OrderRepository         { return r.orders }
-func (r *postgresRegistry) Outbox() OutboxRepository         { return r.outbox }
+func (r *postgresRegistry) Items() ItemRepository                                   { return r.items }
+func (r *postgresRegistry) Inventories() InventoryRepository                         { return r.inventories }
+func (r *postgresRegistry) InventoryTransactions() InventoryTransactionRepository   { return r.invTx }
+func (r *postgresRegistry) Orders() OrderRepository                                 { return r.orders }
+func (r *postgresRegistry) Billing() BillingRepository                               { return r.billing }
+func (r *postgresRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *postgresRegistry) Close() error {
 	r.pool.Close()
 	return nil
@@ -443,5 +449,235 @@ func toDomainOutbox(o postgres.OutboxEvent) *OutboxEvent {
 		CreatedBy:     o.CreatedBy,
 		UpdatedAt:     o.UpdatedAt.Time,
 		UpdatedBy:     o.UpdatedBy,
+	}
+}
+
+// --- Inventory Transactions ---
+
+type pgInventoryTxRepo struct {
+	queries *postgres.Queries
+}
+
+func (r *pgInventoryTxRepo) Create(ctx context.Context, tx *InventoryTransaction) error {
+	row, err := r.queries.CreateInventoryTransaction(ctx, postgres.CreateInventoryTransactionParams{
+		ID:              tx.ID,
+		ItemID:          tx.ItemID,
+		TransactionType: tx.TransactionType,
+		Quantity:        tx.Quantity,
+		BalanceAfter:    tx.BalanceAfter,
+		ReferenceID:     tx.ReferenceID,
+		CreatedBy:       tx.CreatedBy,
+		UpdatedBy:       tx.UpdatedBy,
+	})
+	if err != nil {
+		return err
+	}
+	*tx = *toDomainInventoryTx(row)
+	return nil
+}
+
+func (r *pgInventoryTxRepo) ListByItem(ctx context.Context, itemID string, limit int32) ([]*InventoryTransaction, error) {
+	rows, err := r.queries.ListInventoryTransactionsByItem(ctx, postgres.ListInventoryTransactionsByItemParams{
+		ItemID: itemID,
+		Limit:  limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*InventoryTransaction, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainInventoryTx(row)
+	}
+	return res, nil
+}
+
+func toDomainInventoryTx(t postgres.InventoryTransaction) *InventoryTransaction {
+	return &InventoryTransaction{
+		ID:              t.ID,
+		ItemID:          t.ItemID,
+		TransactionType: t.TransactionType,
+		Quantity:        t.Quantity,
+		BalanceAfter:    t.BalanceAfter,
+		ReferenceID:     t.ReferenceID,
+		CreatedAt:       t.CreatedAt.Time,
+		CreatedBy:       t.CreatedBy,
+		UpdatedAt:       t.UpdatedAt.Time,
+		UpdatedBy:       t.UpdatedBy,
+	}
+}
+
+// --- Billing & Journal Ledger ---
+
+type pgBillingRepo struct {
+	pool    *pgxpool.Pool
+	queries *postgres.Queries
+}
+
+func (r *pgBillingRepo) CreateInvoice(ctx context.Context, invoice *Invoice) error {
+	row, err := r.queries.CreateInvoice(ctx, postgres.CreateInvoiceParams{
+		ID:             invoice.ID,
+		OrderID:        invoice.OrderID,
+		IdempotencyKey: invoice.IdempotencyKey,
+		Amount:         invoice.Amount,
+		Status:         invoice.Status,
+		CreatedBy:      invoice.CreatedBy,
+		UpdatedBy:      invoice.UpdatedBy,
+	})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*invoice = *toDomainInvoice(row)
+	return nil
+}
+
+func (r *pgBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoice, error) {
+	row, err := r.queries.GetInvoice(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainInvoice(row), nil
+}
+
+func (r *pgBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error) {
+	row, err := r.queries.GetInvoiceByIdempotencyKey(ctx, key)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainInvoice(row), nil
+}
+
+func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, lines []*JournalLine) error {
+	if len(lines) == 0 {
+		return fmt.Errorf("journal entry must contain at least two lines")
+	}
+
+	// Law of Balancing (대차평균의 원리): Total Debits == Total Credits
+	var totalDebit, totalCredit int64
+	for _, l := range lines {
+		totalDebit += l.DebitAmount
+		totalCredit += l.CreditAmount
+	}
+	if totalDebit != totalCredit || totalDebit != entry.TotalAmount {
+		return ErrUnbalancedJournal
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	qtx := r.queries.WithTx(tx)
+
+	entryRow, err := qtx.CreateJournalEntry(ctx, postgres.CreateJournalEntryParams{
+		ID:          entry.ID,
+		InvoiceID:   entry.InvoiceID,
+		Description: entry.Description,
+		TotalAmount: entry.TotalAmount,
+		CreatedBy:   entry.CreatedBy,
+		UpdatedBy:   entry.UpdatedBy,
+	})
+	if err != nil {
+		return fmt.Errorf("create journal entry: %w", err)
+	}
+
+	outLines := make([]JournalLine, len(lines))
+	for i, l := range lines {
+		lineRow, err := qtx.CreateJournalLine(ctx, postgres.CreateJournalLineParams{
+			ID:             l.ID,
+			JournalEntryID: entry.ID,
+			AccountCode:    l.AccountCode,
+			AccountName:    l.AccountName,
+			DebitAmount:    l.DebitAmount,
+			CreditAmount:   l.CreditAmount,
+			CreatedBy:      l.CreatedBy,
+			UpdatedBy:      l.UpdatedBy,
+		})
+		if err != nil {
+			return fmt.Errorf("create journal line %s: %w", l.AccountCode, err)
+		}
+		outLines[i] = *toDomainJournalLine(lineRow)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit journal transaction: %w", err)
+	}
+
+	*entry = *toDomainJournalEntry(entryRow)
+	entry.Lines = outLines
+	return nil
+}
+
+func (r *pgBillingRepo) GetJournal(ctx context.Context, id string) (*JournalEntry, error) {
+	row, err := r.queries.GetJournalEntry(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+
+	lines, err := r.queries.ListJournalLinesByEntry(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	entry := toDomainJournalEntry(row)
+	entry.Lines = make([]JournalLine, len(lines))
+	for i, l := range lines {
+		entry.Lines[i] = *toDomainJournalLine(l)
+	}
+	return entry, nil
+}
+
+func toDomainInvoice(i postgres.Invoice) *Invoice {
+	return &Invoice{
+		ID:             i.ID,
+		OrderID:        i.OrderID,
+		IdempotencyKey: i.IdempotencyKey,
+		Amount:         i.Amount,
+		Status:         i.Status,
+		CreatedAt:      i.CreatedAt.Time,
+		CreatedBy:      i.CreatedBy,
+		UpdatedAt:      i.UpdatedAt.Time,
+		UpdatedBy:      i.UpdatedBy,
+	}
+}
+
+func toDomainJournalEntry(j postgres.JournalEntry) *JournalEntry {
+	return &JournalEntry{
+		ID:          j.ID,
+		InvoiceID:   j.InvoiceID,
+		Description: j.Description,
+		TotalAmount: j.TotalAmount,
+		CreatedAt:   j.CreatedAt.Time,
+		CreatedBy:   j.CreatedBy,
+		UpdatedAt:   j.UpdatedAt.Time,
+		UpdatedBy:   j.UpdatedBy,
+	}
+}
+
+func toDomainJournalLine(l postgres.JournalLine) *JournalLine {
+	return &JournalLine{
+		ID:             l.ID,
+		JournalEntryID: l.JournalEntryID,
+		AccountCode:    l.AccountCode,
+		AccountName:    l.AccountName,
+		DebitAmount:    l.DebitAmount,
+		CreditAmount:   l.CreditAmount,
+		CreatedAt:      l.CreatedAt.Time,
+		CreatedBy:      l.CreatedBy,
+		UpdatedAt:      l.UpdatedAt.Time,
+		UpdatedBy:      l.UpdatedBy,
 	}
 }

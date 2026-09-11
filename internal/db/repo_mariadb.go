@@ -18,7 +18,9 @@ type mariadbRegistry struct {
 	queries     *mariadb.Queries
 	items       *mariadbItemRepo
 	inventories *mariadbInventoryRepo
+	invTx       *mariadbInventoryTxRepo
 	orders      *mariadbOrderRepo
+	billing     *mariadbBillingRepo
 	outbox      *mariadbOutboxRepo
 }
 
@@ -29,15 +31,19 @@ func NewMariaDBRegistry(db *sql.DB) RepositoryRegistry {
 		queries:     q,
 		items:       &mariadbItemRepo{db: db, queries: q},
 		inventories: &mariadbInventoryRepo{db: db, queries: q},
+		invTx:       &mariadbInventoryTxRepo{db: db, queries: q},
 		orders:      &mariadbOrderRepo{db: db, queries: q},
+		billing:     &mariadbBillingRepo{db: db, queries: q},
 		outbox:      &mariadbOutboxRepo{db: db, queries: q},
 	}
 }
 
-func (r *mariadbRegistry) Items() ItemRepository           { return r.items }
-func (r *mariadbRegistry) Inventories() InventoryRepository { return r.inventories }
-func (r *mariadbRegistry) Orders() OrderRepository         { return r.orders }
-func (r *mariadbRegistry) Outbox() OutboxRepository         { return r.outbox }
+func (r *mariadbRegistry) Items() ItemRepository                                   { return r.items }
+func (r *mariadbRegistry) Inventories() InventoryRepository                         { return r.inventories }
+func (r *mariadbRegistry) InventoryTransactions() InventoryTransactionRepository   { return r.invTx }
+func (r *mariadbRegistry) Orders() OrderRepository                                 { return r.orders }
+func (r *mariadbRegistry) Billing() BillingRepository                               { return r.billing }
+func (r *mariadbRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *mariadbRegistry) Close() error {
 	return r.db.Close()
 }
@@ -459,3 +465,219 @@ func (r *mariadbOutboxRepo) IncrementRetry(ctx context.Context, id string, updat
 		ID:        id,
 	})
 }
+
+// --- Inventory Transactions ---
+
+type mariadbInventoryTxRepo struct {
+	db      *sql.DB
+	queries *mariadb.Queries
+}
+
+func (r *mariadbInventoryTxRepo) Create(ctx context.Context, tx *InventoryTransaction) error {
+	return r.queries.CreateInventoryTransaction(ctx, mariadb.CreateInventoryTransactionParams{
+		ID:              tx.ID,
+		ItemID:          tx.ItemID,
+		TransactionType: tx.TransactionType,
+		Quantity:        tx.Quantity,
+		BalanceAfter:    tx.BalanceAfter,
+		ReferenceID:     tx.ReferenceID,
+		CreatedBy:       tx.CreatedBy,
+		UpdatedBy:       tx.UpdatedBy,
+	})
+}
+
+func (r *mariadbInventoryTxRepo) ListByItem(ctx context.Context, itemID string, limit int32) ([]*InventoryTransaction, error) {
+	rows, err := r.queries.ListInventoryTransactionsByItem(ctx, mariadb.ListInventoryTransactionsByItemParams{
+		ItemID: itemID,
+		Limit:  limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*InventoryTransaction, len(rows))
+	for i, row := range rows {
+		res[i] = &InventoryTransaction{
+			ID:              row.ID,
+			ItemID:          row.ItemID,
+			TransactionType: row.TransactionType,
+			Quantity:        row.Quantity,
+			BalanceAfter:    row.BalanceAfter,
+			ReferenceID:     row.ReferenceID,
+			CreatedAt:       row.CreatedAt,
+			CreatedBy:       row.CreatedBy,
+			UpdatedAt:       row.UpdatedAt,
+			UpdatedBy:       row.UpdatedBy,
+		}
+	}
+	return res, nil
+}
+
+// --- Billing & Journal Ledger ---
+
+type mariadbBillingRepo struct {
+	db      *sql.DB
+	queries *mariadb.Queries
+}
+
+func (r *mariadbBillingRepo) CreateInvoice(ctx context.Context, invoice *Invoice) error {
+	err := r.queries.CreateInvoice(ctx, mariadb.CreateInvoiceParams{
+		ID:             invoice.ID,
+		OrderID:        invoice.OrderID,
+		IdempotencyKey: invoice.IdempotencyKey,
+		Amount:         invoice.Amount,
+		Status:         invoice.Status,
+		CreatedBy:      invoice.CreatedBy,
+		UpdatedBy:      invoice.UpdatedBy,
+	})
+	if err != nil {
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *mariadbBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoice, error) {
+	row, err := r.queries.GetInvoice(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &Invoice{
+		ID:             row.ID,
+		OrderID:        row.OrderID,
+		IdempotencyKey: row.IdempotencyKey,
+		Amount:         row.Amount,
+		Status:         row.Status,
+		CreatedAt:      row.CreatedAt,
+		CreatedBy:      row.CreatedBy,
+		UpdatedAt:      row.UpdatedAt,
+		UpdatedBy:      row.UpdatedBy,
+	}, nil
+}
+
+func (r *mariadbBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error) {
+	row, err := r.queries.GetInvoiceByIdempotencyKey(ctx, key)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &Invoice{
+		ID:             row.ID,
+		OrderID:        row.OrderID,
+		IdempotencyKey: row.IdempotencyKey,
+		Amount:         row.Amount,
+		Status:         row.Status,
+		CreatedAt:      row.CreatedAt,
+		CreatedBy:      row.CreatedBy,
+		UpdatedAt:      row.UpdatedAt,
+		UpdatedBy:      row.UpdatedBy,
+	}, nil
+}
+
+func (r *mariadbBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, lines []*JournalLine) error {
+	if len(lines) == 0 {
+		return fmt.Errorf("journal entry must contain at least two lines")
+	}
+
+	// Law of Balancing (대차평균의 원리): Total Debits == Total Credits
+	var totalDebit, totalCredit int64
+	for _, l := range lines {
+		totalDebit += l.DebitAmount
+		totalCredit += l.CreditAmount
+	}
+	if totalDebit != totalCredit || totalDebit != entry.TotalAmount {
+		return ErrUnbalancedJournal
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	qtx := r.queries.WithTx(tx)
+
+	if err := qtx.CreateJournalEntry(ctx, mariadb.CreateJournalEntryParams{
+		ID:          entry.ID,
+		InvoiceID:   entry.InvoiceID,
+		Description: entry.Description,
+		TotalAmount: entry.TotalAmount,
+		CreatedBy:   entry.CreatedBy,
+		UpdatedBy:   entry.UpdatedBy,
+	}); err != nil {
+		return fmt.Errorf("create journal entry: %w", err)
+	}
+
+	for _, l := range lines {
+		if err := qtx.CreateJournalLine(ctx, mariadb.CreateJournalLineParams{
+			ID:             l.ID,
+			JournalEntryID: entry.ID,
+			AccountCode:    l.AccountCode,
+			AccountName:    l.AccountName,
+			DebitAmount:    l.DebitAmount,
+			CreditAmount:   l.CreditAmount,
+			CreatedBy:      l.CreatedBy,
+			UpdatedBy:      l.UpdatedBy,
+		}); err != nil {
+			return fmt.Errorf("create journal line %s: %w", l.AccountCode, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit journal transaction: %w", err)
+	}
+
+	return nil
+}
+
+func (r *mariadbBillingRepo) GetJournal(ctx context.Context, id string) (*JournalEntry, error) {
+	row, err := r.queries.GetJournalEntry(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+
+	lines, err := r.queries.ListJournalLinesByEntry(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	entry := &JournalEntry{
+		ID:          row.ID,
+		InvoiceID:   row.InvoiceID,
+		Description: row.Description,
+		TotalAmount: row.TotalAmount,
+		CreatedAt:   row.CreatedAt,
+		CreatedBy:   row.CreatedBy,
+		UpdatedAt:   row.UpdatedAt,
+		UpdatedBy:   row.UpdatedBy,
+		Lines:       make([]JournalLine, len(lines)),
+	}
+
+	for i, l := range lines {
+		entry.Lines[i] = JournalLine{
+			ID:             l.ID,
+			JournalEntryID: l.JournalEntryID,
+			AccountCode:    l.AccountCode,
+			AccountName:    l.AccountName,
+			DebitAmount:    l.DebitAmount,
+			CreditAmount:   l.CreditAmount,
+			CreatedAt:      l.CreatedAt,
+			CreatedBy:      l.CreatedBy,
+			UpdatedAt:      l.UpdatedAt,
+			UpdatedBy:      l.UpdatedBy,
+		}
+	}
+
+	return entry, nil
+}
+

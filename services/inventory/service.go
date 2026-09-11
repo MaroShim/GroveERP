@@ -15,6 +15,7 @@ import (
 type Service struct {
 	inventoryv1.UnimplementedInventoryServiceServer
 	repo   db.InventoryRepository
+	txRepo db.InventoryTransactionRepository
 	locker *cache.Locker
 }
 
@@ -25,6 +26,13 @@ type ServiceOption func(*Service)
 func WithLocker(l *cache.Locker) ServiceOption {
 	return func(s *Service) {
 		s.locker = l
+	}
+}
+
+// WithTransactionRepo binds an immutable inventory transaction log repository.
+func WithTransactionRepo(txRepo db.InventoryTransactionRepository) ServiceOption {
+	return func(s *Service) {
+		s.txRepo = txRepo
 	}
 }
 
@@ -86,6 +94,8 @@ func (s *Service) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStoc
 		return &inventoryv1.ReserveStockResponse{Success: true}, nil
 	}
 
+	s.logTransaction(ctx, req.ItemId, db.TxTypeReserve, req.Quantity, inv.AvailableQuantity, operator)
+
 	return &inventoryv1.ReserveStockResponse{
 		Success:            true,
 		RemainingAvailable: inv.AvailableQuantity,
@@ -126,6 +136,8 @@ func (s *Service) DeductStock(ctx context.Context, req *inventoryv1.DeductStockR
 		return &inventoryv1.DeductStockResponse{Success: true}, nil
 	}
 
+	s.logTransaction(ctx, req.ItemId, db.TxTypeOutbound, req.Quantity, inv.Quantity, operator)
+
 	return &inventoryv1.DeductStockResponse{
 		Success:           true,
 		RemainingQuantity: inv.Quantity,
@@ -152,10 +164,28 @@ func (s *Service) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStoc
 		return &inventoryv1.ReleaseStockResponse{Success: true}, nil
 	}
 
+	s.logTransaction(ctx, req.ItemId, db.TxTypeRelease, req.Quantity, inv.AvailableQuantity, operator)
+
 	return &inventoryv1.ReleaseStockResponse{
 		Success:            true,
 		RemainingAvailable: inv.AvailableQuantity,
 	}, nil
+}
+
+func (s *Service) logTransaction(ctx context.Context, itemID, txType string, qty, balance int32, operator string) {
+	if s.txRepo == nil {
+		return
+	}
+	_ = s.txRepo.Create(ctx, &db.InventoryTransaction{
+		ID:              fmt.Sprintf("itx_%d", time.Now().UnixNano()),
+		ItemID:          itemID,
+		TransactionType: txType,
+		Quantity:        qty,
+		BalanceAfter:    balance,
+		ReferenceID:     operator,
+		CreatedBy:       operator,
+		UpdatedBy:       operator,
+	})
 }
 
 func toProtoInventory(i *db.Inventory) *inventoryv1.Inventory {

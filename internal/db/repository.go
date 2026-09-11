@@ -9,6 +9,7 @@ var (
 	ErrNotFound          = errors.New("record not found")
 	ErrDuplicateKey      = errors.New("duplicate key violation")
 	ErrInsufficientStock = errors.New("insufficient inventory stock")
+	ErrUnbalancedJournal = errors.New("unbalanced journal entry: total debits must equal total credits")
 )
 
 // ItemRepository defines operations for the items domain.
@@ -27,6 +28,21 @@ type InventoryRepository interface {
 	Reserve(ctx context.Context, itemID string, qty int32, updatedBy string) error
 	Deduct(ctx context.Context, itemID string, qty int32, updatedBy string) error
 	Release(ctx context.Context, itemID string, qty int32, updatedBy string) error
+}
+
+// InventoryTransactionRepository defines operations for the immutable inventory transaction log.
+type InventoryTransactionRepository interface {
+	Create(ctx context.Context, tx *InventoryTransaction) error
+	ListByItem(ctx context.Context, itemID string, limit int32) ([]*InventoryTransaction, error)
+}
+
+// BillingRepository defines operations for the invoices and double-entry ledger.
+type BillingRepository interface {
+	CreateInvoice(ctx context.Context, invoice *Invoice) error
+	GetInvoice(ctx context.Context, id string) (*Invoice, error)
+	GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error)
+	CreateJournal(ctx context.Context, entry *JournalEntry, lines []*JournalLine) error
+	GetJournal(ctx context.Context, id string) (*JournalEntry, error)
 }
 
 // OrderRepository defines operations for the order domain.
@@ -51,7 +67,9 @@ type OutboxRepository interface {
 type RepositoryRegistry interface {
 	Items() ItemRepository
 	Inventories() InventoryRepository
+	InventoryTransactions() InventoryTransactionRepository
 	Orders() OrderRepository
+	Billing() BillingRepository
 	Outbox() OutboxRepository
 	Close() error
 }

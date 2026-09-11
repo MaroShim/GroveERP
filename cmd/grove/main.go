@@ -135,9 +135,9 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 
 	// 2. Instantiate Local Domain Services
 	productSvc := product.NewService(repo.Items())
-	inventorySvc := inventory.NewService(repo.Inventories())
+	inventorySvc := inventory.NewService(repo.Inventories(), inventory.WithTransactionRepo(repo.InventoryTransactions()))
 	orderSvc := order.NewService(repo.Orders(), repo.Outbox())
-	billingSvc := billing.NewService()
+	billingSvc := billing.NewService(billing.WithRepository(repo.Billing()))
 
 	// 3. Configure In-Memory Hybrid Bridge
 	b, err := bridge.NewBridge(bridge.Config{
@@ -298,7 +298,7 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			os.Exit(1)
 		}
 		defer repo.Close()
-		svc := inventory.NewService(repo.Inventories())
+		svc := inventory.NewService(repo.Inventories(), inventory.WithTransactionRepo(repo.InventoryTransactions()))
 		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
 		svr := inventoryv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
 		fmt.Printf("[Kitex InventoryService] Listening on RPC %s\n", addr)
@@ -328,7 +328,13 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		if port == "" {
 			port = "8884"
 		}
-		svc := billing.NewService()
+		repo, err := db.NewRepository(ctx, driver, dsn)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
+			os.Exit(1)
+		}
+		defer repo.Close()
+		svc := billing.NewService(billing.WithRepository(repo.Billing()))
 		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
 		svr := billingv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
 		fmt.Printf("[Kitex BillingService] Listening on RPC %s\n", addr)

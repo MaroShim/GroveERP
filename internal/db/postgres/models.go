@@ -18,6 +18,31 @@ type Inventory struct {
 	UpdatedBy        string             `json:"updated_by"`
 }
 
+type InventoryTransaction struct {
+	ID              string             `json:"id"`
+	ItemID          string             `json:"item_id"`
+	TransactionType string             `json:"transaction_type"`
+	Quantity        int32              `json:"quantity"`
+	BalanceAfter    int32              `json:"balance_after"`
+	ReferenceID     string             `json:"reference_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	CreatedBy       string             `json:"created_by"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy       string             `json:"updated_by"`
+}
+
+type Invoice struct {
+	ID             string             `json:"id"`
+	OrderID        string             `json:"order_id"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	Amount         int64              `json:"amount"`
+	Status         string             `json:"status"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	CreatedBy      string             `json:"created_by"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy      string             `json:"updated_by"`
+}
+
 type Item struct {
 	ID        string             `json:"id"`
 	Sku       string             `json:"sku"`
@@ -27,6 +52,30 @@ type Item struct {
 	CreatedBy string             `json:"created_by"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy string             `json:"updated_by"`
+}
+
+type JournalEntry struct {
+	ID          string             `json:"id"`
+	InvoiceID   string             `json:"invoice_id"`
+	Description string             `json:"description"`
+	TotalAmount int64              `json:"total_amount"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	CreatedBy   string             `json:"created_by"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy   string             `json:"updated_by"`
+}
+
+type JournalLine struct {
+	ID             string             `json:"id"`
+	JournalEntryID string             `json:"journal_entry_id"`
+	AccountCode    string             `json:"account_code"`
+	AccountName    string             `json:"account_name"`
+	DebitAmount    int64              `json:"debit_amount"`
+	CreditAmount   int64              `json:"credit_amount"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	CreatedBy      string             `json:"created_by"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy      string             `json:"updated_by"`
 }
 
 type Order struct {

@@ -68,3 +68,66 @@ type OutboxEvent struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 	UpdatedBy     string    `json:"updated_by"`
 }
+
+// Transaction types for inventory stock ledger.
+const (
+	TxTypeInbound  = "INBOUND"
+	TxTypeReserve  = "RESERVE"
+	TxTypeOutbound = "OUTBOUND"
+	TxTypeRelease  = "RELEASE"
+)
+
+// InventoryTransaction represents an immutable stock movement log.
+type InventoryTransaction struct {
+	ID              string    `json:"id"`
+	ItemID          string    `json:"item_id"`
+	TransactionType string    `json:"transaction_type"`
+	Quantity        int32     `json:"quantity"`
+	BalanceAfter    int32     `json:"balance_after"`
+	ReferenceID     string    `json:"reference_id"`
+	CreatedAt       time.Time `json:"created_at"`
+	CreatedBy       string    `json:"created_by"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	UpdatedBy       string    `json:"updated_by"`
+}
+
+// Invoice represents a billing invoice record.
+type Invoice struct {
+	ID             string    `json:"id"`
+	OrderID        string    `json:"order_id"`
+	IdempotencyKey string    `json:"idempotency_key"`
+	Amount         int64     `json:"amount"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
+}
+
+// JournalEntry represents a double-entry accounting transaction header.
+type JournalEntry struct {
+	ID          string        `json:"id"`
+	InvoiceID   string        `json:"invoice_id"`
+	Description string        `json:"description"`
+	TotalAmount int64         `json:"total_amount"`
+	CreatedAt   time.Time     `json:"created_at"`
+	CreatedBy   string        `json:"created_by"`
+	UpdatedAt   time.Time     `json:"updated_at"`
+	UpdatedBy   string        `json:"updated_by"`
+	Lines       []JournalLine `json:"lines,omitempty"`
+}
+
+// JournalLine represents an individual debit or credit line in a journal entry.
+type JournalLine struct {
+	ID             string    `json:"id"`
+	JournalEntryID string    `json:"journal_entry_id"`
+	AccountCode    string    `json:"account_code"`
+	AccountName    string    `json:"account_name"`
+	DebitAmount    int64     `json:"debit_amount"`
+	CreditAmount   int64     `json:"credit_amount"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
+}
+
