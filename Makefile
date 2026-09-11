@@ -37,6 +37,9 @@ migrate-pg: build ## PostgreSQL 마이그레이션 실행
 migrate-mariadb: build ## MariaDB 마이그레이션 실행
 	@./bin/grove db migrate --driver=mariadb
 
+sqlc-gen: ## sqlc 쿼리 및 모델 코드 자동 생성
+	@./bin/sqlc generate
+
 tidy: ## Go 모듈 의존성 정리
 	@go mod tidy
 
