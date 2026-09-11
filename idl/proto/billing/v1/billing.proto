@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package grove.billing.v1;
+
+option go_package = "grove/kitex_gen/billing/v1;billingv1";
+
+message Invoice {
+  string id = 1;
+  string order_id = 2;
+  string customer_id = 3;
+  int64 amount = 4;
+  string status = 5;
+  string created_at = 6;
+}
+
+message CreateInvoiceRequest {
+  string order_id = 1;
+  string customer_id = 2;
+  int64 amount = 3;
+  string idempotency_key = 4;
+}
+
+message CreateInvoiceResponse {
+  Invoice invoice = 1;
+}
+
+message GetInvoiceRequest {
+  string id = 1;
+}
+
+message GetInvoiceResponse {
+  Invoice invoice = 1;
+}
+
+service BillingService {
+  rpc CreateInvoice(CreateInvoiceRequest) returns (CreateInvoiceResponse);
+  rpc GetInvoice(GetInvoiceRequest) returns (GetInvoiceResponse);
+}

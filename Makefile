@@ -1,4 +1,4 @@
-.PHONY: help dev-up dev-down dev-status dev-logs dev-clean test tidy build migrate-pg migrate-mariadb
+.PHONY: help dev-up dev-down dev-status dev-logs dev-clean test tidy build migrate-pg migrate-mariadb sqlc-gen idl-gen
 
 COMPOSE_FILE := deploy/docker/docker-compose.yml
 
@@ -39,6 +39,9 @@ migrate-mariadb: build ## MariaDB 마이그레이션 실행
 
 sqlc-gen: ## sqlc 쿼리 및 모델 코드 자동 생성
 	@./bin/sqlc generate
+
+idl-gen: build ## Protobuf SSOT로부터 Kitex RPC 및 gRPC 스텁 일괄 생성
+	@./bin/grove idl gen
 
 tidy: ## Go 모듈 의존성 정리
 	@go mod tidy

@@ -4,7 +4,10 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,6 +28,8 @@ func main() {
 	switch os.Args[1] {
 	case "db":
 		handleDBCli(os.Args[2:])
+	case "idl":
+		handleIDLCli(os.Args[2:])
 	case "help", "--help", "-h":
 		printUsage()
 	default:
@@ -42,6 +47,7 @@ func printUsage() {
 	fmt.Println()
 	fmt.Println("Available Commands:")
 	fmt.Println("  db migrate    Run database schema migrations")
+	fmt.Println("  idl gen       Generate Kitex RPC and gRPC stubs from Protobuf SSOT")
 	fmt.Println("  help          Show help information")
 }
 
@@ -96,4 +102,90 @@ func handleDBCli(args []string) {
 		fmt.Fprintf(os.Stderr, "Unknown db subcommand: %s\n", args[0])
 		os.Exit(1)
 	}
+}
+
+func handleIDLCli(args []string) {
+	if len(args) < 1 {
+		fmt.Println("Usage: grove idl <subcommand> [flags]")
+		fmt.Println("Subcommands: gen")
+		os.Exit(1)
+	}
+
+	switch args[0] {
+	case "gen":
+		idlDir := "idl/proto"
+		fmt.Println("[Grove IDL] Discovering Protobuf files under", idlDir, "...")
+
+		var protoFiles []string
+		err := filepath.WalkDir(idlDir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && strings.HasSuffix(d.Name(), ".proto") {
+				protoFiles = append(protoFiles, path)
+			}
+			return nil
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[Grove IDL] Failed to scan proto directory: %v\n", err)
+			os.Exit(1)
+		}
+
+		if len(protoFiles) == 0 {
+			fmt.Println("[Grove IDL] No .proto files found.")
+			return
+		}
+
+		// Ensure bin is in PATH for protoc-gen-go plugins
+		currPath := os.Getenv("PATH")
+		absBin, _ := filepath.Abs("bin")
+		if !strings.Contains(currPath, absBin) {
+			os.Setenv("PATH", absBin+":"+currPath)
+		}
+
+		kitexBin := findExecutable("kitex", "bin/kitex")
+		protocBin := findExecutable("protoc", "/opt/homebrew/bin/protoc")
+
+		for _, pf := range protoFiles {
+			fmt.Printf("[Grove IDL] Generating stubs for %s\n", pf)
+
+			// 1. Generate Kitex RPC stubs
+			cmdKitex := exec.Command(kitexBin, "-module", "grove", "-type", "protobuf", "-I", idlDir, pf)
+			cmdKitex.Stdout = os.Stdout
+			cmdKitex.Stderr = os.Stderr
+			if err := cmdKitex.Run(); err != nil {
+				fmt.Fprintf(os.Stderr, "[Grove IDL] Kitex generation failed for %s: %v\n", pf, err)
+				os.Exit(1)
+			}
+
+			// 2. Generate gRPC stubs
+			cmdGrpc := exec.Command(protocBin, "--go-grpc_out=.", "--go-grpc_opt=module=grove", "-I", idlDir, pf)
+			cmdGrpc.Stdout = os.Stdout
+			cmdGrpc.Stderr = os.Stderr
+			if err := cmdGrpc.Run(); err != nil {
+				fmt.Fprintf(os.Stderr, "[Grove IDL] gRPC generation failed for %s: %v\n", pf, err)
+				os.Exit(1)
+			}
+		}
+
+		fmt.Println("[Grove IDL] Protobuf SSOT code generation completed successfully.")
+	default:
+		fmt.Fprintf(os.Stderr, "Unknown idl subcommand: %s\n", args[0])
+		os.Exit(1)
+	}
+}
+
+func findExecutable(name string, localFallback string) string {
+	if localFallback != "" {
+		if _, err := os.Stat(localFallback); err == nil {
+			abs, err := filepath.Abs(localFallback)
+			if err == nil {
+				return abs
+			}
+		}
+	}
+	if path, err := exec.LookPath(name); err == nil {
+		return path
+	}
+	return name
 }

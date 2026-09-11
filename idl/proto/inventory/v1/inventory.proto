@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package grove.inventory.v1;
+
+option go_package = "grove/kitex_gen/inventory/v1;inventoryv1";
+
+message Inventory {
+  string item_id = 1;
+  int32 quantity = 2;
+  int32 reserved_quantity = 3;
+  int32 available_quantity = 4;
+  string updated_at = 5;
+}
+
+message GetInventoryRequest {
+  string item_id = 1;
+}
+
+message GetInventoryResponse {
+  Inventory inventory = 1;
+}
+
+message ReserveStockRequest {
+  string item_id = 1;
+  int32 quantity = 2;
+  string order_id = 3;
+  string operator = 4;
+}
+
+message ReserveStockResponse {
+  bool success = 1;
+  int32 remaining_available = 2;
+  string error_message = 3;
+}
+
+message DeductStockRequest {
+  string item_id = 1;
+  int32 quantity = 2;
+  string order_id = 3;
+  string operator = 4;
+}
+
+message DeductStockResponse {
+  bool success = 1;
+  int32 remaining_quantity = 2;
+  string error_message = 3;
+}
+
+message ReleaseStockRequest {
+  string item_id = 1;
+  int32 quantity = 2;
+  string order_id = 3;
+  string operator = 4;
+}
+
+message ReleaseStockResponse {
+  bool success = 1;
+  int32 remaining_available = 2;
+  string error_message = 3;
+}
+
+service InventoryService {
+  rpc GetInventory(GetInventoryRequest) returns (GetInventoryResponse);
+  rpc ReserveStock(ReserveStockRequest) returns (ReserveStockResponse);
+  rpc DeductStock(DeductStockRequest) returns (DeductStockResponse);
+  rpc ReleaseStock(ReleaseStockRequest) returns (ReleaseStockResponse);
+}
