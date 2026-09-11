@@ -5,18 +5,37 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/cloudwego/hertz/pkg/app/server"
+	kitexserver "github.com/cloudwego/kitex/server"
+	"github.com/nats-io/nats.go"
+
+	"grove/gateway/router"
+	"grove/internal/bridge"
 	"grove/internal/db"
+	"grove/internal/event"
+	billingv1 "grove/kitex_gen/billing/v1/billingservice"
+	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
+	orderv1 "grove/kitex_gen/order/v1/orderservice"
+	productv1 "grove/kitex_gen/product/v1/productservice"
+	"grove/services/billing"
+	"grove/services/inventory"
+	"grove/services/order"
+	"grove/services/product"
 )
 
 const (
 	defaultPostgresDSN = "postgres://postgres:postgrespassword@localhost:5432/grove_db?sslmode=disable"
 	defaultMariaDBDSN  = "grove:grovepassword@tcp(localhost:3306)/grove_db?parseTime=true"
+	defaultNatsURL     = "nats://localhost:4222"
 )
 
 func main() {
@@ -26,6 +45,8 @@ func main() {
 	}
 
 	switch os.Args[1] {
+	case "run":
+		handleRunCli(os.Args[2:])
 	case "db":
 		handleDBCli(os.Args[2:])
 	case "idl":
@@ -46,9 +67,214 @@ func printUsage() {
 	fmt.Println("  grove <command> [subcommand] [flags]")
 	fmt.Println()
 	fmt.Println("Available Commands:")
+	fmt.Println("  run           Run Grove platform in monolith or microservice mode")
 	fmt.Println("  db migrate    Run database schema migrations")
 	fmt.Println("  idl gen       Generate Kitex RPC and gRPC stubs from Protobuf SSOT")
 	fmt.Println("  help          Show help information")
+}
+
+func handleRunCli(args []string) {
+	runCmd := flag.NewFlagSet("run", flag.ExitOnError)
+	modeFlag := runCmd.String("mode", "monolith", "Run mode: monolith | microservice")
+	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing)")
+	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884)")
+	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb)")
+	dsnFlag := runCmd.String("dsn", "", "Database connection string")
+	natsFlag := runCmd.String("nats", defaultNatsURL, "NATS JetStream URL")
+
+	_ = runCmd.Parse(args)
+
+	mode := strings.ToLower(strings.TrimSpace(*modeFlag))
+	driver := strings.ToLower(strings.TrimSpace(*driverFlag))
+	dsn := *dsnFlag
+	if dsn == "" {
+		if driver == db.DriverPostgres {
+			dsn = defaultPostgresDSN
+		} else {
+			dsn = defaultMariaDBDSN
+		}
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if mode == "monolith" {
+		runMonolith(ctx, driver, dsn, *natsFlag, *portFlag)
+	} else if mode == "microservice" {
+		runMicroservice(ctx, *serviceFlag, driver, dsn, *portFlag)
+	} else {
+		fmt.Fprintf(os.Stderr, "Unknown mode %q (supported: monolith, microservice)\n", mode)
+		os.Exit(1)
+	}
+}
+
+func runMonolith(ctx context.Context, driver, dsn, natsURL, port string) {
+	if port == "" {
+		port = "8080"
+	}
+
+	fmt.Println("==================================================================")
+	fmt.Println(" Starting Grove Platform - Monolith Mode (Hybrid Bridge 0ms)     ")
+	fmt.Println("==================================================================")
+
+	// 1. Connect to SSOT Database
+	repo, err := db.NewRepository(ctx, driver, dsn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Fatal: failed to connect to database (%s): %v\n", driver, err)
+		os.Exit(1)
+	}
+	defer repo.Close()
+	fmt.Printf("[Grove] Database connected (driver=%s)\n", driver)
+
+	// 2. Instantiate Local Domain Services
+	productSvc := product.NewService(repo.Items())
+	inventorySvc := inventory.NewService(repo.Inventories())
+	orderSvc := order.NewService(repo.Orders(), repo.Outbox())
+	billingSvc := billing.NewService()
+
+	// 3. Configure In-Memory Hybrid Bridge
+	b, err := bridge.NewBridge(bridge.Config{
+		Mode:           bridge.ModeMonolith,
+		LocalProduct:   productSvc,
+		LocalInventory: inventorySvc,
+		LocalOrder:     orderSvc,
+		LocalBilling:   billingSvc,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Fatal: failed to initialize hybrid bridge: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println("[Grove] Hybrid Bridge initialized (mode=monolith, in-memory=0ms)")
+
+	// 4. Start NATS JetStream Outbox Dispatcher (Rule 7)
+	nc, err := nats.Connect(natsURL)
+	if err == nil {
+		dispatcher, dErr := event.NewOutboxDispatcher(repo.Outbox(), nc)
+		if dErr == nil {
+			dispatcher.Start(ctx)
+			fmt.Printf("[Grove] NATS JetStream Outbox Dispatcher active (%s)\n", natsURL)
+			defer nc.Close()
+			defer dispatcher.Stop()
+		}
+	} else {
+		fmt.Printf("[Grove] Notice: NATS not reachable at %s, outbox events will remain queued\n", natsURL)
+	}
+
+	// 5. Start Hertz API Gateway
+	addr := ":" + port
+	h := server.Default(server.WithHostPorts(addr))
+	router.RegisterRoutes(h, b)
+
+	fmt.Printf("[Grove] Hertz API Gateway listening on http://localhost:%s\n", port)
+	fmt.Println("[Grove] Endpoints:")
+	fmt.Println("  - Health:  GET  /livez, GET /readyz")
+	fmt.Println("  - Catalog: GET  /api/products, POST /api/products, GET /api/products/:id")
+	fmt.Println("  - Orders:  POST /api/orders, GET /api/orders/:id")
+	fmt.Println("------------------------------------------------------------------")
+
+	go func() {
+		<-ctx.Done()
+		fmt.Println("\n[Grove] Shutting down gracefully (SIGTERM/SIGINT received)...")
+		_ = h.Shutdown(context.Background())
+	}()
+
+	h.Spin()
+}
+
+func runMicroservice(ctx context.Context, svcName, driver, dsn, port string) {
+	fmt.Printf("[Grove] Starting Standalone Microservice: %s\n", svcName)
+
+	switch svcName {
+	case "gateway":
+		if port == "" {
+			port = "8080"
+		}
+		b, err := bridge.NewBridge(bridge.Config{
+			Mode:          bridge.ModeMicroservice,
+			ProductAddr:   "127.0.0.1:8881",
+			InventoryAddr: "127.0.0.1:8882",
+			OrderAddr:     "127.0.0.1:8883",
+			BillingAddr:   "127.0.0.1:8884",
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to create microservice bridge: %v\n", err)
+			os.Exit(1)
+		}
+		h := server.Default(server.WithHostPorts(":" + port))
+		router.RegisterRoutes(h, b)
+		fmt.Printf("[Grove Gateway] Listening on http://localhost:%s\n", port)
+		h.Spin()
+
+	case "product":
+		if port == "" {
+			port = "8881"
+		}
+		repo, err := db.NewRepository(ctx, driver, dsn)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
+			os.Exit(1)
+		}
+		defer repo.Close()
+		svc := product.NewService(repo.Items())
+		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
+		svr := productv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
+		fmt.Printf("[Kitex ProductService] Listening on RPC %s\n", addr)
+		if err := svr.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
+		}
+
+	case "inventory":
+		if port == "" {
+			port = "8882"
+		}
+		repo, err := db.NewRepository(ctx, driver, dsn)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
+			os.Exit(1)
+		}
+		defer repo.Close()
+		svc := inventory.NewService(repo.Inventories())
+		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
+		svr := inventoryv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
+		fmt.Printf("[Kitex InventoryService] Listening on RPC %s\n", addr)
+		if err := svr.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
+		}
+
+	case "order":
+		if port == "" {
+			port = "8883"
+		}
+		repo, err := db.NewRepository(ctx, driver, dsn)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
+			os.Exit(1)
+		}
+		defer repo.Close()
+		svc := order.NewService(repo.Orders(), repo.Outbox())
+		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
+		svr := orderv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
+		fmt.Printf("[Kitex OrderService] Listening on RPC %s\n", addr)
+		if err := svr.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
+		}
+
+	case "billing":
+		if port == "" {
+			port = "8884"
+		}
+		svc := billing.NewService()
+		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
+		svr := billingv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
+		fmt.Printf("[Kitex BillingService] Listening on RPC %s\n", addr)
+		if err := svr.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
+		}
+
+	default:
+		fmt.Fprintf(os.Stderr, "Unknown service %q (supported: gateway, product, inventory, order, billing)\n", svcName)
+		os.Exit(1)
+	}
 }
 
 func handleDBCli(args []string) {
@@ -136,7 +362,6 @@ func handleIDLCli(args []string) {
 			return
 		}
 
-		// Ensure bin is in PATH for protoc-gen-go plugins
 		currPath := os.Getenv("PATH")
 		absBin, _ := filepath.Abs("bin")
 		if !strings.Contains(currPath, absBin) {

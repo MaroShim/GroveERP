@@ -1,4 +1,4 @@
-.PHONY: help dev-up dev-down dev-status dev-logs dev-clean test tidy build migrate-pg migrate-mariadb sqlc-gen idl-gen
+.PHONY: help dev-up dev-down dev-status dev-logs dev-clean test tidy build migrate-pg migrate-mariadb sqlc-gen idl-gen run-monolith run-microservice
 
 COMPOSE_FILE := deploy/docker/docker-compose.yml
 
@@ -42,6 +42,12 @@ sqlc-gen: ## sqlc 쿼리 및 모델 코드 자동 생성
 
 idl-gen: build ## Protobuf SSOT로부터 Kitex RPC 및 gRPC 스텁 일괄 생성
 	@./bin/grove idl gen
+
+run-monolith: build ## 통합 모놀리스 바이너리 실행 (하이브리드 브릿지 0ms)
+	@./bin/grove run --mode=monolith
+
+run-microservice: build ## 분산 마이크로서비스 개별 실행 (사용법: make run-microservice SVC=product)
+	@./bin/grove run --mode=microservice --service=$(or $(SVC),gateway)
 
 tidy: ## Go 모듈 의존성 정리
 	@go mod tidy
