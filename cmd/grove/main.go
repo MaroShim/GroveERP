@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"grove/internal/bridge"
 	"grove/internal/db"
 	"grove/internal/event"
+	"grove/internal/registry"
 	billingv1 "grove/kitex_gen/billing/v1/billingservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
@@ -33,9 +35,11 @@ import (
 )
 
 const (
-	defaultPostgresDSN = "postgres://postgres:postgrespassword@localhost:5432/grove_db?sslmode=disable"
-	defaultMariaDBDSN  = "grove:grovepassword@tcp(localhost:3306)/grove_db?parseTime=true"
-	defaultNatsURL     = "nats://localhost:4222"
+	defaultPostgresDSN  = "postgres://postgres:postgrespassword@localhost:5432/grove_db?sslmode=disable"
+	defaultMariaDBDSN   = "grove:grovepassword@tcp(localhost:3306)/grove_db?parseTime=true"
+	defaultNatsURL      = "nats://localhost:4222"
+	defaultConsulURL    = "http://localhost:8500"
+	defaultServiceHost  = "host.docker.internal"
 )
 
 func main() {
@@ -81,6 +85,9 @@ func handleRunCli(args []string) {
 	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb)")
 	dsnFlag := runCmd.String("dsn", "", "Database connection string")
 	natsFlag := runCmd.String("nats", defaultNatsURL, "NATS JetStream URL")
+	consulFlag := runCmd.String("consul", defaultConsulURL, "Consul agent URL")
+	hostFlag := runCmd.String("service-host", defaultServiceHost, "Service advertised host for Consul and Traefik")
+	enableConsulFlag := runCmd.Bool("enable-consul", true, "Enable dynamic service discovery with Consul")
 
 	_ = runCmd.Parse(args)
 
@@ -99,16 +106,16 @@ func handleRunCli(args []string) {
 	defer stop()
 
 	if mode == "monolith" {
-		runMonolith(ctx, driver, dsn, *natsFlag, *portFlag)
+		runMonolith(ctx, driver, dsn, *natsFlag, *portFlag, *consulFlag, *hostFlag, *enableConsulFlag)
 	} else if mode == "microservice" {
-		runMicroservice(ctx, *serviceFlag, driver, dsn, *portFlag)
+		runMicroservice(ctx, *serviceFlag, driver, dsn, *portFlag, *consulFlag, *hostFlag, *enableConsulFlag)
 	} else {
 		fmt.Fprintf(os.Stderr, "Unknown mode %q (supported: monolith, microservice)\n", mode)
 		os.Exit(1)
 	}
 }
 
-func runMonolith(ctx context.Context, driver, dsn, natsURL, port string) {
+func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, serviceHost string, enableConsul bool) {
 	if port == "" {
 		port = "8080"
 	}
@@ -167,7 +174,13 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port string) {
 		fmt.Printf("[Grove] Notice: NATS not reachable at %s, outbox events will remain queued\n", natsURL)
 	}
 
-	// 5. Start Hertz API Gateway
+	// 5. Register with HashiCorp Consul & Traefik (Rule 5)
+	if enableConsul {
+		cleanupConsul := registerGatewayWithConsul(consulURL, serviceHost, port)
+		defer cleanupConsul()
+	}
+
+	// 6. Start Hertz API Gateway
 	addr := ":" + port
 	h := server.Default(server.WithHostPorts(addr))
 	router.RegisterRoutes(h, b)
@@ -188,13 +201,58 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port string) {
 	h.Spin()
 }
 
-func runMicroservice(ctx context.Context, svcName, driver, dsn, port string) {
+func registerGatewayWithConsul(consulURL, serviceHost, port string) func() {
+	portInt, err := strconv.Atoi(port)
+	if err != nil {
+		portInt = 8080
+	}
+	reg := registry.NewConsulRegistry(consulURL)
+	svcID := fmt.Sprintf("grove-gateway-%d", portInt)
+	tags := registry.BuildTraefikTags("grove-gateway", "/api", portInt)
+
+	svcReg := registry.ServiceRegistration{
+		ID:      svcID,
+		Name:    "grove-gateway",
+		Tags:    tags,
+		Address: serviceHost,
+		Port:    portInt,
+		Check: &registry.ServiceCheck{
+			HTTP:                           fmt.Sprintf("http://%s:%d/livez", serviceHost, portInt),
+			Interval:                       "5s",
+			Timeout:                        "2s",
+			DeregisterCriticalServiceAfter: "30s",
+		},
+	}
+
+	regCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if err := reg.Register(regCtx, svcReg); err != nil {
+		fmt.Printf("[Grove] Notice: Consul registration skipped (%v)\n", err)
+		return func() {}
+	}
+	fmt.Printf("[Grove] Registered service with Consul (name=grove-gateway, host=%s:%d, traefik=enabled)\n", serviceHost, portInt)
+
+	return func() {
+		deregCtx, deregCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer deregCancel()
+		if err := reg.Deregister(deregCtx, svcID); err == nil {
+			fmt.Println("[Grove] Deregistered service from Consul")
+		}
+	}
+}
+
+func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL, serviceHost string, enableConsul bool) {
 	fmt.Printf("[Grove] Starting Standalone Microservice: %s\n", svcName)
 
 	switch svcName {
 	case "gateway":
 		if port == "" {
 			port = "8080"
+		}
+		if enableConsul {
+			cleanupConsul := registerGatewayWithConsul(consulURL, serviceHost, port)
+			defer cleanupConsul()
 		}
 		b, err := bridge.NewBridge(bridge.Config{
 			Mode:          bridge.ModeMicroservice,
