@@ -24,6 +24,7 @@ import (
 	"grove/internal/db"
 	"grove/internal/event"
 	"grove/internal/registry"
+	"grove/internal/scaffold"
 	billingv1 "grove/kitex_gen/billing/v1/billingservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
@@ -49,6 +50,8 @@ func main() {
 	}
 
 	switch os.Args[1] {
+	case "new":
+		handleNewCli(os.Args[2:])
 	case "run":
 		handleRunCli(os.Args[2:])
 	case "db":
@@ -71,6 +74,7 @@ func printUsage() {
 	fmt.Println("  grove <command> [subcommand] [flags]")
 	fmt.Println()
 	fmt.Println("Available Commands:")
+	fmt.Println("  new service   Scaffold a new microservice boilerplate with Proto IDL and dual RPC stubs")
 	fmt.Println("  run           Run Grove platform in monolith or microservice mode")
 	fmt.Println("  db migrate    Run database schema migrations")
 	fmt.Println("  idl gen       Generate Kitex RPC and gRPC stubs from Protobuf SSOT")
@@ -485,3 +489,65 @@ func findExecutable(name string, localFallback string) string {
 	}
 	return name
 }
+
+func handleNewCli(args []string) {
+	if len(args) < 1 {
+		fmt.Println("Usage: grove new <subcommand> [flags]")
+		fmt.Println()
+		fmt.Println("Available Subcommands:")
+		fmt.Println("  service <name>   Generate new microservice boilerplate")
+		os.Exit(1)
+	}
+
+	switch args[0] {
+	case "service":
+		handleNewServiceCli(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "Unknown subcommand %q for 'grove new'\n", args[0])
+		os.Exit(1)
+	}
+}
+
+func handleNewServiceCli(args []string) {
+	newCmd := flag.NewFlagSet("new service", flag.ExitOnError)
+	forceFlag := newCmd.Bool("force", false, "Overwrite existing service files")
+	skipGenFlag := newCmd.Bool("skip-idl-gen", false, "Skip automatic IDL code generation")
+
+	_ = newCmd.Parse(args)
+	remaining := newCmd.Args()
+	if len(remaining) < 1 {
+		fmt.Fprintf(os.Stderr, "Error: service name is required. Usage: grove new service <name> [--force] [--skip-idl-gen]\n")
+		os.Exit(1)
+	}
+
+	svcName := remaining[0]
+	cfg, err := scaffold.NewServiceConfig(".", svcName, *forceFlag)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("[Grove Scaffold] Creating new microservice %q...\n", cfg.PackageName)
+	files, err := cfg.Generate()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error generating service: %v\n", err)
+		os.Exit(1)
+	}
+
+	for _, f := range files {
+		fmt.Printf("  + created %s\n", f)
+	}
+
+	if !*skipGenFlag {
+		fmt.Println("[Grove Scaffold] Running 'grove idl gen' to build Kitex Netpoll and gRPC stubs...")
+		handleIDLCli([]string{"gen"})
+	}
+
+	fmt.Println()
+	fmt.Printf("[Grove Scaffold] Service %q created successfully!\n", cfg.PackageName)
+	fmt.Println("Next steps:")
+	fmt.Printf("  1. Review Protobuf contract: idl/proto/%s/v1/%s.proto\n", cfg.PackageName, cfg.PackageName)
+	fmt.Printf("  2. Implement business logic: services/%s/service.go\n", cfg.PackageName)
+	fmt.Printf("  3. Run unit tests:           go test -v ./services/%s/...\n", cfg.PackageName)
+}
+
