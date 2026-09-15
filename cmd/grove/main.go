@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -16,13 +15,13 @@ import (
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app/server"
-	kitexserver "github.com/cloudwego/kitex/server"
 	"github.com/nats-io/nats.go"
 
 	"grove/gateway/router"
 	"grove/internal/bridge"
 	"grove/internal/db"
 	"grove/internal/event"
+	"grove/internal/ipc"
 	"grove/internal/registry"
 	"grove/internal/scaffold"
 	billingv1 "grove/kitex_gen/billing/v1/billingservice"
@@ -92,6 +91,9 @@ func handleRunCli(args []string) {
 	consulFlag := runCmd.String("consul", defaultConsulURL, "Consul agent URL")
 	hostFlag := runCmd.String("service-host", defaultServiceHost, "Service advertised host for Consul and Traefik")
 	enableConsulFlag := runCmd.Bool("enable-consul", true, "Enable dynamic service discovery with Consul")
+	transportFlag := runCmd.String("transport", "tcp", "IPC Transport mode: tcp | uds | shmipc")
+	enableShmFlag := runCmd.Bool("enable-shmipc", false, "Enable zero-copy shared memory IPC (Rule 5)")
+	ipcDirFlag := runCmd.String("ipc-dir", ipc.DefaultIPCDir, "Directory path for socket files")
 
 	_ = runCmd.Parse(args)
 
@@ -112,7 +114,7 @@ func handleRunCli(args []string) {
 	if mode == "monolith" {
 		runMonolith(ctx, driver, dsn, *natsFlag, *portFlag, *consulFlag, *hostFlag, *enableConsulFlag)
 	} else if mode == "microservice" {
-		runMicroservice(ctx, *serviceFlag, driver, dsn, *portFlag, *consulFlag, *hostFlag, *enableConsulFlag)
+		runMicroservice(ctx, *serviceFlag, driver, dsn, *portFlag, *consulFlag, *hostFlag, *enableConsulFlag, ipc.TransportMode(*transportFlag), *enableShmFlag, *ipcDirFlag)
 	} else {
 		fmt.Fprintf(os.Stderr, "Unknown mode %q (supported: monolith, microservice)\n", mode)
 		os.Exit(1)
@@ -246,7 +248,7 @@ func registerGatewayWithConsul(consulURL, serviceHost, port string) func() {
 	}
 }
 
-func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL, serviceHost string, enableConsul bool) {
+func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL, serviceHost string, enableConsul bool, transport ipc.TransportMode, enableShm bool, ipcDir string) {
 	fmt.Printf("[Grove] Starting Standalone Microservice: %s\n", svcName)
 
 	switch svcName {
@@ -258,12 +260,65 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			cleanupConsul := registerGatewayWithConsul(consulURL, serviceHost, port)
 			defer cleanupConsul()
 		}
+
+		prodCli, err := ipc.ConfigureClient(ipc.ClientConfig{
+			ServiceName:     "product",
+			DefaultHostPort: "127.0.0.1:8881",
+			Transport:       transport,
+			EnableShm:       enableShm,
+			SocketDir:       ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure product client: %v\n", err)
+			os.Exit(1)
+		}
+
+		invCli, err := ipc.ConfigureClient(ipc.ClientConfig{
+			ServiceName:     "inventory",
+			DefaultHostPort: "127.0.0.1:8882",
+			Transport:       transport,
+			EnableShm:       enableShm,
+			SocketDir:       ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure inventory client: %v\n", err)
+			os.Exit(1)
+		}
+
+		ordCli, err := ipc.ConfigureClient(ipc.ClientConfig{
+			ServiceName:     "order",
+			DefaultHostPort: "127.0.0.1:8883",
+			Transport:       transport,
+			EnableShm:       enableShm,
+			SocketDir:       ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure order client: %v\n", err)
+			os.Exit(1)
+		}
+
+		billCli, err := ipc.ConfigureClient(ipc.ClientConfig{
+			ServiceName:     "billing",
+			DefaultHostPort: "127.0.0.1:8884",
+			Transport:       transport,
+			EnableShm:       enableShm,
+			SocketDir:       ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure billing client: %v\n", err)
+			os.Exit(1)
+		}
+
 		b, err := bridge.NewBridge(bridge.Config{
-			Mode:          bridge.ModeMicroservice,
-			ProductAddr:   "127.0.0.1:8881",
-			InventoryAddr: "127.0.0.1:8882",
-			OrderAddr:     "127.0.0.1:8883",
-			BillingAddr:   "127.0.0.1:8884",
+			Mode:                bridge.ModeMicroservice,
+			ProductAddr:         prodCli.Endpoint,
+			ProductClientOpts:   prodCli.Options,
+			InventoryAddr:       invCli.Endpoint,
+			InventoryClientOpts: invCli.Options,
+			OrderAddr:           ordCli.Endpoint,
+			OrderClientOpts:     ordCli.Options,
+			BillingAddr:         billCli.Endpoint,
+			BillingClientOpts:   billCli.Options,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: failed to create microservice bridge: %v\n", err)
@@ -271,13 +326,10 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 		h := server.Default(server.WithHostPorts(":" + port))
 		router.RegisterRoutes(h, b)
-		fmt.Printf("[Grove Gateway] Listening on http://localhost:%s\n", port)
+		fmt.Printf("[Grove Gateway] Listening on http://localhost:%s (IPC transport=%s)\n", port, prodCli.Transport)
 		h.Spin()
 
 	case "product":
-		if port == "" {
-			port = "8881"
-		}
 		repo, err := db.NewRepository(ctx, driver, dsn)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
@@ -285,17 +337,27 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 		defer repo.Close()
 		svc := product.NewService(repo.Items())
-		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
-		svr := productv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
-		fmt.Printf("[Kitex ProductService] Listening on RPC %s\n", addr)
+
+		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
+			ServiceName: "product",
+			TCPPort:     port,
+			Transport:   transport,
+			EnableShm:   enableShm,
+			SocketDir:   ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure server transport: %v\n", err)
+			os.Exit(1)
+		}
+		defer srvCfg.Cleanup()
+
+		svr := productv1.NewServer(svc, srvCfg.Options...)
+		fmt.Printf("[Kitex ProductService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
 		if err := svr.Run(); err != nil {
 			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
 		}
 
 	case "inventory":
-		if port == "" {
-			port = "8882"
-		}
 		repo, err := db.NewRepository(ctx, driver, dsn)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
@@ -303,17 +365,27 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 		defer repo.Close()
 		svc := inventory.NewService(repo.Inventories(), inventory.WithTransactionRepo(repo.InventoryTransactions()))
-		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
-		svr := inventoryv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
-		fmt.Printf("[Kitex InventoryService] Listening on RPC %s\n", addr)
+
+		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
+			ServiceName: "inventory",
+			TCPPort:     port,
+			Transport:   transport,
+			EnableShm:   enableShm,
+			SocketDir:   ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure server transport: %v\n", err)
+			os.Exit(1)
+		}
+		defer srvCfg.Cleanup()
+
+		svr := inventoryv1.NewServer(svc, srvCfg.Options...)
+		fmt.Printf("[Kitex InventoryService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
 		if err := svr.Run(); err != nil {
 			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
 		}
 
 	case "order":
-		if port == "" {
-			port = "8883"
-		}
 		repo, err := db.NewRepository(ctx, driver, dsn)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
@@ -321,17 +393,27 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 		defer repo.Close()
 		svc := order.NewService(repo.Orders(), repo.Outbox())
-		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
-		svr := orderv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
-		fmt.Printf("[Kitex OrderService] Listening on RPC %s\n", addr)
+
+		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
+			ServiceName: "order",
+			TCPPort:     port,
+			Transport:   transport,
+			EnableShm:   enableShm,
+			SocketDir:   ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure server transport: %v\n", err)
+			os.Exit(1)
+		}
+		defer srvCfg.Cleanup()
+
+		svr := orderv1.NewServer(svc, srvCfg.Options...)
+		fmt.Printf("[Kitex OrderService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
 		if err := svr.Run(); err != nil {
 			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
 		}
 
 	case "billing":
-		if port == "" {
-			port = "8884"
-		}
 		repo, err := db.NewRepository(ctx, driver, dsn)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
@@ -339,9 +421,22 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 		defer repo.Close()
 		svc := billing.NewService(billing.WithRepository(repo.Billing()))
-		addr, _ := net.ResolveTCPAddr("tcp", ":"+port)
-		svr := billingv1.NewServer(svc, kitexserver.WithServiceAddr(addr))
-		fmt.Printf("[Kitex BillingService] Listening on RPC %s\n", addr)
+
+		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
+			ServiceName: "billing",
+			TCPPort:     port,
+			Transport:   transport,
+			EnableShm:   enableShm,
+			SocketDir:   ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure server transport: %v\n", err)
+			os.Exit(1)
+		}
+		defer srvCfg.Cleanup()
+
+		svr := billingv1.NewServer(svc, srvCfg.Options...)
+		fmt.Printf("[Kitex BillingService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
 		if err := svr.Run(); err != nil {
 			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
 		}

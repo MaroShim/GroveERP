@@ -72,6 +72,12 @@ type Config struct {
 	InventoryAddr string
 	OrderAddr     string
 	BillingAddr   string
+
+	// Client options allowing custom IPC transport (UDS, shmipc) or middleware
+	ProductClientOpts   []client.Option
+	InventoryClientOpts []client.Option
+	OrderClientOpts     []client.Option
+	BillingClientOpts   []client.Option
 }
 
 type bridgeRegistry struct {
@@ -115,7 +121,8 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 
 	// Microservice mode: instantiate remote Kitex RPC clients
 	if cfg.ProductAddr != "" {
-		cli, err := productservice.NewClient("product-service", client.WithHostPorts(cfg.ProductAddr))
+		opts := append([]client.Option{client.WithHostPorts(cfg.ProductAddr)}, cfg.ProductClientOpts...)
+		cli, err := productservice.NewClient("product-service", opts...)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create remote product client: %w", err)
 		}
@@ -123,7 +130,8 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 	}
 
 	if cfg.InventoryAddr != "" {
-		cli, err := inventoryservice.NewClient("inventory-service", client.WithHostPorts(cfg.InventoryAddr))
+		opts := append([]client.Option{client.WithHostPorts(cfg.InventoryAddr)}, cfg.InventoryClientOpts...)
+		cli, err := inventoryservice.NewClient("inventory-service", opts...)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create remote inventory client: %w", err)
 		}
@@ -131,7 +139,8 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 	}
 
 	if cfg.OrderAddr != "" {
-		cli, err := orderservice.NewClient("order-service", client.WithHostPorts(cfg.OrderAddr))
+		opts := append([]client.Option{client.WithHostPorts(cfg.OrderAddr)}, cfg.OrderClientOpts...)
+		cli, err := orderservice.NewClient("order-service", opts...)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create remote order client: %w", err)
 		}
@@ -139,7 +148,8 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 	}
 
 	if cfg.BillingAddr != "" {
-		cli, err := billingservice.NewClient("billing-service", client.WithHostPorts(cfg.BillingAddr))
+		opts := append([]client.Option{client.WithHostPorts(cfg.BillingAddr)}, cfg.BillingClientOpts...)
+		cli, err := billingservice.NewClient("billing-service", opts...)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create remote billing client: %w", err)
 		}
