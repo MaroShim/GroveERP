@@ -20,6 +20,7 @@ import (
 	"grove/gateway/router"
 	"grove/internal/bridge"
 	"grove/internal/db"
+	"grove/internal/deploy"
 	"grove/internal/event"
 	"grove/internal/ipc"
 	"grove/internal/registry"
@@ -57,6 +58,10 @@ func main() {
 		handleDBCli(os.Args[2:])
 	case "idl":
 		handleIDLCli(os.Args[2:])
+	case "deploy":
+		handleDeployCli(os.Args[2:])
+	case "dev":
+		handleDevCli(os.Args[2:])
 	case "help", "--help", "-h":
 		printUsage()
 	default:
@@ -77,6 +82,8 @@ func printUsage() {
 	fmt.Println("  run           Run Grove platform in monolith or microservice mode")
 	fmt.Println("  db migrate    Run database schema migrations")
 	fmt.Println("  idl gen       Generate Kitex RPC and gRPC stubs from Protobuf SSOT")
+	fmt.Println("  deploy        Deploy Grove platform to HashiCorp Nomad cluster (Rule 12)")
+	fmt.Println("  dev           Manage local development infrastructure (up, down, status)")
 	fmt.Println("  help          Show help information")
 }
 
@@ -644,5 +651,101 @@ func handleNewServiceCli(args []string) {
 	fmt.Printf("  1. Review Protobuf contract: idl/proto/%s/v1/%s.proto\n", cfg.PackageName, cfg.PackageName)
 	fmt.Printf("  2. Implement business logic: services/%s/service.go\n", cfg.PackageName)
 	fmt.Printf("  3. Run unit tests:           go test -v ./services/%s/...\n", cfg.PackageName)
+}
+
+func handleDeployCli(args []string) {
+	deployCmd := flag.NewFlagSet("deploy", flag.ExitOnError)
+	modeFlag := deployCmd.String("mode", "monolith", "Target deployment mode: monolith | microservice")
+	envFlag := deployCmd.String("env", "prod", "Target environment: prod | staging | dev")
+	hclFlag := deployCmd.String("hcl", "", "Path to custom Nomad HCL job specification file")
+	nomadAddrFlag := deployCmd.String("nomad-addr", "", "Nomad agent address (default http://localhost:4646 or $NOMAD_ADDR)")
+	dryRunFlag := deployCmd.Bool("dry-run", false, "Validate HCL specification without dispatching to Nomad")
+
+	_ = deployCmd.Parse(args)
+
+	cfg := deploy.DeployConfig{
+		Env:       *envFlag,
+		Mode:      *modeFlag,
+		HCLPath:   *hclFlag,
+		NomadAddr: *nomadAddrFlag,
+		DryRun:    *dryRunFlag,
+	}
+
+	fmt.Println("==================================================================")
+	fmt.Printf(" Grove Platform Deployment - Target: Nomad (%s, %s)\n", strings.ToUpper(cfg.Env), strings.ToUpper(cfg.Mode))
+	fmt.Println("==================================================================")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	res, err := deploy.DeployJob(ctx, cfg)
+	if err != nil {
+		if res != nil {
+			fmt.Printf("HCL Path:   %s\n", res.HCLPath)
+			fmt.Printf("Job Name:   %s\n", res.JobName)
+			fmt.Printf("Groups:     %v\n", res.TaskGroups)
+			fmt.Printf("Status:     %s\n", res.Status)
+		}
+		fmt.Fprintf(os.Stderr, "\nDeployment Notice: %v\n", err)
+		if cfg.DryRun {
+			os.Exit(1)
+		}
+		return
+	}
+
+	fmt.Printf("HCL Path:    %s\n", res.HCLPath)
+	fmt.Printf("Job Name:    %s\n", res.JobName)
+	fmt.Printf("Datacenters: %v\n", res.Datacenters)
+	fmt.Printf("Task Groups: %v\n", res.TaskGroups)
+	fmt.Printf("Status:      %s\n\n", res.Status)
+	fmt.Println(res.Output)
+}
+
+func handleDevCli(args []string) {
+	if len(args) < 1 {
+		fmt.Println("Usage: grove dev <up | down | status> [--compose-file=...]")
+		os.Exit(1)
+	}
+
+	sub := args[0]
+	devCmd := flag.NewFlagSet("dev "+sub, flag.ExitOnError)
+	composeFlag := devCmd.String("compose-file", "", "Custom path to docker-compose.yml")
+	_ = devCmd.Parse(args[1:])
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	switch sub {
+	case "up":
+		fmt.Println("[Grove Dev] Starting local infrastructure (Postgres, MariaDB, Valkey, NATS, Consul, Traefik, PocketBase)...")
+		out, err := deploy.DevUp(ctx, *composeFlag)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error starting infrastructure: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(out)
+		fmt.Println("[Grove Dev] Infrastructure started successfully. Verifying ports...")
+		status, _ := deploy.DevStatus(ctx, *composeFlag)
+		fmt.Println(status)
+	case "down":
+		fmt.Println("[Grove Dev] Stopping local infrastructure...")
+		out, err := deploy.DevDown(ctx, *composeFlag)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error stopping infrastructure: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(out)
+		fmt.Println("[Grove Dev] Infrastructure stopped.")
+	case "status":
+		status, err := deploy.DevStatus(ctx, *composeFlag)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error getting status: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(status)
+	default:
+		fmt.Fprintf(os.Stderr, "Unknown subcommand for 'grove dev': %s (available: up, down, status)\n", sub)
+		os.Exit(1)
+	}
 }
 
