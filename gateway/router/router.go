@@ -10,6 +10,7 @@ import (
 	"grove/gateway/handler"
 	"grove/gateway/middleware"
 	"grove/internal/bridge"
+	"grove/services/auth"
 )
 
 const DefaultDevJWTSecret = "grove-secret-jwt-key-for-auth-32b"
@@ -21,11 +22,13 @@ func RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
 
 // RegisterRoutesWithAuth sets up routes with explicit JWT authentication config.
 func RegisterRoutesWithAuth(h *server.Hertz, b bridge.BridgeRegistry, jwtSecret string) {
+	authHandler := handler.NewAuthHandler(jwtSecret)
+
 	// Global Middlewares
 	h.Use(middleware.RequestID())
 	h.Use(middleware.Tracer())
 	h.Use(middleware.ErrorHandler())
-	h.Use(middleware.AuthMiddleware(jwtSecret, "/livez", "/readyz", "/api/auth/token", "/dashboard", "/"))
+	h.Use(middleware.AuthMiddleware(jwtSecret, "/livez", "/readyz", "/api/auth/", "/dashboard", "/"))
 
 	// Health Endpoints (Skeleton 3)
 	h.GET("/livez", handler.Livez)
@@ -42,26 +45,33 @@ func RegisterRoutesWithAuth(h *server.Hertz, b bridge.BridgeRegistry, jwtSecret 
 		h.POST("/dashboard/products", dashHandler.CreateProduct)
 		h.GET("/dashboard/orders", dashHandler.GetOrders)
 		h.POST("/dashboard/orders", dashHandler.CreateOrder)
+
+		// Dashboard Auth Modal & Actions
+		h.GET("/dashboard/auth/modal", authHandler.GetAuthModal)
+		h.GET("/dashboard/auth/status", authHandler.GetAuthStatus)
+		h.POST("/dashboard/auth/login", authHandler.Login)
+		h.POST("/dashboard/auth/logout", authHandler.Logout)
 	}
 
 	// Handlers
 	prodHandler := handler.NewProductHandler(b.Product())
 	orderHandler := handler.NewOrderHandler(b)
-	authHandler := handler.NewAuthHandler(jwtSecret)
 
 	// API Group
 	api := h.Group("/api")
 	{
-		// Auth
+		// Auth (Public via /api/auth/ prefix exemption)
 		api.POST("/auth/token", authHandler.IssueToken)
+		api.POST("/auth/login", authHandler.Login)
+		api.POST("/auth/logout", authHandler.Logout)
 
-		// Products
+		// Products (GET is accessible by all authenticated roles; POST requires Operator or Admin)
 		api.GET("/products", prodHandler.ListProducts)
 		api.GET("/products/:id", prodHandler.GetProduct)
-		api.POST("/products", prodHandler.CreateProduct)
+		api.POST("/products", middleware.RequireRole(auth.RoleOperator), prodHandler.CreateProduct)
 
-		// Orders (Backbone First)
-		api.POST("/orders", orderHandler.CreateOrder)
+		// Orders (Backbone First - POST requires Operator or Admin)
+		api.POST("/orders", middleware.RequireRole(auth.RoleOperator), orderHandler.CreateOrder)
 		api.GET("/orders/:id", orderHandler.GetOrder)
 	}
 }

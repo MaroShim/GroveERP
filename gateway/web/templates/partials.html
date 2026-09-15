@@ -112,3 +112,47 @@
     </table>
 </div>
 {{end}}
+
+{{define "auth-bar"}}
+<div id="auth-bar-inner" style="display: flex; align-items: center; gap: 6px;">
+    {{if .User}}
+        <span class="badge badge-success" title="Authenticated User">{{.User.Email}} ({{.User.Role}})</span>
+        <button class="btn" hx-post="/dashboard/auth/logout" hx-target="#auth-bar" hx-swap="outerHTML" style="padding: 4px 8px; font-size: 11px; background-color: var(--text-danger); border-color: var(--text-danger);">[LOGOUT]</button>
+    {{else}}
+        <span class="badge" style="background-color: var(--bg-badge); color: var(--text-dim);">GUEST (Read-Only)</span>
+        <button class="btn" hx-get="/dashboard/auth/modal" hx-target="#modal-container" hx-swap="innerHTML" style="padding: 4px 10px; font-size: 11px; font-weight: bold; border: 2px solid var(--text-success); color: var(--text-success);">[LOGIN]</button>
+    {{end}}
+</div>
+{{end}}
+
+{{define "auth-modal"}}
+<div id="login-modal" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.7); display: flex; justify-content: center; align-items: center; z-index: 9999;">
+    <div class="box-frame" style="width: 380px; max-width: 90vw; background: var(--bg-panel); border: 2px solid var(--border-panel); box-shadow: 6px 6px 0px var(--shadow-color);">
+        <div class="box-title" style="display: flex; justify-content: space-between; align-items: center;">
+            <span>[AUTH.01] PocketBase IdP Authentication</span>
+            <button type="button" onclick="document.getElementById('modal-container').innerHTML=''" style="background: none; border: none; color: var(--box-title-fg); font-weight: bold; cursor: pointer; font-size: 14px;">✕</button>
+        </div>
+        <div class="box-body" style="padding: 16px;">
+            <div id="login-alert-container"></div>
+            <form hx-post="/dashboard/auth/login" hx-target="#auth-bar" hx-swap="outerHTML">
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label for="login-email" style="font-size: 11px; color: var(--text-dim); text-transform: uppercase;">Email / Username</label>
+                    <input type="email" id="login-email" name="email" value="admin@grove.io" placeholder="admin@grove.io" required style="width: 100%; box-sizing: border-box; margin-top: 4px;">
+                </div>
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <label for="login-password" style="font-size: 11px; color: var(--text-dim); text-transform: uppercase;">Password</label>
+                    <input type="password" id="login-password" name="password" value="grove1234!" placeholder="••••••••" required style="width: 100%; box-sizing: border-box; margin-top: 4px;">
+                </div>
+                <div style="font-size: 10px; color: var(--text-dim); margin-bottom: 16px; line-height: 1.4; border-left: 2px solid var(--text-accent); padding-left: 8px;">
+                    Demo Accounts: <code>admin@grove.io</code>, <code>operator@grove.io</code>, <code>viewer@grove.io</code> (pwd: <code>grove1234!</code>)
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                    <button type="button" class="btn" onclick="document.getElementById('modal-container').innerHTML=''" style="background: transparent; color: var(--text-dim); border-color: var(--border-dim);">Cancel</button>
+                    <button type="submit" class="btn" style="background-color: var(--btn-accent-bg); color: var(--btn-accent-fg); border-color: var(--btn-border);">Authenticate</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{{end}}
+

@@ -13,12 +13,34 @@ import (
 
 type userContextKey struct{}
 
-// AuthMiddleware inspects the Authorization header and verifies the JWT token.
+const CookieTokenName = "grove_token"
+
+// AuthMiddleware inspects the Authorization header or grove_token cookie and verifies the JWT token.
 func AuthMiddleware(secret string, exemptPrefixes ...string) app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		path := string(c.Request.URI().Path())
 
-		// Check exempt paths
+		// Extract token from Authorization header or cookie
+		var tokenStr string
+		authHeader := string(c.GetHeader("Authorization"))
+		if authHeader != "" && strings.HasPrefix(authHeader, "Bearer ") {
+			tokenStr = strings.TrimPrefix(authHeader, "Bearer ")
+		} else if cookie := string(c.Cookie(CookieTokenName)); cookie != "" {
+			tokenStr = cookie
+		}
+
+		if tokenStr != "" {
+			claims, err := auth.ValidateToken(tokenStr, secret)
+			if err == nil && claims != nil {
+				// Inject authenticated claims into request context
+				ctx = context.WithValue(ctx, userContextKey{}, claims)
+				c.Set("user", claims)
+				c.Next(ctx)
+				return
+			}
+		}
+
+		// Check exempt paths if no valid token
 		for _, prefix := range exemptPrefixes {
 			if strings.HasPrefix(path, prefix) {
 				c.Next(ctx)
@@ -26,24 +48,26 @@ func AuthMiddleware(secret string, exemptPrefixes ...string) app.HandlerFunc {
 			}
 		}
 
-		authHeader := string(c.GetHeader("Authorization"))
-		if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
-			c.Error(apperror.New(apperror.ErrUnauthorized, "missing or invalid authorization header", consts.StatusUnauthorized))
+		c.Error(apperror.New(apperror.ErrUnauthorized, "missing or invalid authentication credentials", consts.StatusUnauthorized))
+		c.Abort()
+	}
+}
+
+// RequireRole enforces that the authenticated user possesses one of the required roles.
+func RequireRole(roles ...string) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		user := GetCurrentUser(ctx)
+		if user == nil {
+			c.Error(apperror.New(apperror.ErrUnauthorized, "authentication required", consts.StatusUnauthorized))
 			c.Abort()
 			return
 		}
 
-		tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
-		claims, err := auth.ValidateToken(tokenStr, secret)
-		if err != nil {
-			c.Error(apperror.Wrap(apperror.ErrUnauthorized, "invalid or expired token", consts.StatusUnauthorized, err))
+		if !auth.HasRole(user.Role, roles...) {
+			c.Error(apperror.New(apperror.ErrForbidden, "insufficient role permissions", consts.StatusForbidden))
 			c.Abort()
 			return
 		}
-
-		// Inject authenticated claims into request context
-		ctx = context.WithValue(ctx, userContextKey{}, claims)
-		c.Set("user", claims)
 
 		c.Next(ctx)
 	}

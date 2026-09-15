@@ -317,11 +317,16 @@
             <span class="badge badge-success">Arch: Hybrid Bridge (0ms/RPC)</span>
             <span class="badge badge-warn">Build: Pure HTML + htmx</span>
             <span id="poll-indicator" class="htmx-indicator" style="color: var(--text-highlight); font-size: 11px;">[SYNCING...]</span>
+            <div id="auth-bar" style="display: flex; align-items: center;">
+                {{template "auth-bar" .}}
+            </div>
             <button id="theme-toggle-btn" class="btn" onclick="toggleGroveTheme()" title="Click to toggle Dark / Light Theme" style="padding: 4px 10px; font-size: 11px; font-weight: bold; border: 2px solid var(--text-accent); cursor: pointer; margin-left: 6px;">[THEME: DARK]</button>
         </div>
     </div>
 
     {{template "content" .}}
+
+    <div id="modal-container"></div>
 
     <div style="margin-top: 20px; text-align: center; color: var(--text-dim); font-size: 11px; border-top: 1px solid var(--border-dim); padding-top: 8px;">
         Grove Engineering Platform | CloudWeGo Hertz & Kitex | HashiCorp Nomad & Consul | Zero JS Buildless UI

@@ -2,20 +2,24 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/common/ut"
 
+	"grove/gateway/middleware"
 	"grove/gateway/router"
 	"grove/internal/bridge"
 	billingv1 "grove/kitex_gen/billing/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
+	"grove/services/auth"
 )
 
 // mockBridge implements bridge.BridgeRegistry for isolated unit testing
@@ -211,3 +215,140 @@ func TestWebDashboardE2E(t *testing.T) {
 		t.Errorf("expected new order in returned partial, got: %s", ordBody)
 	}
 }
+
+func TestWebDashboardAuthAndRBAC(t *testing.T) {
+	mb := &mockBridge{
+		products:    []*productv1.Product{},
+		inventories: make(map[string]int32),
+	}
+
+	h := server.Default(server.WithHostPorts(":0"))
+	router.RegisterRoutes(h, mb)
+
+	// 1. GET /dashboard/auth/modal -> 200 OK with modal HTML
+	wModal := ut.PerformRequest(h.Engine, "GET", "/dashboard/auth/modal", nil)
+	if wModal.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from /dashboard/auth/modal, got %d", wModal.Result().StatusCode())
+	}
+	modalBody := string(wModal.Result().Body())
+	if !strings.Contains(modalBody, "login-modal") || !strings.Contains(modalBody, "PocketBase IdP Authentication") {
+		t.Errorf("expected login modal markup in body: %s", modalBody)
+	}
+
+	// 2. POST /dashboard/auth/login with invalid credentials -> returns error alert
+	badForm := url.Values{}
+	badForm.Set("email", "admin@grove.io")
+	badForm.Set("password", "wrongpwd")
+	wBadLogin := ut.PerformRequest(h.Engine, "POST", "/dashboard/auth/login",
+		&ut.Body{Body: strings.NewReader(badForm.Encode()), Len: len(badForm.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+		ut.Header{Key: "HX-Request", Value: "true"},
+	)
+	if wBadLogin.Result().StatusCode() != http.StatusOK || !strings.Contains(string(wBadLogin.Result().Body()), "Invalid credentials") {
+		t.Errorf("expected error alert for bad credentials: %s", string(wBadLogin.Result().Body()))
+	}
+
+	// 3. POST /dashboard/auth/login with valid admin credentials -> 200 OK with auth-bar & OOB modal close
+	adminForm := url.Values{}
+	adminForm.Set("email", "admin@grove.io")
+	adminForm.Set("password", "grove1234!")
+	wLogin := ut.PerformRequest(h.Engine, "POST", "/dashboard/auth/login",
+		&ut.Body{Body: strings.NewReader(adminForm.Encode()), Len: len(adminForm.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+		ut.Header{Key: "HX-Request", Value: "true"},
+	)
+	if wLogin.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from valid login, got %d", wLogin.Result().StatusCode())
+	}
+	loginBody := string(wLogin.Result().Body())
+	if !strings.Contains(loginBody, "admin@grove.io") || !strings.Contains(loginBody, "admin") {
+		t.Errorf("expected admin claims in auth-bar: %s", loginBody)
+	}
+	if !strings.Contains(loginBody, `hx-swap-oob="innerHTML"`) {
+		t.Errorf("expected modal close OOB swap in response: %s", loginBody)
+	}
+
+	// Verify Set-Cookie header contains grove_token
+	setCookie := string(wLogin.Result().Header.Peek("Set-Cookie"))
+	if !strings.Contains(setCookie, "grove_token=") {
+		t.Errorf("expected Set-Cookie grove_token, got: %s", setCookie)
+	}
+
+	// 4. Test RBAC: Generate Viewer token and verify write operations are blocked
+	viewerToken, err := auth.GenerateToken("usr_viewer", "viewer@grove.io", auth.RoleViewer, router.DefaultDevJWTSecret, time.Hour)
+	if err != nil {
+		t.Fatalf("failed to generate viewer token: %v", err)
+	}
+
+	// Attempt POST /dashboard/products as Viewer -> Should return Permission Denied alert
+	prodForm := url.Values{}
+	prodForm.Set("sku", "MONITOR-4K")
+	prodForm.Set("name", "4K OLED Monitor")
+	prodForm.Set("price", "990000")
+	wDeniedProd := ut.PerformRequest(h.Engine, "POST", "/dashboard/products",
+		&ut.Body{Body: strings.NewReader(prodForm.Encode()), Len: len(prodForm.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+		ut.Header{Key: "Cookie", Value: middleware.CookieTokenName + "=" + viewerToken},
+	)
+	if wDeniedProd.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 with error alert, got %d", wDeniedProd.Result().StatusCode())
+	}
+	if !strings.Contains(string(wDeniedProd.Result().Body()), "Permission Denied") {
+		t.Errorf("expected permission denied alert for viewer creating product: %s", string(wDeniedProd.Result().Body()))
+	}
+
+	// Attempt POST /dashboard/orders as Viewer -> Should return Permission Denied alert
+	ordForm := url.Values{}
+	ordForm.Set("customer_id", "cust_corp_42")
+	ordForm.Set("sku", "MONITOR-4K")
+	ordForm.Set("quantity", "1")
+	ordForm.Set("price", "990000")
+	wDeniedOrd := ut.PerformRequest(h.Engine, "POST", "/dashboard/orders",
+		&ut.Body{Body: strings.NewReader(ordForm.Encode()), Len: len(ordForm.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+		ut.Header{Key: "Cookie", Value: middleware.CookieTokenName + "=" + viewerToken},
+	)
+	if wDeniedOrd.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 with error alert, got %d", wDeniedOrd.Result().StatusCode())
+	}
+	if !strings.Contains(string(wDeniedOrd.Result().Body()), "Permission Denied") {
+		t.Errorf("expected permission denied alert for viewer dispatching order: %s", string(wDeniedOrd.Result().Body()))
+	}
+
+	// 5. POST /dashboard/auth/logout -> Returns guest auth-bar
+	wLogout := ut.PerformRequest(h.Engine, "POST", "/dashboard/auth/logout", nil,
+		ut.Header{Key: "HX-Request", Value: "true"},
+	)
+	if wLogout.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from logout, got %d", wLogout.Result().StatusCode())
+	}
+	logoutBody := string(wLogout.Result().Body())
+	if !strings.Contains(logoutBody, "GUEST") || !strings.Contains(logoutBody, "[LOGIN]") {
+		t.Errorf("expected guest auth-bar after logout: %s", logoutBody)
+	}
+
+	// 6. Test JSON API /api/auth/login and /api/auth/logout
+	wJSONLogin := ut.PerformRequest(h.Engine, "POST", "/api/auth/login",
+		&ut.Body{Body: strings.NewReader(`{"email":"operator@grove.io","password":"grove1234!"}`), Len: 56},
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+	)
+	if wJSONLogin.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from JSON login, got %d", wJSONLogin.Result().StatusCode())
+	}
+	var jsonResp struct {
+		Token string           `json:"token"`
+		User  *auth.UserClaims `json:"user"`
+	}
+	if err := json.Unmarshal(wJSONLogin.Result().Body(), &jsonResp); err != nil {
+		t.Fatalf("failed to unmarshal JSON login response: %v", err)
+	}
+	if jsonResp.Token == "" || jsonResp.User.Role != auth.RoleOperator {
+		t.Errorf("unexpected JSON login payload: %+v", jsonResp)
+	}
+
+	wJSONLogout := ut.PerformRequest(h.Engine, "POST", "/api/auth/logout", nil)
+	if wJSONLogout.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from JSON logout, got %d", wJSONLogout.Result().StatusCode())
+	}
+}
+

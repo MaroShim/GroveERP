@@ -13,6 +13,26 @@ var (
 	ErrEmptySecret  = errors.New("jwt secret cannot be empty")
 )
 
+const (
+	RoleAdmin    = "admin"
+	RoleOperator = "operator"
+	RoleViewer   = "viewer"
+)
+
+// HasRole checks if userRole matches any of allowedRoles.
+// Admin role inherently satisfies any role requirement.
+func HasRole(userRole string, allowedRoles ...string) bool {
+	if userRole == RoleAdmin {
+		return true
+	}
+	for _, r := range allowedRoles {
+		if userRole == r {
+			return true
+		}
+	}
+	return false
+}
+
 // UserClaims defines the standard and custom JWT claims for authenticated users.
 type UserClaims struct {
 	UserID string `json:"user_id"`

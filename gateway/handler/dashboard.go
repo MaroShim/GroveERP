@@ -13,12 +13,14 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/google/uuid"
 
+	"grove/gateway/middleware"
 	"grove/gateway/web"
 	"grove/internal/bridge"
 	"grove/internal/ipc"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
+	"grove/services/auth"
 )
 
 type DashboardHandler struct {
@@ -66,6 +68,7 @@ type DashboardFullViewData struct {
 	Status      StatusViewData
 	ProductData ProductTableViewData
 	OrderData   OrderTableViewData
+	User        *auth.UserClaims
 }
 
 // Index renders the full HTML dashboard shell and initial panels.
@@ -73,6 +76,7 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 	status := h.collectStatus(ctx)
 	products := h.fetchProducts(ctx)
 	orders := h.fetchOrders(ctx)
+	user := middleware.GetCurrentUser(ctx)
 
 	data := DashboardFullViewData{
 		Mode:   strings.ToUpper(h.bridge.Mode()),
@@ -83,6 +87,7 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 		OrderData: OrderTableViewData{
 			Orders: orders,
 		},
+		User: user,
 	}
 
 	if err := web.Render(c, h.templates, "layout", data); err != nil {
@@ -123,11 +128,26 @@ func (h *DashboardHandler) CreateProduct(ctx context.Context, c *app.RequestCont
 		return
 	}
 
+	user := middleware.GetCurrentUser(ctx)
+	if user != nil && !auth.HasRole(user.Role, auth.RoleOperator) {
+		products := h.fetchProducts(ctx)
+		_ = web.Render(c, h.templates, "product_table", ProductTableViewData{
+			Products: products,
+			Alert:    &AlertData{Type: "error", Message: fmt.Sprintf("Permission Denied: User '%s' with role '%s' has read-only access. Operator or Admin role required.", user.Email, user.Role)},
+		})
+		return
+	}
+
+	creator := "web-dashboard"
+	if user != nil {
+		creator = user.Email
+	}
+
 	_, err = h.bridge.Product().CreateProduct(ctx, &productv1.CreateProductRequest{
 		Sku:       sku,
 		Name:      name,
 		Price:     price,
-		CreatedBy: "web-dashboard",
+		CreatedBy: creator,
 	})
 
 	products := h.fetchProducts(ctx)
@@ -184,11 +204,26 @@ func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContex
 		itemID = sku
 	}
 
+	user := middleware.GetCurrentUser(ctx)
+	if user != nil && !auth.HasRole(user.Role, auth.RoleOperator) {
+		orders := h.fetchOrders(ctx)
+		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+			Orders: orders,
+			Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Permission Denied: User '%s' with role '%s' has read-only access. Operator or Admin role required.", user.Email, user.Role)},
+		})
+		return
+	}
+
+	operator := "web-dashboard"
+	if user != nil {
+		operator = user.Email
+	}
+
 	// 2. Reserve stock (Backbone Step 3)
 	_, _ = h.bridge.Inventory().ReserveStock(ctx, &inventoryv1.ReserveStockRequest{
 		ItemId:   itemID,
 		Quantity: int32(qty),
-		Operator: "web-dashboard",
+		Operator: operator,
 	})
 
 	// 3. Persist Order with Outbox Event (Backbone Step 4 & 5)
@@ -203,7 +238,7 @@ func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContex
 			},
 		},
 		IdempotencyKey: idempotencyKey,
-		Operator:       "web-dashboard",
+		Operator:       operator,
 	})
 
 	orders := h.fetchOrders(ctx)
