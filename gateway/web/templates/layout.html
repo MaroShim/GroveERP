@@ -9,42 +9,56 @@
     <script src="https://unpkg.com/htmx.org@1.9.12"></script>
     <style>
         :root, [data-theme="dark"] {
-            --bg-canvas: #0b1120;
-            --bg-panel: #131d33;
-            --bg-panel-header: #1e293b;
-            --bg-input: #0b1120;
-            --bg-badge: #0f172a;
-            --border-panel: #38bdf8;
-            --border-dim: #334155;
-            --text-main: #e2e8f0;
-            --text-dim: #94a3b8;
-            --text-accent: #38bdf8;
-            --text-highlight: #facc15;
-            --text-success: #4ade80;
-            --text-danger: #f87171;
-            --box-title-bg: #38bdf8;
-            --box-title-fg: #0b1120;
-            --shadow-color: rgba(0, 0, 0, 0.6);
+            --bg-canvas: #141414;
+            --bg-panel: #1e1e1e;
+            --bg-panel-header: #252526;
+            --bg-input: #181818;
+            --bg-badge: #2a2d2e;
+            --border-panel: #007acc;
+            --border-dim: #3c3c3c;
+            --text-main: #d4d4d4;
+            --text-dim: #858585;
+            --text-accent: #3794ff;
+            --text-highlight: #dcdcaa;
+            --text-success: #4ec9b0;
+            --text-danger: #f14c4c;
+            --box-title-bg: #007acc;
+            --box-title-fg: #ffffff;
+            --btn-bg: #0e639c;
+            --btn-fg: #ffffff;
+            --btn-border: #1177bb;
+            --btn-hover-bg: #1177bb;
+            --btn-hover-fg: #ffffff;
+            --btn-accent-bg: #007acc;
+            --btn-accent-fg: #ffffff;
+            --shadow-color: rgba(0, 0, 0, 0.7);
             --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }
 
         [data-theme="light"] {
-            --bg-canvas: #f1f5f9;
+            --bg-canvas: #f3f3f3;
             --bg-panel: #ffffff;
-            --bg-panel-header: #e2e8f0;
+            --bg-panel-header: #f8f8f8;
             --bg-input: #ffffff;
-            --bg-badge: #e2e8f0;
-            --border-panel: #0284c7;
-            --border-dim: #cbd5e1;
-            --text-main: #0f172a;
-            --text-dim: #475569;
-            --text-accent: #0284c7;
-            --text-highlight: #b45309;
-            --text-success: #16a34a;
-            --text-danger: #dc2626;
-            --box-title-bg: #0284c7;
+            --bg-badge: #e8e8e8;
+            --border-panel: #007acc;
+            --border-dim: #e5e5e5;
+            --text-main: #1e1e1e;
+            --text-dim: #616161;
+            --text-accent: #007acc;
+            --text-highlight: #795e26;
+            --text-success: #098658;
+            --text-danger: #cd3131;
+            --box-title-bg: #007acc;
             --box-title-fg: #ffffff;
-            --shadow-color: rgba(0, 0, 0, 0.12);
+            --btn-bg: #007acc;
+            --btn-fg: #ffffff;
+            --btn-border: #0062a3;
+            --btn-hover-bg: #0062a3;
+            --btn-hover-fg: #ffffff;
+            --btn-accent-bg: #007acc;
+            --btn-accent-fg: #ffffff;
+            --shadow-color: rgba(0, 0, 0, 0.1);
             --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }
 
@@ -152,7 +166,7 @@
         }
 
         tr:hover td {
-            background-color: rgba(56, 189, 248, 0.08);
+            background-color: rgba(0, 122, 204, 0.1);
         }
 
         /* Forms & Inputs */
@@ -192,9 +206,9 @@
         }
 
         .btn {
-            background-color: var(--bg-panel-header);
-            color: var(--text-accent);
-            border: 1px solid var(--text-accent);
+            background-color: var(--btn-bg);
+            color: var(--btn-fg);
+            border: 1px solid var(--btn-border);
             font-family: var(--font-mono);
             font-size: 12px;
             font-weight: 600;
@@ -205,8 +219,8 @@
         }
 
         .btn:hover {
-            background-color: var(--text-accent);
-            color: var(--box-title-fg);
+            background-color: var(--btn-hover-bg);
+            color: var(--btn-hover-fg);
         }
 
         .btn:active {
