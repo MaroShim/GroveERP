@@ -8,10 +8,12 @@
     <!-- htmx for buildless, reactive server-driven UI (Rule 11) -->
     <script src="https://unpkg.com/htmx.org@1.9.12"></script>
     <style>
-        :root {
+        :root, [data-theme="dark"] {
             --bg-canvas: #0b1120;
             --bg-panel: #131d33;
             --bg-panel-header: #1e293b;
+            --bg-input: #0b1120;
+            --bg-badge: #0f172a;
             --border-panel: #38bdf8;
             --border-dim: #334155;
             --text-main: #e2e8f0;
@@ -20,6 +22,29 @@
             --text-highlight: #facc15;
             --text-success: #4ade80;
             --text-danger: #f87171;
+            --box-title-bg: #38bdf8;
+            --box-title-fg: #0b1120;
+            --shadow-color: rgba(0, 0, 0, 0.6);
+            --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+
+        [data-theme="light"] {
+            --bg-canvas: #f1f5f9;
+            --bg-panel: #ffffff;
+            --bg-panel-header: #e2e8f0;
+            --bg-input: #ffffff;
+            --bg-badge: #e2e8f0;
+            --border-panel: #0284c7;
+            --border-dim: #cbd5e1;
+            --text-main: #0f172a;
+            --text-dim: #475569;
+            --text-accent: #0284c7;
+            --text-highlight: #b45309;
+            --text-success: #16a34a;
+            --text-danger: #dc2626;
+            --box-title-bg: #0284c7;
+            --box-title-fg: #ffffff;
+            --shadow-color: rgba(0, 0, 0, 0.12);
             --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }
 
@@ -43,12 +68,12 @@
             border: 2px solid var(--border-panel);
             background-color: var(--bg-panel);
             margin-bottom: 16px;
-            box-shadow: 4px 4px 0px rgba(0, 0, 0, 0.6);
+            box-shadow: 4px 4px 0px var(--shadow-color);
         }
 
         .box-title {
-            background-color: var(--border-panel);
-            color: #0b1120;
+            background-color: var(--box-title-bg);
+            color: var(--box-title-fg);
             font-weight: 700;
             padding: 4px 10px;
             letter-spacing: 0.05em;
@@ -87,7 +112,7 @@
             font-weight: 600;
             text-transform: uppercase;
             border: 1px solid var(--border-dim);
-            background-color: #0f172a;
+            background-color: var(--bg-badge);
         }
         .badge-success { color: var(--text-success); border-color: var(--text-success); }
         .badge-accent { color: var(--text-accent); border-color: var(--text-accent); }
@@ -153,7 +178,7 @@
         }
 
         input, select {
-            background-color: #0b1120;
+            background-color: var(--bg-input);
             border: 1px solid var(--border-dim);
             color: var(--text-main);
             font-family: var(--font-mono);
@@ -176,12 +201,12 @@
             padding: 6px 14px;
             cursor: pointer;
             text-transform: uppercase;
-            box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.4);
+            box-shadow: 2px 2px 0px var(--shadow-color);
         }
 
         .btn:hover {
             background-color: var(--text-accent);
-            color: #0b1120;
+            color: var(--box-title-fg);
         }
 
         .btn:active {
@@ -197,7 +222,7 @@
         }
 
         .metric-card {
-            background-color: #0b1120;
+            background-color: var(--bg-canvas);
             border: 1px solid var(--border-dim);
             padding: 8px 10px;
         }
@@ -237,6 +262,38 @@
             opacity: 1;
         }
     </style>
+    <script>
+        (function() {
+            var stored = localStorage.getItem('grove_theme') || 'dark';
+            document.documentElement.setAttribute('data-theme', stored);
+        })();
+
+        function updateThemeButton(theme) {
+            var btn = document.getElementById('theme-toggle-btn');
+            if (btn) {
+                if (theme === 'light') {
+                    btn.textContent = '[THEME: LIGHT]';
+                    btn.title = 'Current: Light Theme. Click to switch to Dark Theme.';
+                } else {
+                    btn.textContent = '[THEME: DARK]';
+                    btn.title = 'Current: Dark Theme. Click to switch to Light Theme.';
+                }
+            }
+        }
+
+        function toggleGroveTheme() {
+            var current = document.documentElement.getAttribute('data-theme') || 'dark';
+            var next = current === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            localStorage.setItem('grove_theme', next);
+            updateThemeButton(next);
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            var theme = document.documentElement.getAttribute('data-theme') || 'dark';
+            updateThemeButton(theme);
+        });
+    </script>
 </head>
 <body>
     <div class="top-banner">
@@ -246,6 +303,7 @@
             <span class="badge badge-success">Arch: Hybrid Bridge (0ms/RPC)</span>
             <span class="badge badge-warn">Build: Pure HTML + htmx</span>
             <span id="poll-indicator" class="htmx-indicator" style="color: var(--text-highlight); font-size: 11px;">[SYNCING...]</span>
+            <button id="theme-toggle-btn" class="btn" onclick="toggleGroveTheme()" title="Click to toggle Dark / Light Theme" style="padding: 4px 10px; font-size: 11px; font-weight: bold; border: 2px solid var(--text-accent); cursor: pointer; margin-left: 6px;">[THEME: DARK]</button>
         </div>
     </div>
 

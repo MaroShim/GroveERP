@@ -2,7 +2,7 @@
 <div class="box-frame">
     <div class="box-title">
         <span>[SYS.01] Platform Operational Topology & Metrics</span>
-        <span style="font-size: 11px; font-weight: normal; color: #0b1120;">Auto-Refresh: 5s Interval</span>
+        <span style="font-size: 11px; font-weight: normal; color: var(--box-title-fg);">Auto-Refresh: 5s Interval</span>
     </div>
     <div class="box-body" hx-get="/dashboard/status" hx-trigger="every 5s" hx-indicator="#poll-indicator" hx-target="#status-card-inner" hx-swap="outerHTML">
         {{template "status_card" .Status}}
@@ -73,7 +73,7 @@
                     <span style="font-size: 11px; color: var(--text-dim);">
                         Flow: Idempotency Check &gt; Valkey Lock &gt; DB Insert &gt; Outbox Event &gt; NATS Stream
                     </span>
-                    <button type="submit" class="btn" style="background-color: var(--text-accent); color: #0b1120;">Dispatch Order</button>
+                    <button type="submit" class="btn" style="background-color: var(--text-accent); color: var(--box-title-fg);">Dispatch Order</button>
                 </div>
             </form>
 
