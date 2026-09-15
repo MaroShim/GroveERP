@@ -23,6 +23,7 @@ func RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
 func RegisterRoutesWithAuth(h *server.Hertz, b bridge.BridgeRegistry, jwtSecret string) {
 	// Global Middlewares
 	h.Use(middleware.RequestID())
+	h.Use(middleware.Tracer())
 	h.Use(middleware.ErrorHandler())
 	h.Use(middleware.AuthMiddleware(jwtSecret, "/livez", "/readyz", "/api/auth/token", "/dashboard", "/"))
 

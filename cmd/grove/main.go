@@ -25,6 +25,7 @@ import (
 	"grove/internal/ipc"
 	"grove/internal/registry"
 	"grove/internal/scaffold"
+	"grove/internal/tracer"
 	billingv1 "grove/kitex_gen/billing/v1/billingservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
@@ -101,6 +102,8 @@ func handleRunCli(args []string) {
 	transportFlag := runCmd.String("transport", "tcp", "IPC Transport mode: tcp | uds | shmipc")
 	enableShmFlag := runCmd.Bool("enable-shmipc", false, "Enable zero-copy shared memory IPC (Rule 5)")
 	ipcDirFlag := runCmd.String("ipc-dir", ipc.DefaultIPCDir, "Directory path for socket files")
+	enableTracerFlag := runCmd.Bool("enable-tracer", false, "Enable OpenTelemetry distributed tracing (Rule 9)")
+	otelEndpointFlag := runCmd.String("otel-endpoint", "", "OpenTelemetry OTLP endpoint (default from $OTEL_EXPORTER_OTLP_ENDPOINT)")
 
 	_ = runCmd.Parse(args)
 
@@ -117,6 +120,25 @@ func handleRunCli(args []string) {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Initialize OpenTelemetry Tracer (Rule 9)
+	svcName := "grove-" + mode
+	if mode == "microservice" {
+		svcName = "grove-" + *serviceFlag
+	}
+	_, shutdownTracer, err := tracer.InitTracer(ctx, tracer.Config{
+		ServiceName: svcName,
+		Environment: "prod",
+		Endpoint:    *otelEndpointFlag,
+		Enabled:     *enableTracerFlag,
+	})
+	if err == nil && shutdownTracer != nil {
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = shutdownTracer(shutdownCtx)
+		}()
+	}
 
 	if mode == "monolith" {
 		runMonolith(ctx, driver, dsn, *natsFlag, *portFlag, *consulFlag, *hostFlag, *enableConsulFlag)
