@@ -1,0 +1,52 @@
+name: Grove CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    name: Build & Test (Rule 12 Pipeline)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+          cache: true
+
+      - name: Build Grove Binary (Step 1: Compile)
+        run: |
+          go build -buildvcs=false -v -o bin/grove ./cmd/grove
+
+      - name: Verify CLI Help Invariance
+        run: |
+          ./bin/grove help
+
+      - name: Run Hermetic Test Suite with Race Detector (Step 2: Test)
+        run: |
+          go test -v -race ./...
+
+  docker:
+    name: Docker Image Build Validation
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Container Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          tags: grove:latest
