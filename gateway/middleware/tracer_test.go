@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"testing"
 
@@ -20,7 +21,8 @@ func TestTracerMiddleware_Lifecycle(t *testing.T) {
 		ServiceName: "grove-gateway-test",
 		Environment: "test",
 		Enabled:     true,
-		UseStdout:   false,
+		UseStdout:   true,
+		Writer:      io.Discard,
 	})
 	if err != nil {
 		t.Fatalf("failed to init tracer: %v", err)

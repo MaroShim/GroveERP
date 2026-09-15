@@ -86,3 +86,36 @@ func TestInitTracer_Enabled(t *testing.T) {
 		t.Fatalf("expected exporter buffer to contain 'e2e-span', got: %s", output)
 	}
 }
+
+func TestInitTracer_OTLPEndpoint(t *testing.T) {
+	ctx := context.Background()
+
+	tp, shutdown, err := InitTracer(ctx, Config{
+		ServiceName: "grove-test-otlp",
+		Environment: "test",
+		Enabled:     true,
+		Endpoint:    "http://127.0.0.1:4317",
+	})
+	if err != nil {
+		t.Fatalf("failed to init OTLP tracer: %v", err)
+	}
+	if tp == nil {
+		t.Fatal("expected valid TracerProvider for OTLP")
+	}
+	defer func() {
+		_ = shutdown(context.Background())
+	}()
+
+	spanCtx, span := StartSpan(ctx, "grove-otlp-tracer", "otlp-span")
+	traceID := TraceIDFromContext(spanCtx)
+	if traceID == "" {
+		t.Fatal("expected non-empty traceID for OTLP tracer")
+	}
+	span.End()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+	defer cancel()
+	// Shutdown should complete cleanly even if remote OTLP collector is offline
+	_ = shutdown(shutdownCtx)
+}
+

@@ -118,6 +118,20 @@ services:
     networks:
       - grove-net
 
+  # 8. Jaeger All-in-One (Distributed Tracing UI & OTLP Collector)
+  jaeger:
+    image: jaegertracing/all-in-one:1.57
+    container_name: grove-jaeger
+    restart: unless-stopped
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "16686:16686" # Jaeger Web UI
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+    networks:
+      - grove-net
+
 networks:
   grove-net:
     driver: bridge

@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/stdout/stdouttrace"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -77,7 +78,20 @@ func InitTracer(ctx context.Context, cfg Config) (*sdktrace.TracerProvider, func
 	}
 
 	var spanProcessor sdktrace.SpanProcessor
-	if cfg.UseStdout || cfg.Endpoint == "" {
+	if cfg.Endpoint != "" {
+		endpoint := cfg.Endpoint
+		endpoint = strings.TrimPrefix(endpoint, "http://")
+		endpoint = strings.TrimPrefix(endpoint, "https://")
+
+		exporter, expErr := otlptracegrpc.New(ctx,
+			otlptracegrpc.WithInsecure(),
+			otlptracegrpc.WithEndpoint(endpoint),
+		)
+		if expErr != nil {
+			return nil, nil, fmt.Errorf("failed to create otlp grpc trace exporter: %w", expErr)
+		}
+		spanProcessor = sdktrace.NewBatchSpanProcessor(exporter)
+	} else if cfg.UseStdout || cfg.Writer != nil {
 		var w io.Writer = os.Stdout
 		if cfg.Writer != nil {
 			w = cfg.Writer
@@ -91,12 +105,18 @@ func InitTracer(ctx context.Context, cfg Config) (*sdktrace.TracerProvider, func
 		}
 		spanProcessor = sdktrace.NewSimpleSpanProcessor(exporter)
 	} else {
-		// When an endpoint is specified without stdout, create a standard syncer
-		exporter, expErr := stdouttrace.New(stdouttrace.WithWriter(io.Discard))
+		// Default when enabled without specific endpoint or stdout: try localhost:4317
+		endpoint := "localhost:4317"
+		exporter, expErr := otlptracegrpc.New(ctx,
+			otlptracegrpc.WithInsecure(),
+			otlptracegrpc.WithEndpoint(endpoint),
+		)
 		if expErr != nil {
-			return nil, nil, fmt.Errorf("failed to create trace exporter: %w", expErr)
+			stdoutExp, _ := stdouttrace.New(stdouttrace.WithWriter(io.Discard))
+			spanProcessor = sdktrace.NewSimpleSpanProcessor(stdoutExp)
+		} else {
+			spanProcessor = sdktrace.NewBatchSpanProcessor(exporter)
 		}
-		spanProcessor = sdktrace.NewBatchSpanProcessor(exporter)
 	}
 
 	tp := sdktrace.NewTracerProvider(

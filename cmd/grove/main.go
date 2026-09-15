@@ -739,7 +739,7 @@ func handleDevCli(args []string) {
 
 	switch sub {
 	case "up":
-		fmt.Println("[Grove Dev] Starting local infrastructure (Postgres, MariaDB, Valkey, NATS, Consul, Traefik, PocketBase)...")
+		fmt.Println("[Grove Dev] Starting local infrastructure (Postgres, MariaDB, Valkey, NATS, Consul, Traefik, PocketBase, Jaeger)...")
 		out, err := deploy.DevUp(ctx, *composeFlag)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error starting infrastructure: %v\n", err)

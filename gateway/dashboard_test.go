@@ -166,6 +166,9 @@ func TestWebDashboardE2E(t *testing.T) {
 	if !strings.Contains(body, "Initial Server") {
 		t.Errorf("expected initial product in dashboard")
 	}
+	if !strings.Contains(body, "JAEGER :16686") {
+		t.Errorf("expected Jaeger link in dashboard header")
+	}
 
 	// 3. GET /dashboard/status (HTMX 5s polling fragment)
 	wStatus := ut.PerformRequest(h.Engine, "GET", "/dashboard/status", nil)

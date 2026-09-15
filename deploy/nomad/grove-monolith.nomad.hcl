@@ -77,6 +77,8 @@ job "grove-monolith" {
         CONSUL_URL     = "http://host.docker.internal:8500"
         ENABLE_CONSUL  = "true"
         ENABLE_SHMIPC  = "true"
+        GROVE_TRACER_ENABLED       = "true"
+        OTEL_EXPORTER_OTLP_ENDPOINT = "http://host.docker.internal:4317"
       }
 
       resources {

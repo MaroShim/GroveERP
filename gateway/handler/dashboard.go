@@ -20,6 +20,7 @@ import (
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
+	"grove/internal/tracer"
 	"grove/services/auth"
 )
 
@@ -250,11 +251,16 @@ func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContex
 		return
 	}
 
+	msg := fmt.Sprintf("Order %s dispatched successfully. Total: ₩%d. Outbox event published.", res.Order.Id, res.Order.TotalAmount)
+	if traceID := tracer.TraceIDFromContext(ctx); traceID != "" {
+		msg = fmt.Sprintf("%s Trace ID: %s", msg, traceID)
+	}
+
 	_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
 		Orders: orders,
 		Alert: &AlertData{
 			Type:    "success",
-			Message: fmt.Sprintf("Order %s dispatched successfully. Total: ₩%d. Outbox event published.", res.Order.Id, res.Order.TotalAmount),
+			Message: msg,
 		},
 	})
 }
