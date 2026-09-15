@@ -115,31 +115,44 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, 
 
 ```text
 grove/
-├── gateway/          # Traefik 동적 라우팅 설정
-├── services/         # 도메인별 마이크로서비스
+├── cmd/
+│   └── grove/        # 단일 통합 CLI 진입점 (main.go: run, deploy, dev, db, idl, new)
+├── gateway/          # Traefik 동적 라우팅 및 Hertz API Gateway
+│   ├── handler/      # REST API 및 웹 대시보드 핸들러
+│   ├── middleware/   # RequestID, JWT Auth, OTel Tracer, ErrorHandler
+│   ├── router/       # 라우터 및 미들웨어 체인 등록
+│   └── web/          # Pure HTML + htmx 웹 대시보드 (//go:embed)
+│       └── templates/# layout.html (VS Code 테마), index.html, partials.html
+├── services/         # 도메인별 마이크로서비스 (DIP 인터페이스 기반)
 │   ├── auth/         # 인증 서비스 (PocketBase IdP 바인딩)
 │   ├── product/      # 상품 카탈로그
-│   ├── inventory/    # 재고 수불부
-│   ├── order/        # 주문
-│   └── billing/      # 회계 / 청구
+│   ├── inventory/    # 재고 수불부 & Valkey 분산 락
+│   ├── order/        # 주문 & Transactional Outbox
+│   ├── billing/      # 회계 / 청구 (복식부기 원장)
+│   └── customer/     # 거래처 관리 (스캐폴딩 예제)
 ├── idl/              # Protobuf SSOT 인터페이스 정의
 │   ├── buf.yaml      # Buf 설정
-│   └── proto/        # .proto 파일들
-├── internal/         # 공통 패키지 (단일 go.mod)
-│   ├── config/       # 환경 설정 & Consul 바인딩
+│   └── proto/        # .proto 도메인 계약 파일들
+├── internal/         # 공통 핵심 패키지 (단일 go.mod 모노레포)
+│   ├── bridge/       # 하이브리드 브릿지 (0ms 인메모리 vs Kitex RPC 라우터)
+│   ├── cache/        # Rueidis CSC L1/L2 캐시 및 Valkey 분산 락
+│   ├── config/       # 계층형 설정 로더 (12-Factor)
+│   ├── db/           # DB 추상화, sqlc 멀티 엔진 & goose 마이그레이션 (//go:embed)
+│   │   ├── repository.go # 도메인 DB 인터페이스 (DIP)
+│   │   ├── postgres/     # PostgreSQL sqlc & pgx
+│   │   ├── mariadb/      # MariaDB sqlc & mysql driver
+│   │   └── migrations/   # goose DDL 마이그레이션 (//go:embed)
+│   ├── deploy/       # Nomad HCL 배포 엔진 & Docker Compose 로컬 제어기
+│   ├── event/        # NATS JetStream 이벤트 발행/소비 및 Outbox 디스패처
+│   ├── ipc/          # Linux shmipc-go 무복사 공유 메모리 & macOS UDS Fallback
 │   ├── logger/       # Zap 구조화 로거
-│   ├── tracer/       # OpenTelemetry 분산 추적
-│   ├── event/        # NATS JetStream 이벤트 래퍼
-│   └── db/           # DB 추상화 & 마이그레이션
-│       ├── repository.go # 도메인 DB 인터페이스 (DIP)
-│       ├── postgres/     # PostgreSQL sqlc & pgx
-│       ├── mariadb/      # MariaDB sqlc & mysql driver
-│       └── migrations/   # goose DDL 마이그레이션 (//go:embed)
-│           ├── postgres/
-│           └── mariadb/
-├── design/           # 아키텍처 설계 문서 및 프로덕션 규격 (Design Docs)
-├── deploy/           # 배포 매니페스트 (Nomad Job spec, Consul 설정)
-├── docs/             # 사용자 가이드 및 API 문서
+│   ├── registry/     # HashiCorp Consul 서비스 디스커버리
+│   ├── scaffold/     # 신규 서비스 보일러플레이트 코드 생성기
+│   └── tracer/       # OpenTelemetry 분산 추적 코어 래퍼
+├── deploy/           # 인프라 배포 매니페스트
+│   ├── docker/       # docker-compose.yml (로컬 7대 인프라)
+│   └── nomad/        # Nomad Job Specs (grove-monolith, grove-microservices)
+├── design/           # 아키텍처 설계 문서 및 프로덕션 규격
 ├── go.mod            # 루트 단일 Go 모듈
 ├── GEMINI.md         # 프로젝트 엔지니어링 그라운드 룰
 └── Makefile          # 빌드/테스트 자동화
@@ -160,13 +173,19 @@ grove idl gen
 grove db migrate --driver=postgres
 grove db migrate --driver=mariadb
 
-# 4. 로컬 인프라 구동 (Consul, Valkey, PostgreSQL, MariaDB, NATS)
+# 4. 로컬 인프라 구동 및 관리 (Consul, Valkey, PostgreSQL, MariaDB, NATS, Traefik, PocketBase)
 grove dev up
+grove dev status
+grove dev down
 
 # 5. 하이브리드 모드 빌드 및 실행
-grove run --mode=monolith       # 통합 모놀리스 바이너리 실행
-grove run --mode=microservice   # 분산 마이크로서비스 실행
+grove run --mode=monolith                  # 통합 모놀리스 바이너리 실행 (포트 8080)
+grove run --mode=microservice --service=gateway   # 분산 게이트웨이 실행
+grove run --mode=microservice --service=order     # 분산 주문 RPC 서버 실행
+grove run --mode=monolith --enable-tracer         # OpenTelemetry 분산 추적 활성화
 
 # 6. Nomad 클러스터 배포
-grove deploy --env=prod
+grove deploy --env=prod --mode=monolith --dry-run # 매니페스트 유효성 사전 검증
+grove deploy --env=prod --mode=monolith           # Nomad 클러스터 배포 실행
+grove deploy --env=prod --mode=microservice       # 분산 마이크로서비스 배포 실행
 ```

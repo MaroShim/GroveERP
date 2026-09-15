@@ -2372,3 +2372,22 @@ grove dev
 저라면 GitHub 조직까지 **`grove`** 로 통일해서 가져가겠습니다.
 
 ---
+
+## Implementation Addendum: 최종 구현 아키텍처 결정 사항 (2026)
+
+본 백서의 초기 18개 질의응답(기획/브레인스토밍 단계) 이후, 실제 프로덕션 구현 과정에서 검증을 거쳐 확정된 최종 아키텍처 결정 내역입니다.
+
+| 영역 | 초기 기획안 (초안) | 최종 확정 아키텍처 (Grove) | 선정 사유 및 진화 성과 |
+| :--- | :--- | :--- | :--- |
+| **Ingress 라우터** | Gloo API Gateway | **Traefik v3 (Consul Catalog 동적 라우팅)** | 별도 Kubernetes CRD 없이 Consul 태그(`traefik.enable=true`)만으로 0ms 무중단 동적 라우팅 및 헬스체크 연동. |
+| **REST Gateway** | Go Fiber / 표준 net/http | **Bytedance Hertz (Netpoll I/O + Sonic JSON)** | epoll/kqueue 이벤트루프 멀티플렉싱과 ARM/x86 SIMD 어셈블리 가속을 통한 극단적 고동시성 및 메모리 절감. |
+| **내부 RPC** | gRPC / Connect-RPC | **Bytedance Kitex (Protobuf Netpoll RPC)** | 표준 gRPC 대비 버퍼 무복사(Zero-Copy) 및 초고속 직렬화, Protobuf 단일 파일에서 Kitex와 grpc-go 동시 생성. |
+| **로컬 IPC 가속** | TCP 루프백 | **Linux shmipc-go 무복사 공유 메모리 & macOS UDS Fallback** | 동일 Nomad 노드 프로세스 간 네트워크 스택 우회 공유 메모리 통신(`Rule 5`). 로컬 macOS에서는 UDS/TCP로 자동 전환. |
+| **데이터 스토리지** | 단일 MySQL (sqlx) | **PostgreSQL 16 & MariaDB 11 듀얼 SSOT (sqlc DIP)** | 컴파일 타임 타입 검증(`sqlc`), pgx/v5 고성능 풀링, 런타임 환경변수(`DB_DRIVER`) 전환으로 듀얼 RDBMS 완벽 지원. |
+| **스키마 마이그레이션** | 외부 마이그레이션 도구 | **pressly/goose (`//go:embed`) 단일 바이너리 내장** | 단일 Go 실행 파일 내에 DDL이 내장되어 외부 의존성 없이 `grove db migrate`로 자동 스키마 버전 관리. |
+| **캐시 & 분산 락** | Redis Streams 단일 사용 | **Valkey 7.2 (Rueidis CSC L1/L2) + 분산 락** | 서버 보조 클라이언트 캐싱(CSC)으로 L1 메모리에서 토큰 검증 0ms 반환. 재고 차감 시 `lock:inventory:item:*` 동시성 보호. |
+| **이벤트 버스** | Redis Streams | **NATS JetStream (Transactional Outbox)** | DB 원자적 Outbox 커밋 후 JetStream At-least-once 비동기 발행으로 데이터 유실 0화 및 엔터프라이즈 정합성 보장. |
+| **프론트엔드 표준** | React / Vue SPA 구상 | **Pure HTML + htmx (Buildless 서버 주도형 UI)** | Node.js/NPM 번들러 완전 배제(`Rule 11`). 단일 Go 바이너리 서빙, VS Code Dark/Light 듀얼 테마 및 실시간 5초 폴링 지원. |
+| **오케스트레이션** | Nomad 구상 단계 | **HashiCorp Nomad HCL 매니페스트 & `grove deploy/dev` CLI** | `grove-monolith.nomad.hcl`, `grove-microservices.nomad.hcl` 완성 및 원클릭 배포 CLI 통합. |
+| **분산 추적** | 미정 | **OpenTelemetry (OTel) Tracing SDK & Hertz 미들웨어** | W3C TraceContext 프로파게이션, `X-Trace-ID` 응답 주입, 런타임 비활성화 시 제로 오버헤드 No-op 보장(`Rule 9`). |
+
