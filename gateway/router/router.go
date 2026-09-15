@@ -28,11 +28,17 @@ func RegisterRoutesWithAuth(h *server.Hertz, b bridge.BridgeRegistry, jwtSecret 
 	h.Use(middleware.RequestID())
 	h.Use(middleware.Tracer())
 	h.Use(middleware.ErrorHandler())
-	h.Use(middleware.AuthMiddleware(jwtSecret, "/livez", "/readyz", "/api/auth/", "/dashboard", "/"))
+	h.Use(middleware.AuthMiddleware(jwtSecret, "/livez", "/readyz", "/api/auth/", "/dashboard", "/swagger", "/"))
 
 	// Health Endpoints (Skeleton 3)
 	h.GET("/livez", handler.Livez)
 	h.GET("/readyz", handler.Readyz)
+
+	// Swagger / OpenAPI 3.0 Documentation
+	swaggerHandler := handler.NewSwaggerHandler()
+	h.GET("/swagger", swaggerHandler.ServeSwaggerUI)
+	h.GET("/swagger/index.html", swaggerHandler.ServeSwaggerUI)
+	h.GET("/swagger/doc.json", swaggerHandler.ServeOpenAPISpec)
 
 	// Web Dashboard (Rule 11: Pure HTML + htmx)
 	if dashHandler, err := handler.NewDashboardHandler(b); err == nil {
