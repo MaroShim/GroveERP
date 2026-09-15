@@ -1,6 +1,10 @@
 package router
 
 import (
+	"context"
+	"net/http"
+
+	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 
 	"grove/gateway/handler"
@@ -20,11 +24,24 @@ func RegisterRoutesWithAuth(h *server.Hertz, b bridge.BridgeRegistry, jwtSecret 
 	// Global Middlewares
 	h.Use(middleware.RequestID())
 	h.Use(middleware.ErrorHandler())
-	h.Use(middleware.AuthMiddleware(jwtSecret, "/livez", "/readyz", "/api/auth/token"))
+	h.Use(middleware.AuthMiddleware(jwtSecret, "/livez", "/readyz", "/api/auth/token", "/dashboard", "/"))
 
 	// Health Endpoints (Skeleton 3)
 	h.GET("/livez", handler.Livez)
 	h.GET("/readyz", handler.Readyz)
+
+	// Web Dashboard (Rule 11: Pure HTML + htmx)
+	if dashHandler, err := handler.NewDashboardHandler(b); err == nil {
+		h.GET("/", func(_ context.Context, c *app.RequestContext) {
+			c.Redirect(http.StatusFound, []byte("/dashboard"))
+		})
+		h.GET("/dashboard", dashHandler.Index)
+		h.GET("/dashboard/status", dashHandler.GetStatus)
+		h.GET("/dashboard/products", dashHandler.GetProducts)
+		h.POST("/dashboard/products", dashHandler.CreateProduct)
+		h.GET("/dashboard/orders", dashHandler.GetOrders)
+		h.POST("/dashboard/orders", dashHandler.CreateOrder)
+	}
 
 	// Handlers
 	prodHandler := handler.NewProductHandler(b.Product())

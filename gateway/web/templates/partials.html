@@ -1,0 +1,114 @@
+{{define "status_card"}}
+<div class="metrics-container" id="status-card-inner">
+    <div class="metric-card">
+        <div class="metric-label">Runtime Mode</div>
+        <div class="metric-val" style="color: var(--text-accent);">{{.Mode}}</div>
+    </div>
+    <div class="metric-card">
+        <div class="metric-label">IPC Transport</div>
+        <div class="metric-val">{{.Transport}}</div>
+    </div>
+    <div class="metric-card">
+        <div class="metric-label">DB Engine (SSOT)</div>
+        <div class="metric-val" style="color: var(--text-success);">{{.DBDriver}}</div>
+    </div>
+    <div class="metric-card">
+        <div class="metric-label">Valkey Lock (L1/L2)</div>
+        <div class="metric-val" style="color: var(--text-success);">ONLINE</div>
+    </div>
+    <div class="metric-card">
+        <div class="metric-label">NATS JetStream</div>
+        <div class="metric-val" style="color: var(--text-accent);">ACTIVE</div>
+    </div>
+    <div class="metric-card">
+        <div class="metric-label">Total Products</div>
+        <div class="metric-val">{{.ProductCount}}</div>
+    </div>
+    <div class="metric-card">
+        <div class="metric-label">Total Orders</div>
+        <div class="metric-val">{{.OrderCount}}</div>
+    </div>
+    <div class="metric-card">
+        <div class="metric-label">Last Polled</div>
+        <div class="metric-val" style="font-size: 11px; color: var(--text-dim);">{{.Timestamp}}</div>
+    </div>
+</div>
+{{end}}
+
+{{define "product_table"}}
+<div id="product-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>SKU</th>
+                <th>Name</th>
+                <th>Price</th>
+                <th>Timestamp</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Products}}
+            <tr>
+                <td><code>{{.Id}}</code></td>
+                <td><strong>{{.Sku}}</strong></td>
+                <td>{{.Name}}</td>
+                <td style="color: var(--text-highlight); font-weight: 600;">₩{{.Price}}</td>
+                <td style="color: var(--text-dim); font-size: 11px;">{{if .UpdatedAt}}{{.UpdatedAt}}{{else}}{{.CreatedAt}}{{end}}</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="5" style="text-align: center; color: var(--text-dim); padding: 12px;">
+                    No products cataloged yet. Use the form above to add an item.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+{{define "order_table"}}
+<div id="order-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Order ID</th>
+                <th>Customer</th>
+                <th>Items (Item ID x Qty)</th>
+                <th>Total Amount</th>
+                <th>Status</th>
+                <th>Audit</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Orders}}
+            <tr>
+                <td><code>{{.Id}}</code></td>
+                <td>{{.CustomerId}}</td>
+                <td>
+                    {{range .Items}}
+                        <div><code>{{.ItemId}}</code> <span style="color: var(--text-dim);">x{{.Quantity}}</span> (@₩{{.UnitPrice}})</div>
+                    {{end}}
+                </td>
+                <td style="color: var(--text-highlight); font-weight: 600;">₩{{.TotalAmount}}</td>
+                <td><span class="badge badge-success">{{.Status}}</span></td>
+                <td style="color: var(--text-dim); font-size: 11px;">Outbox Committed</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="6" style="text-align: center; color: var(--text-dim); padding: 12px;">
+                    No orders placed yet. Submit an order below to test the 5-step backbone flow.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}

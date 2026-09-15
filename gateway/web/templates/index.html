@@ -1,0 +1,86 @@
+{{define "content"}}
+<div class="box-frame">
+    <div class="box-title">
+        <span>[SYS.01] Platform Operational Topology & Metrics</span>
+        <span style="font-size: 11px; font-weight: normal; color: #0b1120;">Auto-Refresh: 5s Interval</span>
+    </div>
+    <div class="box-body" hx-get="/dashboard/status" hx-trigger="every 5s" hx-indicator="#poll-indicator" hx-target="#status-card-inner" hx-swap="outerHTML">
+        {{template "status_card" .Status}}
+    </div>
+</div>
+
+<div class="dashboard-grid">
+    <!-- Product Catalog Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[PRD.02] Product Catalog SSOT</span>
+            <span class="badge badge-accent">Kitex RPC</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/products" hx-target="#product-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="sku">SKU Code</label>
+                        <input type="text" id="sku" name="sku" placeholder="e.g. LAPTOP-PRO" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="name">Product Name</label>
+                        <input type="text" id="name" name="name" placeholder="e.g. Pro Laptop 16" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="price">Price (KRW)</label>
+                        <input type="number" id="price" name="price" placeholder="2400000" min="0" required>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Catalog Item</button>
+                    </div>
+                </div>
+            </form>
+
+            <div id="product-list-container">
+                {{template "product_table" .ProductData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- Order Backbone Flow Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[ORD.03] E2E Order Backbone Execution Flow</span>
+            <span class="badge badge-success">Valkey Lock + Outbox</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/orders" hx-target="#order-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="customer_id">Customer ID</label>
+                        <input type="text" id="customer_id" name="customer_id" value="cust_corp_42" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="order_sku">Target SKU</label>
+                        <input type="text" id="order_sku" name="sku" placeholder="e.g. ITEM-101" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="quantity">Quantity</label>
+                        <input type="number" id="quantity" name="quantity" value="1" min="1" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="order_price">Unit Price</label>
+                        <input type="number" id="order_price" name="price" value="50000" min="1" required>
+                    </div>
+                </div>
+                <div class="form-row" style="justify-content: space-between; align-items: center;">
+                    <span style="font-size: 11px; color: var(--text-dim);">
+                        Flow: Idempotency Check &gt; Valkey Lock &gt; DB Insert &gt; Outbox Event &gt; NATS Stream
+                    </span>
+                    <button type="submit" class="btn" style="background-color: var(--text-accent); color: #0b1120;">Dispatch Order</button>
+                </div>
+            </form>
+
+            <div id="order-list-container">
+                {{template "order_table" .OrderData}}
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

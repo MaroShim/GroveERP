@@ -1,0 +1,273 @@
+package handler
+
+import (
+	"context"
+	"fmt"
+	"html/template"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/google/uuid"
+
+	"grove/gateway/web"
+	"grove/internal/bridge"
+	"grove/internal/ipc"
+	inventoryv1 "grove/kitex_gen/inventory/v1"
+	orderv1 "grove/kitex_gen/order/v1"
+	productv1 "grove/kitex_gen/product/v1"
+)
+
+type DashboardHandler struct {
+	bridge    bridge.BridgeRegistry
+	templates *template.Template
+}
+
+func NewDashboardHandler(b bridge.BridgeRegistry) (*DashboardHandler, error) {
+	tmpl, err := web.LoadTemplates()
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize dashboard templates: %w", err)
+	}
+	return &DashboardHandler{
+		bridge:    b,
+		templates: tmpl,
+	}, nil
+}
+
+type AlertData struct {
+	Type    string // "success" or "error"
+	Message string
+}
+
+type StatusViewData struct {
+	Mode         string
+	Transport    string
+	DBDriver     string
+	ProductCount int
+	OrderCount   int
+	Timestamp    string
+}
+
+type ProductTableViewData struct {
+	Products []*productv1.Product
+	Alert    *AlertData
+}
+
+type OrderTableViewData struct {
+	Orders []*orderv1.Order
+	Alert  *AlertData
+}
+
+type DashboardFullViewData struct {
+	Mode        string
+	Status      StatusViewData
+	ProductData ProductTableViewData
+	OrderData   OrderTableViewData
+}
+
+// Index renders the full HTML dashboard shell and initial panels.
+func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
+	status := h.collectStatus(ctx)
+	products := h.fetchProducts(ctx)
+	orders := h.fetchOrders(ctx)
+
+	data := DashboardFullViewData{
+		Mode:   strings.ToUpper(h.bridge.Mode()),
+		Status: status,
+		ProductData: ProductTableViewData{
+			Products: products,
+		},
+		OrderData: OrderTableViewData{
+			Orders: orders,
+		},
+	}
+
+	if err := web.Render(c, h.templates, "layout", data); err != nil {
+		c.String(http.StatusInternalServerError, "Render error: %v", err)
+	}
+}
+
+// GetStatus returns the status card HTML fragment for htmx live polling.
+func (h *DashboardHandler) GetStatus(ctx context.Context, c *app.RequestContext) {
+	status := h.collectStatus(ctx)
+	if err := web.Render(c, h.templates, "status_card", status); err != nil {
+		c.String(http.StatusInternalServerError, "Render error: %v", err)
+	}
+}
+
+// GetProducts returns the product table HTML fragment.
+func (h *DashboardHandler) GetProducts(ctx context.Context, c *app.RequestContext) {
+	products := h.fetchProducts(ctx)
+	data := ProductTableViewData{Products: products}
+	if err := web.Render(c, h.templates, "product_table", data); err != nil {
+		c.String(http.StatusInternalServerError, "Render error: %v", err)
+	}
+}
+
+// CreateProduct creates a new catalog item and returns the refreshed product table partial.
+func (h *DashboardHandler) CreateProduct(ctx context.Context, c *app.RequestContext) {
+	sku := strings.TrimSpace(string(c.PostForm("sku")))
+	name := strings.TrimSpace(string(c.PostForm("name")))
+	priceStr := strings.TrimSpace(string(c.PostForm("price")))
+
+	price, err := strconv.ParseInt(priceStr, 10, 64)
+	if err != nil || sku == "" || name == "" {
+		products := h.fetchProducts(ctx)
+		_ = web.Render(c, h.templates, "product_table", ProductTableViewData{
+			Products: products,
+			Alert:    &AlertData{Type: "error", Message: "Invalid product parameters. SKU, Name, and numeric Price are required."},
+		})
+		return
+	}
+
+	_, err = h.bridge.Product().CreateProduct(ctx, &productv1.CreateProductRequest{
+		Sku:       sku,
+		Name:      name,
+		Price:     price,
+		CreatedBy: "web-dashboard",
+	})
+
+	products := h.fetchProducts(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "product_table", ProductTableViewData{
+			Products: products,
+			Alert:    &AlertData{Type: "error", Message: fmt.Sprintf("Failed to create product: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "product_table", ProductTableViewData{
+		Products: products,
+		Alert:    &AlertData{Type: "success", Message: fmt.Sprintf("Product %s (%s) cataloged successfully.", name, sku)},
+	})
+}
+
+// GetOrders returns the order table HTML fragment.
+func (h *DashboardHandler) GetOrders(ctx context.Context, c *app.RequestContext) {
+	orders := h.fetchOrders(ctx)
+	data := OrderTableViewData{Orders: orders}
+	if err := web.Render(c, h.templates, "order_table", data); err != nil {
+		c.String(http.StatusInternalServerError, "Render error: %v", err)
+	}
+}
+
+// CreateOrder processes an order through the backbone flow and returns the refreshed order table.
+func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContext) {
+	customerID := strings.TrimSpace(string(c.PostForm("customer_id")))
+	sku := strings.TrimSpace(string(c.PostForm("sku")))
+	qtyStr := strings.TrimSpace(string(c.PostForm("quantity")))
+	priceStr := strings.TrimSpace(string(c.PostForm("price")))
+
+	qty, qErr := strconv.Atoi(qtyStr)
+	price, pErr := strconv.ParseInt(priceStr, 10, 64)
+	if qErr != nil || pErr != nil || customerID == "" || sku == "" || qty <= 0 {
+		orders := h.fetchOrders(ctx)
+		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+			Orders: orders,
+			Alert:  &AlertData{Type: "error", Message: "Invalid order input. Please verify customer ID, SKU, quantity and price."},
+		})
+		return
+	}
+
+	// 1. Resolve product
+	prodRes, err := h.bridge.Product().GetProduct(ctx, &productv1.GetProductRequest{Sku: sku})
+	var itemID string
+	var unitPrice int64 = price
+	if err == nil && prodRes != nil && prodRes.Product != nil {
+		itemID = prodRes.Product.Id
+		unitPrice = prodRes.Product.Price
+	} else {
+		// Fallback to SKU as item identifier
+		itemID = sku
+	}
+
+	// 2. Reserve stock (Backbone Step 3)
+	_, _ = h.bridge.Inventory().ReserveStock(ctx, &inventoryv1.ReserveStockRequest{
+		ItemId:   itemID,
+		Quantity: int32(qty),
+		Operator: "web-dashboard",
+	})
+
+	// 3. Persist Order with Outbox Event (Backbone Step 4 & 5)
+	idempotencyKey := uuid.NewString()
+	res, err := h.bridge.Order().CreateOrder(ctx, &orderv1.CreateOrderRequest{
+		CustomerId: customerID,
+		Items: []*orderv1.CreateOrderItemInput{
+			{
+				ItemId:    itemID,
+				Quantity:  int32(qty),
+				UnitPrice: unitPrice,
+			},
+		},
+		IdempotencyKey: idempotencyKey,
+		Operator:       "web-dashboard",
+	})
+
+	orders := h.fetchOrders(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+			Orders: orders,
+			Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Order transaction failed: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+		Orders: orders,
+		Alert: &AlertData{
+			Type:    "success",
+			Message: fmt.Sprintf("Order %s dispatched successfully. Total: ₩%d. Outbox event published.", res.Order.Id, res.Order.TotalAmount),
+		},
+	})
+}
+
+func (h *DashboardHandler) collectStatus(ctx context.Context) StatusViewData {
+	mode := strings.ToUpper(h.bridge.Mode())
+	transport := string(ipc.ResolveTransport("", false))
+	if transport == "" {
+		transport = "tcp"
+	}
+	transport = strings.ToUpper(transport)
+
+	driver := strings.ToUpper(os.Getenv("GROVE_DB_DRIVER"))
+	if driver == "" {
+		driver = "POSTGRESQL"
+	}
+
+	products := h.fetchProducts(ctx)
+	orders := h.fetchOrders(ctx)
+
+	return StatusViewData{
+		Mode:         mode,
+		Transport:    transport,
+		DBDriver:     driver,
+		ProductCount: len(products),
+		OrderCount:   len(orders),
+		Timestamp:    time.Now().Format("15:04:05 MST"),
+	}
+}
+
+func (h *DashboardHandler) fetchProducts(ctx context.Context) []*productv1.Product {
+	if h.bridge.Product() == nil {
+		return nil
+	}
+	res, err := h.bridge.Product().ListProducts(ctx, &productv1.ListProductsRequest{Limit: 20})
+	if err != nil || res == nil {
+		return nil
+	}
+	return res.Products
+}
+
+func (h *DashboardHandler) fetchOrders(ctx context.Context) []*orderv1.Order {
+	if h.bridge.Order() == nil {
+		return nil
+	}
+	res, err := h.bridge.Order().ListOrders(ctx, &orderv1.ListOrdersRequest{Limit: 20})
+	if err != nil || res == nil {
+		return nil
+	}
+	return res.Orders
+}

@@ -1,0 +1,259 @@
+{{define "layout"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grove Platform - Mission Control</title>
+    <!-- htmx for buildless, reactive server-driven UI (Rule 11) -->
+    <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+    <style>
+        :root {
+            --bg-canvas: #0b1120;
+            --bg-panel: #131d33;
+            --bg-panel-header: #1e293b;
+            --border-panel: #38bdf8;
+            --border-dim: #334155;
+            --text-main: #e2e8f0;
+            --text-dim: #94a3b8;
+            --text-accent: #38bdf8;
+            --text-highlight: #facc15;
+            --text-success: #4ade80;
+            --text-danger: #f87171;
+            --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-canvas);
+            color: var(--text-main);
+            font-family: var(--font-mono);
+            font-size: 13px;
+            line-height: 1.5;
+            padding: 16px;
+        }
+
+        /* Borland Retro-Engineering Header & Box Frame */
+        .box-frame {
+            border: 2px solid var(--border-panel);
+            background-color: var(--bg-panel);
+            margin-bottom: 16px;
+            box-shadow: 4px 4px 0px rgba(0, 0, 0, 0.6);
+        }
+
+        .box-title {
+            background-color: var(--border-panel);
+            color: #0b1120;
+            font-weight: 700;
+            padding: 4px 10px;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .box-body {
+            padding: 12px;
+        }
+
+        /* Top Menu & Badge Row */
+        .top-banner {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--border-panel);
+            padding: 8px 12px;
+            background-color: var(--bg-panel-header);
+            margin-bottom: 16px;
+        }
+
+        .brand-logo {
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--text-accent);
+            letter-spacing: 0.1em;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            border: 1px solid var(--border-dim);
+            background-color: #0f172a;
+        }
+        .badge-success { color: var(--text-success); border-color: var(--text-success); }
+        .badge-accent { color: var(--text-accent); border-color: var(--text-accent); }
+        .badge-warn { color: var(--text-highlight); border-color: var(--text-highlight); }
+
+        /* Grid Layout */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+        @media (max-width: 960px) {
+            .dashboard-grid { grid-template-columns: 1fr; }
+        }
+
+        /* Tables */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+        }
+
+        th {
+            background-color: var(--bg-panel-header);
+            color: var(--text-accent);
+            text-align: left;
+            padding: 6px 8px;
+            border-bottom: 1px solid var(--border-panel);
+            font-size: 12px;
+            text-transform: uppercase;
+        }
+
+        td {
+            padding: 6px 8px;
+            border-bottom: 1px solid var(--border-dim);
+            font-size: 12px;
+        }
+
+        tr:hover td {
+            background-color: rgba(56, 189, 248, 0.08);
+        }
+
+        /* Forms & Inputs */
+        .form-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-width: 140px;
+        }
+
+        label {
+            color: var(--text-dim);
+            font-size: 11px;
+            margin-bottom: 2px;
+            text-transform: uppercase;
+        }
+
+        input, select {
+            background-color: #0b1120;
+            border: 1px solid var(--border-dim);
+            color: var(--text-main);
+            font-family: var(--font-mono);
+            font-size: 12px;
+            padding: 6px 8px;
+            outline: none;
+        }
+
+        input:focus, select:focus {
+            border-color: var(--text-accent);
+        }
+
+        .btn {
+            background-color: var(--bg-panel-header);
+            color: var(--text-accent);
+            border: 1px solid var(--text-accent);
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 600;
+            padding: 6px 14px;
+            cursor: pointer;
+            text-transform: uppercase;
+            box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.4);
+        }
+
+        .btn:hover {
+            background-color: var(--text-accent);
+            color: #0b1120;
+        }
+
+        .btn:active {
+            transform: translate(1px, 1px);
+            box-shadow: none;
+        }
+
+        /* Status Metrics Grid */
+        .metrics-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 8px;
+        }
+
+        .metric-card {
+            background-color: #0b1120;
+            border: 1px solid var(--border-dim);
+            padding: 8px 10px;
+        }
+
+        .metric-label {
+            font-size: 10px;
+            color: var(--text-dim);
+            text-transform: uppercase;
+        }
+
+        .metric-val {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--text-highlight);
+            margin-top: 2px;
+        }
+
+        /* Alerts & Flash Notifications */
+        .alert {
+            padding: 6px 10px;
+            margin-bottom: 10px;
+            border-left: 4px solid;
+            font-size: 12px;
+        }
+        .alert-success { background-color: rgba(74, 222, 128, 0.1); border-color: var(--text-success); color: var(--text-success); }
+        .alert-error { background-color: rgba(248, 113, 113, 0.1); border-color: var(--text-danger); color: var(--text-danger); }
+
+        /* HTMX Indicator */
+        .htmx-indicator {
+            opacity: 0;
+            transition: opacity 200ms ease-in;
+        }
+        .htmx-request .htmx-indicator {
+            opacity: 1;
+        }
+        .htmx-request.htmx-indicator {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+    <div class="top-banner">
+        <div class="brand-logo">[GROVE CLOUD-NATIVE HYBRID ERP]</div>
+        <div style="display: flex; gap: 10px; align-items: center;">
+            <span class="badge badge-accent">Mode: {{.Mode}}</span>
+            <span class="badge badge-success">Arch: Hybrid Bridge (0ms/RPC)</span>
+            <span class="badge badge-warn">Build: Pure HTML + htmx</span>
+            <span id="poll-indicator" class="htmx-indicator" style="color: var(--text-highlight); font-size: 11px;">[SYNCING...]</span>
+        </div>
+    </div>
+
+    {{template "content" .}}
+
+    <div style="margin-top: 20px; text-align: center; color: var(--text-dim); font-size: 11px; border-top: 1px solid var(--border-dim); padding-top: 8px;">
+        Grove Engineering Platform | CloudWeGo Hertz & Kitex | HashiCorp Nomad & Consul | Zero JS Buildless UI
+    </div>
+</body>
+</html>
+{{end}}
