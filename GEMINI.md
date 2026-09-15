@@ -96,6 +96,19 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, 
   5. 계층형 타임아웃 격리: Gateway(5s) > RPC(2s) > DB(1.5s) > Cache(0.2s) 타임아웃을 강제하여 연쇄 장애(Cascading Failure) 차단.
   6. 12-Factor 계층형 설정: 환경변수(GROVE_*) > config.yaml > 기본값 우선순위 로더를 구현하여 무수정 프로덕션 배포 보장.
 
+### Rule 11. 프론트엔드 표준 원칙 (Pure HTML & htmx)
+- 목적: 무거운 JS 프레임워크(React, Vue 등) 및 복잡한 SPA 빌드 도구 체인의 오버헤드를 원천 배제하고, 서버 주도형(Server-Driven) UI 아키텍처로 단순성과 극한의 생산성을 달성합니다.
+- 기술 스택 표준:
+  1. **HTML5 / Go Template (`html/template`)**: 기본 UI 및 화면 마크업은 표준 HTML과 Go 템플릿을 사용하여 서버에서 직접 렌더링합니다.
+  2. **htmx**: 동적 화면 전환, 부분 DOM 교체, 모달, 비동기 폼 제출 및 실시간 상호작용은 htmx(`hx-get`, `hx-post`, `hx-swap`, `hx-target`)를 표준으로 사용합니다.
+  3. **Node.js/NPM 빌드리스(Buildless)**: 별도의 프론트엔드 번들러(Webpack, Vite 등) 없이 CDN 또는 Go 바이너리(`//go:embed`) 내 정적 에셋으로 서빙하여, 단일 Go 바이너리 배포 철학을 온전히 유지합니다.
+
+### Rule 12. 검증 및 커밋 3단계 파이프라인 (Build ➔ Test ➔ Commit)
+- 모든 기능 추가, 리팩토링 및 수정 사항은 반드시 아래의 3단계를 순서대로 통과한 후 커밋합니다:
+  1. **빌드 (Build)**: `go build -buildvcs=false -o bin/grove ./cmd/grove` (컴파일 및 타입 무결성 검증)
+  2. **테스트 (Test)**: `go test -v -race ./...` (전체 패키지 100% PASS 및 데이터 레이스 0건 검증)
+  3. **커밋 (Commit)**: Conventional Commits 준수 및 이모지 배제
+
 ---
 
 ## 3. Directory Structure Convention
