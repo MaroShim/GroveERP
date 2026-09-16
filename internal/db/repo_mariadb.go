@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -482,6 +483,22 @@ func (r *mariadbOutboxRepo) MarkPublished(ctx context.Context, id string, update
 		UpdatedBy: updatedBy,
 		ID:        id,
 	})
+}
+
+func (r *mariadbOutboxRepo) MarkPublishedBatch(ctx context.Context, ids []string, updatedBy string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, updatedBy)
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	query := fmt.Sprintf("UPDATE outbox_events SET status = 'PUBLISHED', updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN (%s)", strings.Join(placeholders, ","))
+	_, err := r.db.ExecContext(ctx, query, args...)
+	return err
 }
 
 func (r *mariadbOutboxRepo) IncrementRetry(ctx context.Context, id string, updatedBy string) error {

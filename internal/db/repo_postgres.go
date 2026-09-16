@@ -34,7 +34,7 @@ func NewPostgresRegistry(pool *pgxpool.Pool) RepositoryRegistry {
 		invTx:       &pgInventoryTxRepo{queries: q},
 		orders:      &pgOrderRepo{pool: pool, queries: q},
 		billing:     &pgBillingRepo{pool: pool, queries: q},
-		outbox:      &pgOutboxRepo{queries: q},
+		outbox:      &pgOutboxRepo{pool: pool, queries: q},
 	}
 }
 
@@ -408,6 +408,7 @@ func toDomainOrderItem(oi postgres.OrderItem) *OrderItem {
 // --- Outbox ---
 
 type pgOutboxRepo struct {
+	pool    *pgxpool.Pool
 	queries *postgres.Queries
 }
 
@@ -447,6 +448,15 @@ func (r *pgOutboxRepo) MarkPublished(ctx context.Context, id string, updatedBy s
 		ID:        id,
 		UpdatedBy: updatedBy,
 	})
+	return err
+}
+
+func (r *pgOutboxRepo) MarkPublishedBatch(ctx context.Context, ids []string, updatedBy string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	query := `UPDATE outbox_events SET status = 'PUBLISHED', updated_by = $1, updated_at = CURRENT_TIMESTAMP WHERE id = ANY($2)`
+	_, err := r.pool.Exec(ctx, query, updatedBy, ids)
 	return err
 }
 

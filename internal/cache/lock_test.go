@@ -86,3 +86,37 @@ func TestValkeyDistributedLock(t *testing.T) {
 		t.Fatalf("critical error: detected %d mutual exclusion violations in distributed lock!", violations)
 	}
 }
+
+func TestValkeyLock_ContextCancellation(t *testing.T) {
+	locker, err := NewLocker("localhost:6379")
+	if err != nil {
+		t.Skipf("skipping live valkey test: %v", err)
+		return
+	}
+	defer locker.Close()
+
+	lockKey := "test:lock:cancel:" + time.Now().Format("150405.000000")
+	ctx := context.Background()
+
+	// 1. Hold lock
+	unlock, ok, err := locker.TryAcquire(ctx, lockKey, 5*time.Second)
+	if err != nil || !ok {
+		t.Fatalf("failed to hold initial lock: %v", err)
+	}
+	defer unlock()
+
+	// 2. Attempt to Acquire with short cancelled context
+	cancelCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	_, err = locker.Acquire(cancelCtx, lockKey, 1*time.Second)
+	duration := time.Since(start)
+
+	if err != ErrLockAcquireTimeout {
+		t.Errorf("expected ErrLockAcquireTimeout, got: %v", err)
+	}
+	if duration > 200*time.Millisecond {
+		t.Errorf("expected immediate context timeout exit, took %v", duration)
+	}
+}

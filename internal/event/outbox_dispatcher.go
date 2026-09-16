@@ -123,7 +123,7 @@ func (d *OutboxDispatcher) DispatchOnce(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 
-	dispatched := 0
+	dispatchedIDs := make([]string, 0, len(events))
 	for _, ev := range events {
 		subj := fmt.Sprintf("%s.%s", DefaultSubjectPrefix, ev.EventType)
 
@@ -145,13 +145,15 @@ func (d *OutboxDispatcher) DispatchOnce(ctx context.Context) (int, error) {
 			continue
 		}
 
-		if err := d.repo.MarkPublished(ctx, ev.ID, "dispatcher"); err != nil {
-			log.Printf("[OutboxDispatcher] failed to mark event published %s: %v", ev.ID, err)
-			continue
-		}
-
-		dispatched++
+		dispatchedIDs = append(dispatchedIDs, ev.ID)
 	}
 
-	return dispatched, nil
+	if len(dispatchedIDs) > 0 {
+		if err := d.repo.MarkPublishedBatch(ctx, dispatchedIDs, "dispatcher"); err != nil {
+			log.Printf("[OutboxDispatcher] failed to mark batch events published: %v", err)
+			return 0, err
+		}
+	}
+
+	return len(dispatchedIDs), nil
 }

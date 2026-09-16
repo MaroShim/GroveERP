@@ -94,7 +94,14 @@ func (l *Locker) Acquire(ctx context.Context, key string, ttl time.Duration) (fu
 			return unlock, nil
 		}
 
-		time.Sleep(backoff)
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ErrLockAcquireTimeout
+		case <-timer.C:
+		}
+
 		backoff = backoff * 2
 		if backoff > maxBackoff {
 			backoff = maxBackoff

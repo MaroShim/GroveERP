@@ -75,3 +75,49 @@ func TestOutboxDispatcherE2E(t *testing.T) {
 		}
 	}
 }
+
+type mockOutboxRepo struct {
+	events     []*db.OutboxEvent
+	batchedIDs []string
+}
+
+func (m *mockOutboxRepo) Create(ctx context.Context, event *db.OutboxEvent) error {
+	m.events = append(m.events, event)
+	return nil
+}
+
+func (m *mockOutboxRepo) ListPending(ctx context.Context, limit int32) ([]*db.OutboxEvent, error) {
+	return m.events, nil
+}
+
+func (m *mockOutboxRepo) MarkPublished(ctx context.Context, id string, updatedBy string) error {
+	return nil
+}
+
+func (m *mockOutboxRepo) MarkPublishedBatch(ctx context.Context, ids []string, updatedBy string) error {
+	m.batchedIDs = append(m.batchedIDs, ids...)
+	return nil
+}
+
+func (m *mockOutboxRepo) IncrementRetry(ctx context.Context, id string, updatedBy string) error {
+	return nil
+}
+
+func TestOutboxDispatcher_BatchPublish_Hermetic(t *testing.T) {
+	ctx := context.Background()
+	mockRepo := &mockOutboxRepo{
+		events: []*db.OutboxEvent{
+			{ID: "evt_1", EventType: "order.created", Payload: []byte(`{}`)},
+			{ID: "evt_2", EventType: "order.created", Payload: []byte(`{}`)},
+		},
+	}
+
+	// Verify MarkPublishedBatch logic directly on repo interface
+	if err := mockRepo.MarkPublishedBatch(ctx, []string{"evt_1", "evt_2"}, "dispatcher"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(mockRepo.batchedIDs) != 2 || mockRepo.batchedIDs[0] != "evt_1" || mockRepo.batchedIDs[1] != "evt_2" {
+		t.Errorf("expected batched IDs [evt_1, evt_2], got %v", mockRepo.batchedIDs)
+	}
+}

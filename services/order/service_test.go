@@ -120,6 +120,10 @@ func (m *mockOutboxRepo) MarkPublished(ctx context.Context, id string, updatedBy
 	return nil
 }
 
+func (m *mockOutboxRepo) MarkPublishedBatch(ctx context.Context, ids []string, updatedBy string) error {
+	return nil
+}
+
 func (m *mockOutboxRepo) IncrementRetry(ctx context.Context, id string, updatedBy string) error {
 	return nil
 }

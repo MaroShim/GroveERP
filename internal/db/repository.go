@@ -61,6 +61,7 @@ type OutboxRepository interface {
 	Create(ctx context.Context, event *OutboxEvent) error
 	ListPending(ctx context.Context, limit int32) ([]*OutboxEvent, error)
 	MarkPublished(ctx context.Context, id string, updatedBy string) error
+	MarkPublishedBatch(ctx context.Context, ids []string, updatedBy string) error
 	IncrementRetry(ctx context.Context, id string, updatedBy string) error
 }
 
