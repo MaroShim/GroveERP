@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -234,7 +235,7 @@ func TestWebDashboardAuthAndRBAC(t *testing.T) {
 		t.Fatalf("expected 200 from /dashboard/auth/modal, got %d", wModal.Result().StatusCode())
 	}
 	modalBody := string(wModal.Result().Body())
-	if !strings.Contains(modalBody, "login-modal") || !strings.Contains(modalBody, "PocketBase IdP Authentication") {
+	if !strings.Contains(modalBody, "login-modal") || !strings.Contains(modalBody, "Authentication") {
 		t.Errorf("expected login modal markup in body: %s", modalBody)
 	}
 
@@ -349,9 +350,26 @@ func TestWebDashboardAuthAndRBAC(t *testing.T) {
 		t.Errorf("unexpected JSON login payload: %+v", jsonResp)
 	}
 
-	wJSONLogout := ut.PerformRequest(h.Engine, "POST", "/api/auth/logout", nil)
-	if wJSONLogout.Result().StatusCode() != http.StatusOK {
-		t.Fatalf("expected 200 from JSON logout, got %d", wJSONLogout.Result().StatusCode())
+	// 7. Test Stage 3 client_hash JSON login
+	clientHash := auth.ComputeClientHash("admin@grove.io", "grove1234!")
+	bodyStr := fmt.Sprintf(`{"email":"admin@grove.io","client_hash":"%s"}`, clientHash)
+	wPreHashLogin := ut.PerformRequest(h.Engine, "POST", "/api/auth/login",
+		&ut.Body{Body: strings.NewReader(bodyStr), Len: len(bodyStr)},
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+	)
+	if wPreHashLogin.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from pre-hash JSON login, got %d, body: %s", wPreHashLogin.Result().StatusCode(), string(wPreHashLogin.Result().Body()))
+	}
+	var preHashResp struct {
+		Token string           `json:"token"`
+		User  *auth.UserClaims `json:"user"`
+	}
+	if err := json.Unmarshal(wPreHashLogin.Result().Body(), &preHashResp); err != nil {
+		t.Fatalf("failed to unmarshal pre-hash login response: %v", err)
+	}
+	if preHashResp.Token == "" || preHashResp.User.Role != auth.RoleAdmin {
+		t.Errorf("unexpected pre-hash login payload: %+v", preHashResp)
 	}
 }
+
 

@@ -29,7 +29,7 @@ func NewAuthHandler(secret string, provider ...auth.AuthProvider) *AuthHandler {
 	if len(provider) > 0 && provider[0] != nil {
 		p = provider[0]
 	} else {
-		p = auth.NewPocketBaseAuthProvider("", secret)
+		p = auth.NewInProcessAuthProvider(secret, "")
 	}
 
 	tmpl, _ := web.LoadTemplates()
@@ -75,24 +75,40 @@ func (h *AuthHandler) IssueToken(ctx context.Context, c *app.RequestContext) {
 }
 
 type LoginPayload struct {
-	Email    string `json:"email" form:"email"`
-	Password string `json:"password" form:"password"`
+	Email      string `json:"email" form:"email"`
+	Password   string `json:"password" form:"password"`
+	ClientHash string `json:"client_hash" form:"client_hash"`
 }
 
 // Login handles user authentication via JSON API or htmx dashboard modal.
 func (h *AuthHandler) Login(ctx context.Context, c *app.RequestContext) {
 	var payload LoginPayload
-	if err := c.BindAndValidate(&payload); err != nil || payload.Email == "" || payload.Password == "" {
+	if err := c.BindAndValidate(&payload); err != nil {
 		if isHXRequest(c) {
 			c.Header("Content-Type", "text/html; charset=utf-8")
-			c.String(http.StatusOK, `<div id="login-alert-container"><div class="alert alert-error">Email and password are required.</div></div>`)
+			c.String(http.StatusOK, `<div id="login-alert-container"><div class="alert alert-error">Invalid login request payload.</div></div>`)
 			return
 		}
-		c.Error(apperror.New(apperror.ErrInvalidInput, "email and password are required", consts.StatusBadRequest))
+		c.Error(apperror.New(apperror.ErrInvalidInput, "invalid login payload", consts.StatusBadRequest))
 		return
 	}
 
-	claims, token, err := h.provider.Authenticate(ctx, payload.Email, payload.Password)
+	credential := payload.ClientHash
+	if credential == "" {
+		credential = payload.Password
+	}
+
+	if payload.Email == "" || credential == "" {
+		if isHXRequest(c) {
+			c.Header("Content-Type", "text/html; charset=utf-8")
+			c.String(http.StatusOK, `<div id="login-alert-container"><div class="alert alert-error">Email and password or client_hash are required.</div></div>`)
+			return
+		}
+		c.Error(apperror.New(apperror.ErrInvalidInput, "email and credentials are required", consts.StatusBadRequest))
+		return
+	}
+
+	claims, token, err := h.provider.Authenticate(ctx, payload.Email, credential)
 	if err != nil {
 		if isHXRequest(c) {
 			c.Header("Content-Type", "text/html; charset=utf-8")

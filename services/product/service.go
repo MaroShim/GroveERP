@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"grove/internal/cache"
 	"grove/internal/db"
 	productv1 "grove/kitex_gen/product/v1"
 )
@@ -13,12 +14,27 @@ import (
 // Service implements ProductService for both Kitex RPC and gRPC.
 type Service struct {
 	productv1.UnimplementedProductServiceServer
-	repo db.ItemRepository
+	repo  db.ItemRepository
+	cache cache.Cache
+}
+
+// ServiceOption configures the Product domain service.
+type ServiceOption func(*Service)
+
+// WithCache binds a Rueidis Client-Side Caching (CSC L1/L2) layer.
+func WithCache(c cache.Cache) ServiceOption {
+	return func(s *Service) {
+		s.cache = c
+	}
 }
 
 // NewService creates a new Product domain service instance.
-func NewService(repo db.ItemRepository) *Service {
-	return &Service{repo: repo}
+func NewService(repo db.ItemRepository, opts ...ServiceOption) *Service {
+	s := &Service{repo: repo}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *Service) GetProduct(ctx context.Context, req *productv1.GetProductRequest) (*productv1.GetProductResponse, error) {
@@ -26,23 +42,52 @@ func (s *Service) GetProduct(ctx context.Context, req *productv1.GetProductReque
 		return nil, errors.New("request cannot be nil")
 	}
 
+	cacheKey := ""
+	if req.Id != "" {
+		cacheKey = fmt.Sprintf("product:id:%s", req.Id)
+	} else if req.Sku != "" {
+		cacheKey = fmt.Sprintf("product:sku:%s", req.Sku)
+	} else {
+		return nil, errors.New("either product id or sku must be provided")
+	}
+
+	// 1. L1 RAM Cache Lookup (0ms / 1μs via Rueidis CSC)
+	if s.cache != nil && cacheKey != "" {
+		var cachedProduct productv1.Product
+		found, err := s.cache.Get(ctx, cacheKey, &cachedProduct)
+		if err == nil && found {
+			return &productv1.GetProductResponse{
+				Product: &cachedProduct,
+			}, nil
+		}
+	}
+
+	// 2. Database Fallback Lookup
 	var item *db.Item
 	var err error
 
 	if req.Id != "" {
 		item, err = s.repo.Get(ctx, req.Id)
-	} else if req.Sku != "" {
-		item, err = s.repo.GetBySKU(ctx, req.Sku)
 	} else {
-		return nil, errors.New("either product id or sku must be provided")
+		item, err = s.repo.GetBySKU(ctx, req.Sku)
 	}
 
 	if err != nil {
 		return nil, err
 	}
 
+	respProduct := toProtoProduct(item)
+
+	// 3. Populate L1/L2 Cache with TTL
+	if s.cache != nil && cacheKey != "" {
+		_ = s.cache.Set(ctx, cacheKey, respProduct, 10*time.Minute)
+		if req.Id != "" && item.SKU != "" {
+			_ = s.cache.Set(ctx, fmt.Sprintf("product:sku:%s", item.SKU), respProduct, 10*time.Minute)
+		}
+	}
+
 	return &productv1.GetProductResponse{
-		Product: toProtoProduct(item),
+		Product: respProduct,
 	}, nil
 }
 
@@ -101,8 +146,16 @@ func (s *Service) CreateProduct(ctx context.Context, req *productv1.CreateProduc
 		return nil, err
 	}
 
+	respProduct := toProtoProduct(item)
+
+	// Invalidate and pre-populate L1/L2 cache
+	if s.cache != nil {
+		_ = s.cache.Set(ctx, fmt.Sprintf("product:id:%s", item.ID), respProduct, 10*time.Minute)
+		_ = s.cache.Set(ctx, fmt.Sprintf("product:sku:%s", item.SKU), respProduct, 10*time.Minute)
+	}
+
 	return &productv1.CreateProductResponse{
-		Product: toProtoProduct(item),
+		Product: respProduct,
 	}, nil
 }
 

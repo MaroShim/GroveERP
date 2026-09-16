@@ -30,6 +30,66 @@ func TestHasRole(t *testing.T) {
 	}
 }
 
+func TestInProcessAuthProvider(t *testing.T) {
+	jwtSecret := "test-jwt-secret-key-32-chars-long"
+	serverSecret := "test-server-salt-key-999"
+	provider := NewInProcessAuthProvider(jwtSecret, serverSecret)
+	ctx := context.Background()
+
+	// 1. Plain text password login (Admin)
+	claims, token, err := provider.Authenticate(ctx, "admin@grove.io", "grove1234!")
+	if err != nil {
+		t.Fatalf("unexpected error for admin login: %v", err)
+	}
+	if claims.Role != RoleAdmin || claims.UserID != "usr_admin" {
+		t.Errorf("unexpected claims: %+v", claims)
+	}
+	if token == "" {
+		t.Errorf("expected non-empty token")
+	}
+
+	// 2. Client-side pre-hash login (WebCrypto SHA-256)
+	clientHash := ComputeClientHash("admin@grove.io", "grove1234!")
+	claims2, token2, err := provider.Authenticate(ctx, "admin@grove.io", clientHash)
+	if err != nil {
+		t.Fatalf("unexpected error for pre-hash admin login: %v", err)
+	}
+	if claims2.UserID != "usr_admin" || token2 == "" {
+		t.Errorf("unexpected claims or token for pre-hash login")
+	}
+
+	// 3. Operator and Viewer accounts
+	opClaims, _, err := provider.Authenticate(ctx, "operator@grove.io", "grove1234!")
+	if err != nil || opClaims.Role != RoleOperator {
+		t.Errorf("operator auth failed: %v, claims: %+v", err, opClaims)
+	}
+
+	vwClaims, _, err := provider.Authenticate(ctx, "viewer@grove.io", "grove1234!")
+	if err != nil || vwClaims.Role != RoleViewer {
+		t.Errorf("viewer auth failed: %v, claims: %+v", err, vwClaims)
+	}
+
+	// 4. Dynamic user registration with client hash
+	newClientHash := ComputeClientHash("custom@grove.io", "mysecret99!")
+	provider.RegisterUserWithClientHash("usr_custom", "custom@grove.io", RoleOperator, newClientHash)
+
+	custClaims, _, err := provider.Authenticate(ctx, "custom@grove.io", newClientHash)
+	if err != nil || custClaims.UserID != "usr_custom" {
+		t.Errorf("custom user auth failed: %v", err)
+	}
+
+	// 5. Invalid credentials
+	_, _, err = provider.Authenticate(ctx, "admin@grove.io", "wrongpassword")
+	if err == nil {
+		t.Errorf("expected error for wrong password, got nil")
+	}
+
+	_, _, err = provider.Authenticate(ctx, "nonexistent@grove.io", "grove1234!")
+	if err == nil {
+		t.Errorf("expected error for non-existent user, got nil")
+	}
+}
+
 func TestPocketBaseAuthProvider_DemoFallback(t *testing.T) {
 	secret := "test-secret-key-32-chars-long-abc"
 	// Point to non-existent PB server so it falls back to demo accounts
@@ -123,5 +183,59 @@ func TestPocketBaseAuthProvider_MockServer(t *testing.T) {
 	}
 	if token == "" {
 		t.Errorf("expected non-empty token")
+	}
+}
+
+// --- Stage 3 Authentication Benchmarks ---
+
+func BenchmarkInProcessLogin_PreHashed(b *testing.B) {
+	jwtSecret := "test-jwt-secret-key-32-chars-long"
+	serverSecret := "test-server-salt-key-999"
+	provider := NewInProcessAuthProvider(jwtSecret, serverSecret)
+	ctx := context.Background()
+	clientHash := ComputeClientHash("admin@grove.io", "grove1234!")
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_, _, err := provider.Authenticate(ctx, "admin@grove.io", clientHash)
+		if err != nil {
+			b.Fatalf("unexpected error: %v", err)
+		}
+	}
+}
+
+func BenchmarkInProcessLogin_PreHashed_Parallel(b *testing.B) {
+	jwtSecret := "test-jwt-secret-key-32-chars-long"
+	serverSecret := "test-server-salt-key-999"
+	provider := NewInProcessAuthProvider(jwtSecret, serverSecret)
+	ctx := context.Background()
+	clientHash := ComputeClientHash("admin@grove.io", "grove1234!")
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			_, _, err := provider.Authenticate(ctx, "admin@grove.io", clientHash)
+			if err != nil {
+				b.Fatalf("unexpected error: %v", err)
+			}
+		}
+	})
+}
+
+func BenchmarkInProcessLogin_PlainText(b *testing.B) {
+	jwtSecret := "test-jwt-secret-key-32-chars-long"
+	serverSecret := "test-server-salt-key-999"
+	provider := NewInProcessAuthProvider(jwtSecret, serverSecret)
+	ctx := context.Background()
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_, _, err := provider.Authenticate(ctx, "admin@grove.io", "grove1234!")
+		if err != nil {
+			b.Fatalf("unexpected error: %v", err)
+		}
 	}
 }

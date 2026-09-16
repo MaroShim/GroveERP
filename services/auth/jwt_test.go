@@ -43,3 +43,52 @@ func TestJWTGenerateAndValidate(t *testing.T) {
 		t.Error("expected error for expired token, got nil")
 	}
 }
+
+func BenchmarkValidateToken(b *testing.B) {
+	secret := "test-secret-key-12345"
+	tokenStr, err := GenerateToken("usr_alice", "alice@grove.io", "admin", secret, 1*time.Hour)
+	if err != nil {
+		b.Fatalf("failed to generate token: %v", err)
+	}
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_, err := ValidateToken(tokenStr, secret)
+		if err != nil {
+			b.Fatalf("unexpected error: %v", err)
+		}
+	}
+}
+
+func BenchmarkValidateTokenParallel(b *testing.B) {
+	secret := "test-secret-key-12345"
+	tokenStr, err := GenerateToken("usr_alice", "alice@grove.io", "admin", secret, 1*time.Hour)
+	if err != nil {
+		b.Fatalf("failed to generate token: %v", err)
+	}
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			_, err := ValidateToken(tokenStr, secret)
+			if err != nil {
+				b.Fatalf("unexpected error: %v", err)
+			}
+		}
+	})
+}
+
+func BenchmarkGenerateToken(b *testing.B) {
+	secret := "test-secret-key-12345"
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_, err := GenerateToken("usr_alice", "alice@grove.io", "admin", secret, 1*time.Hour)
+		if err != nil {
+			b.Fatalf("unexpected error: %v", err)
+		}
+	}
+}
+

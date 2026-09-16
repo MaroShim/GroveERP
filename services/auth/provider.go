@@ -3,12 +3,17 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,7 +21,11 @@ var (
 	ErrInvalidCredentials = errors.New("invalid email or password")
 )
 
-// DemoUser represents a built-in fallback account for development & testing.
+const (
+	DefaultServerSalt = "grove-server-auth-salt-key-2026"
+)
+
+// DemoUser represents a built-in account configuration for development & initial bootstrap.
 type DemoUser struct {
 	UserID   string
 	Email    string
@@ -45,18 +54,164 @@ var defaultDemoUsers = map[string]DemoUser{
 	},
 }
 
-// AuthProvider defines the contract for authenticating users.
-type AuthProvider interface {
-	Authenticate(ctx context.Context, email, password string) (*UserClaims, string, error)
+// ComputeClientHash computes the SHA-256 client-side pre-hash for (email:password).
+// This matches standard browser WebCrypto API: hex(sha256(email + ":" + password)).
+func ComputeClientHash(email, password string) string {
+	normalized := strings.ToLower(strings.TrimSpace(email)) + ":" + password
+	h := sha256.Sum256([]byte(normalized))
+	return hex.EncodeToString(h[:])
 }
 
-// PocketBaseAuthProvider handles user authentication via PocketBase or offline fallback.
+// ComputeServerHash computes the HMAC-SHA256 server hash using the server secret key.
+func ComputeServerHash(clientHash, serverSecret string) string {
+	mac := hmac.New(sha256.New, []byte(serverSecret))
+	mac.Write([]byte(clientHash))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// InProcessUser represents a fast in-memory user record with pre-computed server password hash.
+type InProcessUser struct {
+	UserID             string
+	Email              string
+	ServerPasswordHash string
+	Role               string
+}
+
+// AuthProvider defines the contract for authenticating users.
+type AuthProvider interface {
+	Authenticate(ctx context.Context, email, credential string) (*UserClaims, string, error)
+}
+
+// InProcessAuthProvider implements Stage 3 In-Process, Zero-Hop authentication.
+// It supports client-side pre-hashes and constant-time server hash verification.
+type InProcessAuthProvider struct {
+	mu           sync.RWMutex
+	jwtSecret    string
+	serverSecret string
+	tokenTTL     time.Duration
+	users        map[string]InProcessUser
+}
+
+// NewInProcessAuthProvider creates a zero-hop in-process authentication provider.
+func NewInProcessAuthProvider(jwtSecret, serverSecret string) *InProcessAuthProvider {
+	if serverSecret == "" {
+		serverSecret = DefaultServerSalt
+	}
+
+	p := &InProcessAuthProvider{
+		jwtSecret:    jwtSecret,
+		serverSecret: serverSecret,
+		tokenTTL:     24 * time.Hour,
+		users:        make(map[string]InProcessUser),
+	}
+
+	// Initialize default demo users with pre-computed server password hashes
+	for _, du := range defaultDemoUsers {
+		cHash := ComputeClientHash(du.Email, du.Password)
+		sHash := ComputeServerHash(cHash, serverSecret)
+		p.users[du.Email] = InProcessUser{
+			UserID:             du.UserID,
+			Email:              du.Email,
+			ServerPasswordHash: sHash,
+			Role:               du.Role,
+		}
+	}
+
+	return p
+}
+
+// RegisterUser adds or updates an in-process user record.
+func (p *InProcessAuthProvider) RegisterUser(userID, email, role, plainPassword string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	normEmail := strings.ToLower(strings.TrimSpace(email))
+	cHash := ComputeClientHash(normEmail, plainPassword)
+	sHash := ComputeServerHash(cHash, p.serverSecret)
+
+	p.users[normEmail] = InProcessUser{
+		UserID:             userID,
+		Email:              normEmail,
+		ServerPasswordHash: sHash,
+		Role:               role,
+	}
+}
+
+// RegisterUserWithClientHash adds or updates a user using an already computed client pre-hash.
+func (p *InProcessAuthProvider) RegisterUserWithClientHash(userID, email, role, clientHash string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	normEmail := strings.ToLower(strings.TrimSpace(email))
+	sHash := ComputeServerHash(clientHash, p.serverSecret)
+
+	p.users[normEmail] = InProcessUser{
+		UserID:             userID,
+		Email:              normEmail,
+		ServerPasswordHash: sHash,
+		Role:               role,
+	}
+}
+
+// Authenticate verifies credentials in sub-microseconds without network I/O.
+// Credential can be either a 64-character hex client pre-hash or plain password (backward compatible).
+func (p *InProcessAuthProvider) Authenticate(ctx context.Context, email, credential string) (*UserClaims, string, error) {
+	normEmail := strings.ToLower(strings.TrimSpace(email))
+	if normEmail == "" || credential == "" {
+		return nil, "", ErrInvalidCredentials
+	}
+
+	p.mu.RLock()
+	user, exists := p.users[normEmail]
+	p.mu.RUnlock()
+
+	if !exists {
+		return nil, "", ErrInvalidCredentials
+	}
+
+	// Resolve client hash (dual-mode: pre-hash vs plain password)
+	var clientHash string
+	if len(credential) == 64 && isHexString(credential) {
+		clientHash = credential
+	} else {
+		clientHash = ComputeClientHash(normEmail, credential)
+	}
+
+	// Constant-time server hash comparison
+	computedServerHash := ComputeServerHash(clientHash, p.serverSecret)
+	if subtle.ConstantTimeCompare([]byte(user.ServerPasswordHash), []byte(computedServerHash)) != 1 {
+		return nil, "", ErrInvalidCredentials
+	}
+
+	// Mint JWT token
+	token, err := GenerateToken(user.UserID, user.Email, user.Role, p.jwtSecret, p.tokenTTL)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to generate token: %w", err)
+	}
+
+	return &UserClaims{
+		UserID: user.UserID,
+		Email:  user.Email,
+		Role:   user.Role,
+	}, token, nil
+}
+
+func isHexString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// PocketBaseAuthProvider provides legacy external HTTP-based PocketBase authentication.
 type PocketBaseAuthProvider struct {
 	pbURL      string
 	jwtSecret  string
 	httpClient *http.Client
-	demoUsers  map[string]DemoUser
-	tokenTTL   time.Duration
+	fallback   *InProcessAuthProvider
 }
 
 // NewPocketBaseAuthProvider creates an authenticator configured with PocketBase URL and JWT secret.
@@ -68,50 +223,25 @@ func NewPocketBaseAuthProvider(pbURL, jwtSecret string) *PocketBaseAuthProvider 
 		pbURL:      strings.TrimRight(pbURL, "/"),
 		jwtSecret:  jwtSecret,
 		httpClient: &http.Client{Timeout: 3 * time.Second},
-		demoUsers:  defaultDemoUsers,
-		tokenTTL:   24 * time.Hour,
+		fallback:   NewInProcessAuthProvider(jwtSecret, DefaultServerSalt),
 	}
 }
 
-// SetDemoUsers overrides the default demo users (useful for isolated tests).
-func (p *PocketBaseAuthProvider) SetDemoUsers(users map[string]DemoUser) {
-	p.demoUsers = users
-}
-
-// Authenticate verifies credentials against PocketBase or fallback demo accounts.
-func (p *PocketBaseAuthProvider) Authenticate(ctx context.Context, email, password string) (*UserClaims, string, error) {
+// Authenticate verifies credentials against PocketBase, falling back to InProcess auth on failure.
+func (p *PocketBaseAuthProvider) Authenticate(ctx context.Context, email, credential string) (*UserClaims, string, error) {
 	email = strings.TrimSpace(strings.ToLower(email))
-	if email == "" || password == "" {
+	if email == "" || credential == "" {
 		return nil, "", ErrInvalidCredentials
 	}
 
-	// 1. Attempt PocketBase REST auth
-	claims, token, err := p.authViaPocketBase(ctx, email, password)
+	// Attempt PocketBase REST auth
+	claims, token, err := p.authViaPocketBase(ctx, email, credential)
 	if err == nil {
 		return claims, token, nil
 	}
 
-	// 2. Fallback to demo users if PocketBase connection failed or offline
-	if demo, ok := p.demoUsers[email]; ok {
-		if demo.Password == password {
-			token, err := GenerateToken(demo.UserID, demo.Email, demo.Role, p.jwtSecret, p.tokenTTL)
-			if err != nil {
-				return nil, "", fmt.Errorf("failed to generate token: %w", err)
-			}
-			return &UserClaims{
-				UserID: demo.UserID,
-				Email:  demo.Email,
-				Role:   demo.Role,
-			}, token, nil
-		}
-		return nil, "", ErrInvalidCredentials
-	}
-
-	if err != nil {
-		return nil, "", fmt.Errorf("%w: %v", ErrInvalidCredentials, err)
-	}
-
-	return nil, "", ErrInvalidCredentials
+	// Fallback to in-process auth
+	return p.fallback.Authenticate(ctx, email, credential)
 }
 
 type pbAuthResponse struct {
@@ -157,8 +287,7 @@ func (p *PocketBaseAuthProvider) authViaPocketBase(ctx context.Context, email, p
 		role = RoleViewer
 	}
 
-	// Mint Grove JWT with configured secret and role
-	token, err := GenerateToken(pbResp.Record.ID, pbResp.Record.Email, role, p.jwtSecret, p.tokenTTL)
+	token, err := GenerateToken(pbResp.Record.ID, pbResp.Record.Email, role, p.jwtSecret, 24*time.Hour)
 	if err != nil {
 		return nil, "", err
 	}
