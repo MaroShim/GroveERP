@@ -80,10 +80,6 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 		UpdatedBy:      operator,
 	}
 
-	if err := s.orderRepo.Create(ctx, order, dbItems); err != nil {
-		return nil, fmt.Errorf("failed to persist order: %w", err)
-	}
-
 	itemsPayload := make([]map[string]any, len(req.Items))
 	for i, it := range req.Items {
 		itemsPayload[i] = map[string]any{
@@ -93,7 +89,7 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 		}
 	}
 
-	// Publish to Transactional Outbox for NATS JetStream propagation
+	// Prepare Transactional Outbox payload for NATS JetStream propagation
 	payloadBytes, _ := json.Marshal(map[string]any{
 		"order_id":     order.ID,
 		"customer_id":  order.CustomerID,
@@ -113,7 +109,11 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 		CreatedBy:     operator,
 		UpdatedBy:     operator,
 	}
-	_ = s.outboxRepo.Create(ctx, outboxEvent)
+
+	// Atomically persist Order + OrderItems + OutboxEvent in single DB transaction (P1)
+	if err := s.orderRepo.CreateWithOutbox(ctx, order, dbItems, outboxEvent); err != nil {
+		return nil, fmt.Errorf("failed to persist order and outbox event: %w", err)
+	}
 
 	return &orderv1.CreateOrderResponse{
 		Order: toProtoOrder(order, dbItems),

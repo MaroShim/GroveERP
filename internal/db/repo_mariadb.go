@@ -257,6 +257,10 @@ type mariadbOrderRepo struct {
 }
 
 func (r *mariadbOrderRepo) Create(ctx context.Context, order *Order, items []*OrderItem) error {
+	return r.CreateWithOutbox(ctx, order, items, nil)
+}
+
+func (r *mariadbOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items []*OrderItem, outbox *OutboxEvent) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin tx: %w", err)
@@ -300,6 +304,27 @@ func (r *mariadbOrderRepo) Create(ctx context.Context, order *Order, items []*Or
 		if err != nil {
 			return err
 		}
+	}
+
+	if outbox != nil {
+		err := qtx.CreateOutboxEvent(ctx, mariadb.CreateOutboxEventParams{
+			ID:            outbox.ID,
+			AggregateType: outbox.AggregateType,
+			AggregateID:   outbox.AggregateID,
+			EventType:     outbox.EventType,
+			Payload:       json.RawMessage(outbox.Payload),
+			Status:        outbox.Status,
+			RetryCount:    outbox.RetryCount,
+			CreatedBy:     outbox.CreatedBy,
+			UpdatedBy:     outbox.UpdatedBy,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to create outbox event in tx: %w", err)
+		}
+		if outbox.CreatedAt.IsZero() {
+			outbox.CreatedAt = time.Now()
+		}
+		outbox.UpdatedAt = outbox.CreatedAt
 	}
 
 	if err := tx.Commit(); err != nil {

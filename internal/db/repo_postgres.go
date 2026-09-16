@@ -236,6 +236,10 @@ type pgOrderRepo struct {
 }
 
 func (r *pgOrderRepo) Create(ctx context.Context, order *Order, items []*OrderItem) error {
+	return r.CreateWithOutbox(ctx, order, items, nil)
+}
+
+func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items []*OrderItem, outbox *OutboxEvent) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to begin tx: %w", err)
@@ -280,6 +284,24 @@ func (r *pgOrderRepo) Create(ctx context.Context, order *Order, items []*OrderIt
 			return err
 		}
 		*it = *toDomainOrderItem(createdItem)
+	}
+
+	if outbox != nil {
+		row, err := qtx.CreateOutboxEvent(ctx, postgres.CreateOutboxEventParams{
+			ID:            outbox.ID,
+			AggregateType: outbox.AggregateType,
+			AggregateID:   outbox.AggregateID,
+			EventType:     outbox.EventType,
+			Payload:       outbox.Payload,
+			Status:        outbox.Status,
+			RetryCount:    outbox.RetryCount,
+			CreatedBy:     outbox.CreatedBy,
+			UpdatedBy:     outbox.UpdatedBy,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to create outbox event in tx: %w", err)
+		}
+		*outbox = *toDomainOutbox(row)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
