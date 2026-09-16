@@ -13,6 +13,7 @@ import (
 	"grove/services/billing"
 	"grove/services/inventory"
 	billingv1 "grove/kitex_gen/billing/v1"
+	inventoryv1 "grove/kitex_gen/inventory/v1"
 )
 
 func TestOrderFulfillmentConsumer(t *testing.T) {
@@ -128,5 +129,106 @@ func TestOrderFulfillmentConsumer(t *testing.T) {
 		}
 	} else if invRes.Invoice.Amount != 50000 {
 		t.Errorf("expected invoice amount 50000, got %d", invRes.Invoice.Amount)
+	}
+}
+
+type mockInvBridge struct {
+	deductFunc func(ctx context.Context, req *inventoryv1.DeductStockRequest) (*inventoryv1.DeductStockResponse, error)
+}
+
+func (m *mockInvBridge) GetInventory(ctx context.Context, req *inventoryv1.GetInventoryRequest) (*inventoryv1.GetInventoryResponse, error) {
+	return nil, nil
+}
+func (m *mockInvBridge) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStockRequest) (*inventoryv1.ReserveStockResponse, error) {
+	return nil, nil
+}
+func (m *mockInvBridge) DeductStock(ctx context.Context, req *inventoryv1.DeductStockRequest) (*inventoryv1.DeductStockResponse, error) {
+	if m.deductFunc != nil {
+		return m.deductFunc(ctx, req)
+	}
+	return &inventoryv1.DeductStockResponse{Success: true}, nil
+}
+func (m *mockInvBridge) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStockRequest) (*inventoryv1.ReleaseStockResponse, error) {
+	return nil, nil
+}
+
+type mockBillBridge struct {
+	createInvoiceFunc func(ctx context.Context, req *billingv1.CreateInvoiceRequest) (*billingv1.CreateInvoiceResponse, error)
+}
+
+func (m *mockBillBridge) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoiceRequest) (*billingv1.CreateInvoiceResponse, error) {
+	if m.createInvoiceFunc != nil {
+		return m.createInvoiceFunc(ctx, req)
+	}
+	return &billingv1.CreateInvoiceResponse{Invoice: &billingv1.Invoice{Id: "inv_123", Amount: req.Amount}}, nil
+}
+func (m *mockBillBridge) GetInvoice(ctx context.Context, req *billingv1.GetInvoiceRequest) (*billingv1.GetInvoiceResponse, error) {
+	return nil, nil
+}
+
+func TestOrderFulfillmentConsumer_HandleMessage_Hermetic(t *testing.T) {
+	ctx := context.Background()
+	var deductedItem string
+	var deductedQty int32
+	invMock := &mockInvBridge{
+		deductFunc: func(ctx context.Context, req *inventoryv1.DeductStockRequest) (*inventoryv1.DeductStockResponse, error) {
+			deductedItem = req.ItemId
+			deductedQty = req.Quantity
+			return &inventoryv1.DeductStockResponse{Success: true}, nil
+		},
+	}
+
+	var billedOrder string
+	var billedAmount int64
+	billMock := &mockBillBridge{
+		createInvoiceFunc: func(ctx context.Context, req *billingv1.CreateInvoiceRequest) (*billingv1.CreateInvoiceResponse, error) {
+			billedOrder = req.OrderId
+			billedAmount = req.Amount
+			return &billingv1.CreateInvoiceResponse{
+				Invoice: &billingv1.Invoice{
+					Id:     "inv_test_1",
+					Amount: req.Amount,
+				},
+			}, nil
+		},
+	}
+
+	consumer := &OrderFulfillmentConsumer{
+		inventory: invMock,
+		billing:   billMock,
+	}
+
+	payload := OrderCreatedPayload{
+		OrderID:     "ord_999",
+		CustomerID:  "cust_888",
+		TotalAmount: 75000,
+		Status:      "PENDING",
+		Items: []struct {
+			ItemID    string `json:"item_id"`
+			Quantity  int32  `json:"quantity"`
+			UnitPrice int64  `json:"unit_price"`
+		}{
+			{ItemID: "item_abc", Quantity: 3, UnitPrice: 25000},
+		},
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("failed to marshal payload: %v", err)
+	}
+
+	msg := &nats.Msg{
+		Subject: OrderCreatedSubject,
+		Data:    data,
+	}
+
+	if err := consumer.HandleMessage(ctx, msg); err != nil {
+		t.Fatalf("HandleMessage returned error: %v", err)
+	}
+
+	if deductedItem != "item_abc" || deductedQty != 3 {
+		t.Errorf("expected item_abc qty=3, got item=%s qty=%d", deductedItem, deductedQty)
+	}
+	if billedOrder != "ord_999" || billedAmount != 75000 {
+		t.Errorf("expected billed ord_999 amount=75000, got order=%s amount=%d", billedOrder, billedAmount)
 	}
 }

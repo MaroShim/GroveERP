@@ -2,11 +2,11 @@ package event
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"time"
 
+	"github.com/bytedance/sonic"
 	"github.com/nats-io/nats.go"
 	"grove/internal/bridge"
 	billingv1 "grove/kitex_gen/billing/v1"
@@ -96,7 +96,7 @@ func (c *OrderFulfillmentConsumer) Stop() error {
 // HandleMessage parses and executes stock deduction and invoice creation.
 func (c *OrderFulfillmentConsumer) HandleMessage(ctx context.Context, msg *nats.Msg) error {
 	var payload OrderCreatedPayload
-	if err := json.Unmarshal(msg.Data, &payload); err != nil {
+	if err := sonic.Unmarshal(msg.Data, &payload); err != nil {
 		return fmt.Errorf("failed to decode order.created payload: %w", err)
 	}
 

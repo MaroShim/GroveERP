@@ -2,11 +2,11 @@ package order
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/bytedance/sonic"
 	"grove/internal/db"
 	orderv1 "grove/kitex_gen/order/v1"
 )
@@ -90,7 +90,7 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 	}
 
 	// Prepare Transactional Outbox payload for NATS JetStream propagation
-	payloadBytes, _ := json.Marshal(map[string]any{
+	payloadBytes, _ := sonic.Marshal(map[string]any{
 		"order_id":     order.ID,
 		"customer_id":  order.CustomerID,
 		"total_amount": order.TotalAmount,
