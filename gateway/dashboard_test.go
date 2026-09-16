@@ -13,6 +13,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/common/ut"
 
+	"grove/gateway/handler"
 	"grove/gateway/middleware"
 	"grove/gateway/router"
 	"grove/internal/bridge"
@@ -369,6 +370,78 @@ func TestWebDashboardAuthAndRBAC(t *testing.T) {
 	}
 	if preHashResp.Token == "" || preHashResp.User.Role != auth.RoleAdmin {
 		t.Errorf("unexpected pre-hash login payload: %+v", preHashResp)
+	}
+}
+
+func TestDashboardStatusMetricsCaching(t *testing.T) {
+	mb := &mockBridge{
+		products: []*productv1.Product{
+			{Id: "p1", Sku: "SKU-CACHE-1", Name: "Server 1", Price: 1000},
+		},
+		orders:      []*orderv1.Order{},
+		inventories: make(map[string]int32),
+	}
+
+	h := server.Default(server.WithHostPorts(":0"))
+	dashHandler, err := handler.NewDashboardHandler(mb, handler.WithStatusTTL(200*time.Millisecond))
+	if err != nil {
+		t.Fatalf("failed to create dashboard handler: %v", err)
+	}
+
+	h.GET("/dashboard/status", dashHandler.GetStatus)
+	h.POST("/dashboard/products", dashHandler.CreateProduct)
+
+	// 1. Initial status request
+	w1 := ut.PerformRequest(h.Engine, "GET", "/dashboard/status", nil)
+	if w1.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w1.Result().StatusCode())
+	}
+	body1 := string(w1.Result().Body())
+	if !strings.Contains(body1, ">1<") {
+		t.Fatalf("expected product count 1, got %s", body1)
+	}
+
+	// 2. Direct mutation behind the scenes (simulating external DB change)
+	mb.products = append(mb.products, &productv1.Product{
+		Id: "p2", Sku: "SKU-CACHE-2", Name: "Server 2", Price: 2000,
+	})
+
+	// 3. Status request within TTL -> should return cached count (1)
+	w2 := ut.PerformRequest(h.Engine, "GET", "/dashboard/status", nil)
+	if w2.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w2.Result().StatusCode())
+	}
+	body2 := string(w2.Result().Body())
+	if !strings.Contains(body2, ">1<") {
+		t.Fatalf("expected cached product count 1 within TTL, got %s", body2)
+	}
+
+	// 4. Invalidate cache via CreateProduct or InvalidateStatusCache
+	dashHandler.InvalidateStatusCache()
+
+	// 5. Status request after cache invalidation -> should return fresh count (2)
+	w3 := ut.PerformRequest(h.Engine, "GET", "/dashboard/status", nil)
+	if w3.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w3.Result().StatusCode())
+	}
+	body3 := string(w3.Result().Body())
+	if !strings.Contains(body3, ">2<") {
+		t.Fatalf("expected refreshed product count 2 after invalidation, got %s", body3)
+	}
+
+	// 6. Concurrent read safety check
+	done := make(chan bool)
+	for i := 0; i < 20; i++ {
+		go func() {
+			w := ut.PerformRequest(h.Engine, "GET", "/dashboard/status", nil)
+			if w.Result().StatusCode() != http.StatusOK {
+				t.Errorf("concurrent status request failed")
+			}
+			done <- true
+		}()
+	}
+	for i := 0; i < 20; i++ {
+		<-done
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -24,20 +25,38 @@ import (
 	"grove/services/auth"
 )
 
-type DashboardHandler struct {
-	bridge    bridge.BridgeRegistry
-	templates *template.Template
+type DashboardOption func(*DashboardHandler)
+
+// WithStatusTTL configures the in-memory cache TTL for dashboard aggregate status metrics.
+func WithStatusTTL(ttl time.Duration) DashboardOption {
+	return func(h *DashboardHandler) {
+		h.statusTTL = ttl
+	}
 }
 
-func NewDashboardHandler(b bridge.BridgeRegistry) (*DashboardHandler, error) {
+type DashboardHandler struct {
+	bridge      bridge.BridgeRegistry
+	templates   *template.Template
+	statusMu    sync.RWMutex
+	statusCache StatusViewData
+	cacheExpiry time.Time
+	statusTTL   time.Duration
+}
+
+func NewDashboardHandler(b bridge.BridgeRegistry, opts ...DashboardOption) (*DashboardHandler, error) {
 	tmpl, err := web.LoadTemplates()
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize dashboard templates: %w", err)
 	}
-	return &DashboardHandler{
+	h := &DashboardHandler{
 		bridge:    b,
 		templates: tmpl,
-	}, nil
+		statusTTL: 3 * time.Second, // default 3s sliding window TTL to eliminate 5s polling DB load
+	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h, nil
 }
 
 type AlertData struct {
@@ -151,6 +170,10 @@ func (h *DashboardHandler) CreateProduct(ctx context.Context, c *app.RequestCont
 		CreatedBy: creator,
 	})
 
+	if err == nil {
+		h.InvalidateStatusCache()
+	}
+
 	products := h.fetchProducts(ctx)
 	if err != nil {
 		_ = web.Render(c, h.templates, "product_table", ProductTableViewData{
@@ -242,6 +265,10 @@ func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContex
 		Operator:       operator,
 	})
 
+	if err == nil {
+		h.InvalidateStatusCache()
+	}
+
 	orders := h.fetchOrders(ctx)
 	if err != nil {
 		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
@@ -265,7 +292,35 @@ func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContex
 	})
 }
 
+// InvalidateStatusCache expires the in-memory dashboard status metrics cache.
+func (h *DashboardHandler) InvalidateStatusCache() {
+	h.statusMu.Lock()
+	h.cacheExpiry = time.Time{}
+	h.statusMu.Unlock()
+}
+
 func (h *DashboardHandler) collectStatus(ctx context.Context) StatusViewData {
+	now := time.Now()
+	h.statusMu.RLock()
+	if h.statusTTL > 0 && now.Before(h.cacheExpiry) {
+		cached := h.statusCache
+		cached.Timestamp = now.Format("15:04:05 MST")
+		h.statusMu.RUnlock()
+		return cached
+	}
+	h.statusMu.RUnlock()
+
+	h.statusMu.Lock()
+	defer h.statusMu.Unlock()
+
+	// Double-checked locking to avoid duplicate queries during concurrency
+	now = time.Now()
+	if h.statusTTL > 0 && now.Before(h.cacheExpiry) {
+		cached := h.statusCache
+		cached.Timestamp = now.Format("15:04:05 MST")
+		return cached
+	}
+
 	mode := strings.ToUpper(h.bridge.Mode())
 	transport := string(ipc.ResolveTransport("", false))
 	if transport == "" {
@@ -281,14 +336,21 @@ func (h *DashboardHandler) collectStatus(ctx context.Context) StatusViewData {
 	products := h.fetchProducts(ctx)
 	orders := h.fetchOrders(ctx)
 
-	return StatusViewData{
+	status := StatusViewData{
 		Mode:         mode,
 		Transport:    transport,
 		DBDriver:     driver,
 		ProductCount: len(products),
 		OrderCount:   len(orders),
-		Timestamp:    time.Now().Format("15:04:05 MST"),
+		Timestamp:    now.Format("15:04:05 MST"),
 	}
+
+	if h.statusTTL > 0 {
+		h.statusCache = status
+		h.cacheExpiry = now.Add(h.statusTTL)
+	}
+
+	return status
 }
 
 func (h *DashboardHandler) fetchProducts(ctx context.Context) []*productv1.Product {
