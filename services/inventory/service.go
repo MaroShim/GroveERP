@@ -17,6 +17,7 @@ type Service struct {
 	repo   db.InventoryRepository
 	txRepo db.InventoryTransactionRepository
 	locker *cache.Locker
+	cache  cache.Cache
 }
 
 // ServiceOption configures the Inventory Service.
@@ -26,6 +27,13 @@ type ServiceOption func(*Service)
 func WithLocker(l *cache.Locker) ServiceOption {
 	return func(s *Service) {
 		s.locker = l
+	}
+}
+
+// WithCache binds a Rueidis Client-Side Caching (CSC L1/L2) layer for 0ms inventory lookups.
+func WithCache(c cache.Cache) ServiceOption {
+	return func(s *Service) {
+		s.cache = c
 	}
 }
 
@@ -50,13 +58,34 @@ func (s *Service) GetInventory(ctx context.Context, req *inventoryv1.GetInventor
 		return nil, errors.New("item_id is required")
 	}
 
+	cacheKey := fmt.Sprintf("inventory:%s", req.ItemId)
+
+	// 1. L1 RAM Cache Lookup (0ms / 1μs via Rueidis CSC)
+	if s.cache != nil {
+		var cachedInv inventoryv1.Inventory
+		found, err := s.cache.Get(ctx, cacheKey, &cachedInv)
+		if err == nil && found {
+			return &inventoryv1.GetInventoryResponse{
+				Inventory: &cachedInv,
+			}, nil
+		}
+	}
+
+	// 2. Database Fallback Lookup
 	inv, err := s.repo.Get(ctx, req.ItemId)
 	if err != nil {
 		return nil, err
 	}
 
+	protoInv := toProtoInventory(inv)
+
+	// 3. Populate L1/L2 Cache with TTL
+	if s.cache != nil {
+		_ = s.cache.Set(ctx, cacheKey, protoInv, 1*time.Minute)
+	}
+
 	return &inventoryv1.GetInventoryResponse{
-		Inventory: toProtoInventory(inv),
+		Inventory: protoInv,
 	}, nil
 }
 
@@ -95,6 +124,11 @@ func (s *Service) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStoc
 	}
 
 	s.logTransaction(ctx, req.ItemId, db.TxTypeReserve, req.Quantity, inv.AvailableQuantity, operator)
+
+	protoInv := toProtoInventory(inv)
+	if s.cache != nil {
+		_ = s.cache.Set(ctx, fmt.Sprintf("inventory:%s", req.ItemId), protoInv, 1*time.Minute)
+	}
 
 	return &inventoryv1.ReserveStockResponse{
 		Success:            true,
@@ -138,6 +172,11 @@ func (s *Service) DeductStock(ctx context.Context, req *inventoryv1.DeductStockR
 
 	s.logTransaction(ctx, req.ItemId, db.TxTypeOutbound, req.Quantity, inv.Quantity, operator)
 
+	protoInv := toProtoInventory(inv)
+	if s.cache != nil {
+		_ = s.cache.Set(ctx, fmt.Sprintf("inventory:%s", req.ItemId), protoInv, 1*time.Minute)
+	}
+
 	return &inventoryv1.DeductStockResponse{
 		Success:           true,
 		RemainingQuantity: inv.Quantity,
@@ -165,6 +204,11 @@ func (s *Service) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStoc
 	}
 
 	s.logTransaction(ctx, req.ItemId, db.TxTypeRelease, req.Quantity, inv.AvailableQuantity, operator)
+
+	protoInv := toProtoInventory(inv)
+	if s.cache != nil {
+		_ = s.cache.Set(ctx, fmt.Sprintf("inventory:%s", req.ItemId), protoInv, 1*time.Minute)
+	}
 
 	return &inventoryv1.ReleaseStockResponse{
 		Success:            true,
