@@ -109,6 +109,20 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, 
   2. **테스트 (Test)**: `go test -v -race ./...` (전체 패키지 100% PASS 및 데이터 레이스 0건 검증)
   3. **커밋 (Commit)**: Conventional Commits 준수 및 이모지 배제
 
+### Rule 13. 마이크로서비스 고성능 엔지니어링 5대 원칙 (High-Throughput Engineering)
+- 신규 마이크로서비스 개발 및 리팩토링 시 아래의 고성능 엔지니어링 원칙을 필수 준수합니다:
+  1. **단일 원자적 트랜잭션 (Single Atomic Transaction)**:
+     - 비즈니스 쓰기(주문, 결제, 재고 등)와 Transactional Outbox 이벤트는 별도 커넥션으로 분리하지 않고, 동일 DB 커넥션 내의 단일 `BEGIN ... COMMIT` 트랜잭션(`CreateWithOutbox`)으로 원자적 커밋합니다.
+  2. **L1 Client-Side Caching (CSC) 우선 조회 및 능동 무효화**:
+     - 상품 카탈로그, 재고, 계정 정보 등 읽기 빈도가 높은 핫스팟 데이터는 Rueidis CSC(0ms RAM 룩업)를 기본 적용하며, 쓰기/선점 발생 시 해당 키를 즉시 무효화(`Invalidate`)하여 데이터 정합성을 유지합니다.
+  3. **Bytedance Sonic SIMD JSON 표준화**:
+     - REST Gateway 응답 직렬화, NATS JetStream 이벤트 페이로드 인코딩/디코딩은 표준 `encoding/json` 대신 `github.com/bytedance/sonic`을 일원화하여 사용합니다.
+  4. **폴링/집계 쿼리 슬라이딩 윈도우 캐싱**:
+     - htmx 5초 주기 폴링이나 모니터링 집계 요청이 RDBMS의 Full Count/List 쿼리로 직결되지 않도록, 핸들러 계층에 짧은 슬라이딩 윈도우 인메모리 캐시(`sync.RWMutex` + TTL 3s)를 배치합니다.
+  5. **DB I/O 및 분산 락 리소스 누수 방지**:
+     - Outbox 디스패처 및 배치 작업 시 루프 내 단건 SQL 쿼리를 금지하고, Multi-Row 일괄 쿼리(`UPDATE ... WHERE id = ANY(...)`)를 적용합니다.
+     - 분산 락 대기 루프는 `time.Sleep` 대신 Context 취소(`ctx.Done()`)에 즉시 반응하는 Non-blocking 타이머 패턴을 준수합니다.
+
 ---
 
 ## 3. Directory Structure Convention
