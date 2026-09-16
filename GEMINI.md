@@ -80,7 +80,7 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, 
   1. 무거운 모니터링 인프라(OTel Collector, Jaeger, Prometheus, Grafana)는 배포하지 않습니다 (YAGNI 원칙 및 리소스 절약).
   2. 코드 레벨의 추적 뼈대는 처음부터 필수 적용합니다:
      - 모든 핸들러, 서비스, Repository 함수는 context.Context를 제1인자로 전달합니다.
-     - Hertz Gateway에서 고유한 X-Request-ID(UUID)를 생성하여 Kitex RPC 메타데이터로 전파합니다.
+     - Hertz Gateway에서 고유한 X-Request-ID(ULID)를 생성하여 Kitex RPC 메타데이터로 전파합니다.
      - 구조화 로거(Zap)는 모든 로그 출력 시 trace_id(request_id)와 service_name을 함께 기록하여 터미널만으로 단일 요청 흐름을 추적할 수 있어야 합니다.
 - 프로덕션/MVP 단계:
   - 이미 코드에 주입된 context.Context에 OpenTelemetry SDK Tracer 미들웨어를 플러그인처럼 연결하여 비즈니스 코드 수정 없이 APM 및 메트릭 수집 인프라를 확장합니다.
@@ -109,7 +109,7 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, 
   2. **테스트 (Test)**: `go test -v -race ./...` (전체 패키지 100% PASS 및 데이터 레이스 0건 검증)
   3. **커밋 (Commit)**: Conventional Commits 준수 및 이모지 배제
 
-### Rule 13. 마이크로서비스 고성능 엔지니어링 5대 원칙 (High-Throughput Engineering)
+### Rule 13. 마이크로서비스 고성능 엔지니어링 7대 원칙 (High-Throughput Engineering)
 - 신규 마이크로서비스 개발 및 리팩토링 시 아래의 고성능 엔지니어링 원칙을 필수 준수합니다:
   1. **단일 원자적 트랜잭션 (Single Atomic Transaction)**:
      - 비즈니스 쓰기(주문, 결제, 재고 등)와 Transactional Outbox 이벤트는 별도 커넥션으로 분리하지 않고, 동일 DB 커넥션 내의 단일 `BEGIN ... COMMIT` 트랜잭션(`CreateWithOutbox`)으로 원자적 커밋합니다.
@@ -117,9 +117,13 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, 
      - 상품 카탈로그, 재고, 계정 정보 등 읽기 빈도가 높은 핫스팟 데이터는 Rueidis CSC(0ms RAM 룩업)를 기본 적용하며, 쓰기/선점 발생 시 해당 키를 즉시 무효화(`Invalidate`)하여 데이터 정합성을 유지합니다.
   3. **Bytedance Sonic SIMD JSON 표준화**:
      - REST Gateway 응답 직렬화, NATS JetStream 이벤트 페이로드 인코딩/디코딩은 표준 `encoding/json` 대신 `github.com/bytedance/sonic`을 일원화하여 사용합니다.
-  4. **폴링/집계 쿼리 슬라이딩 윈도우 캐싱**:
+  4. **단조 증가 ULID 식별자 표준화 (Monotonic ULID SSOT)**:
+     - 무작위 UUID v4로 인한 RDBMS B-Tree 인덱스 파편화를 원천 차단하고 시간순 자동 정렬을 보장하기 위해, 모든 엔터티 ID(주문 `ord_`, 송장 `inv_`, 아웃박스 `evt_`, 전표 `je_`/`jl_`, 요청 `req_`)는 `internal/id` ULID를 표준으로 생성합니다.
+  5. **Uber Zap 구조화 로깅 단일화 (Zero-Allocation Structured Logging)**:
+     - 표준 `log.Printf` 직접 출력을 금지하고 `internal/logger` (Uber Zap)를 일원화하여 사용하며, `logger.WithContext(ctx)`를 통해 `trace_id`와 `span_id`를 자동으로 로그에 결합합니다.
+  6. **폴링/집계 쿼리 슬라이딩 윈도우 캐싱**:
      - htmx 5초 주기 폴링이나 모니터링 집계 요청이 RDBMS의 Full Count/List 쿼리로 직결되지 않도록, 핸들러 계층에 짧은 슬라이딩 윈도우 인메모리 캐시(`sync.RWMutex` + TTL 3s)를 배치합니다.
-  5. **DB I/O 및 분산 락 리소스 누수 방지**:
+  7. **DB I/O 및 분산 락 리소스 누수 방지**:
      - Outbox 디스패처 및 배치 작업 시 루프 내 단건 SQL 쿼리를 금지하고, Multi-Row 일괄 쿼리(`UPDATE ... WHERE id = ANY(...)`)를 적용합니다.
      - 분산 락 대기 루프는 `time.Sleep` 대신 Context 취소(`ctx.Done()`)에 즉시 반응하는 Non-blocking 타이머 패턴을 준수합니다.
 
@@ -158,8 +162,9 @@ grove/
 │   │   └── migrations/   # goose DDL 마이그레이션 (//go:embed)
 │   ├── deploy/       # Nomad HCL 배포 엔진 & Docker Compose 로컬 제어기
 │   ├── event/        # NATS JetStream 이벤트 발행/소비 및 Outbox 디스패처
+│   ├── id/           # 단조 증가 ULID 식별자 생성기 (B-Tree 최적화)
 │   ├── ipc/          # Linux shmipc-go 무복사 공유 메모리 & macOS UDS Fallback
-│   ├── logger/       # Zap 구조화 로거
+│   ├── logger/       # Uber Zap 고성능 구조화 로거
 │   ├── registry/     # HashiCorp Consul 서비스 디스커버리
 │   ├── scaffold/     # 신규 서비스 보일러플레이트 코드 생성기
 │   └── tracer/       # OpenTelemetry 분산 추적 코어 래퍼
