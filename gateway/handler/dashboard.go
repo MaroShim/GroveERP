@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/google/uuid"
+	"grove/internal/id"
 
 	"grove/gateway/middleware"
 	"grove/gateway/web"
@@ -251,7 +251,7 @@ func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContex
 	})
 
 	// 3. Persist Order with Outbox Event (Backbone Step 4 & 5)
-	idempotencyKey := uuid.NewString()
+	idempotencyKey := id.NewWithPrefix("ik_")
 	res, err := h.bridge.Order().CreateOrder(ctx, &orderv1.CreateOrderRequest{
 		CustomerId: customerID,
 		Items: []*orderv1.CreateOrderItemInput{

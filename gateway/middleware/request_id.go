@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/google/uuid"
+	"grove/internal/id"
 )
 
 const HeaderXRequestID = "X-Request-ID"
@@ -16,7 +16,7 @@ func RequestID() app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		reqID := string(c.GetHeader(HeaderXRequestID))
 		if reqID == "" {
-			reqID = uuid.New().String()
+			reqID = id.NewWithPrefix("req_")
 		}
 
 		c.Header(HeaderXRequestID, reqID)

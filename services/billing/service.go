@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"grove/internal/db"
+	"grove/internal/id"
 	billingv1 "grove/kitex_gen/billing/v1"
 )
 
@@ -59,8 +60,7 @@ func (s *Service) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoic
 			}
 		}
 
-		now := time.Now()
-		invID := fmt.Sprintf("inv_%d", now.UnixNano())
+		invID := id.NewWithPrefix("inv_")
 		idempKey := req.IdempotencyKey
 		if idempKey == "" {
 			idempKey = invID
@@ -93,7 +93,7 @@ func (s *Service) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoic
 		// Debit: 1100 Accounts Receivable (자산 증가)
 		// Credit: 4100 Product Sales Revenue (수익 발생)
 		journalEntry := &db.JournalEntry{
-			ID:          fmt.Sprintf("je_%d", now.UnixNano()),
+			ID:          id.NewWithPrefix("je_"),
 			InvoiceID:   invID,
 			Description: fmt.Sprintf("Sales invoice for Order %s", req.OrderId),
 			TotalAmount: req.Amount,
@@ -103,7 +103,7 @@ func (s *Service) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoic
 
 		journalLines := []*db.JournalLine{
 			{
-				ID:             fmt.Sprintf("jl_%d_dr", now.UnixNano()),
+				ID:             id.NewWithPrefix("jl_"),
 				JournalEntryID: journalEntry.ID,
 				AccountCode:    "1100",
 				AccountName:    "Accounts Receivable (매출채권)",
@@ -113,7 +113,7 @@ func (s *Service) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoic
 				UpdatedBy:      "billing_svc",
 			},
 			{
-				ID:             fmt.Sprintf("jl_%d_cr", now.UnixNano()),
+				ID:             id.NewWithPrefix("jl_"),
 				JournalEntryID: journalEntry.ID,
 				AccountCode:    "4100",
 				AccountName:    "Product Sales Revenue (상품매출)",
@@ -150,7 +150,7 @@ func (s *Service) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoic
 
 	now := time.Now()
 	invoice := &billingv1.Invoice{
-		Id:         fmt.Sprintf("inv_%d", now.UnixNano()),
+		Id:         id.NewWithPrefix("inv_"),
 		OrderId:    req.OrderId,
 		CustomerId: req.CustomerId,
 		Amount:     req.Amount,

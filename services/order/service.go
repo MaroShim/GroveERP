@@ -8,6 +8,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	"grove/internal/db"
+	"grove/internal/id"
 	orderv1 "grove/kitex_gen/order/v1"
 )
 
@@ -26,15 +27,13 @@ func NewService(orderRepo db.OrderRepository, outboxRepo db.OutboxRepository) *S
 	}
 }
 
+// CreateOrder processes order creation and persists it with an outbox event.
 func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderRequest) (*orderv1.CreateOrderResponse, error) {
-	if req == nil {
-		return nil, errors.New("request cannot be nil")
-	}
-	if req.CustomerId == "" || len(req.Items) == 0 {
-		return nil, errors.New("customer_id and at least one order item are required")
+	if req == nil || req.CustomerId == "" || len(req.Items) == 0 {
+		return nil, errors.New("customer_id and at least one item are required")
 	}
 
-	// Idempotency check: if order exists with the same idempotency key, return it immediately
+	// Idempotency check if idempotency key is present
 	if req.IdempotencyKey != "" {
 		existing, err := s.orderRepo.GetByIdempotencyKey(ctx, req.IdempotencyKey)
 		if err == nil && existing != nil {
@@ -50,8 +49,7 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 		operator = "system"
 	}
 
-	now := time.Now()
-	orderID := fmt.Sprintf("ord_%d", now.UnixNano())
+	orderID := id.NewWithPrefix("ord_")
 	var totalAmount int64 = 0
 
 	dbItems := make([]*db.OrderItem, len(req.Items))
@@ -60,7 +58,7 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 		totalAmount += lineTotal
 
 		dbItems[i] = &db.OrderItem{
-			ID:        fmt.Sprintf("oi_%s_%d", orderID, i+1),
+			ID:        id.NewWithPrefix("oi_"),
 			OrderID:   orderID,
 			ItemID:    it.ItemId,
 			Quantity:  it.Quantity,
@@ -99,7 +97,7 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 	})
 
 	outboxEvent := &db.OutboxEvent{
-		ID:            fmt.Sprintf("evt_ord_%d", now.UnixNano()),
+		ID:            id.NewWithPrefix("evt_"),
 		AggregateType: "order",
 		AggregateID:   order.ID,
 		EventType:     "order.created",

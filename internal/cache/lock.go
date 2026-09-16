@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
+	"grove/internal/id"
 	"github.com/redis/rueidis"
 )
 
@@ -56,7 +56,7 @@ func (l *Locker) Client() rueidis.Client {
 
 // TryAcquire attempts once to acquire a lock without retrying.
 func (l *Locker) TryAcquire(ctx context.Context, key string, ttl time.Duration) (func(), bool, error) {
-	lockID := uuid.New().String()
+	lockID := id.NewWithPrefix("lock_")
 	cmd := l.client.B().Set().Key(key).Value(lockID).Nx().Px(ttl).Build()
 	res := l.client.Do(ctx, cmd)
 
