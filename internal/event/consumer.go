@@ -3,12 +3,13 @@ package event
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/bytedance/sonic"
 	"github.com/nats-io/nats.go"
+	"go.uber.org/zap"
 	"grove/internal/bridge"
+	"grove/internal/logger"
 	billingv1 "grove/kitex_gen/billing/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 )
@@ -66,7 +67,7 @@ func (c *OrderFulfillmentConsumer) Start(ctx context.Context) error {
 		OrderCreatedSubject,
 		func(msg *nats.Msg) {
 			if err := c.HandleMessage(context.Background(), msg); err != nil {
-				log.Printf("[OrderFulfillmentConsumer] message processing failed: %v", err)
+				logger.Error("[OrderFulfillmentConsumer] message processing failed", zap.Error(err))
 				_ = msg.Nak()
 				return
 			}

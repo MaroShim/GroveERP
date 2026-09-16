@@ -3,12 +3,13 @@ package event
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"go.uber.org/zap"
 	"grove/internal/db"
+	"grove/internal/logger"
 )
 
 const (
@@ -100,7 +101,7 @@ func (d *OutboxDispatcher) Start(ctx context.Context) {
 				return
 			case <-ticker.C:
 				if _, err := d.DispatchOnce(ctx); err != nil {
-					log.Printf("[OutboxDispatcher] dispatch cycle error: %v", err)
+					logger.WithContext(ctx).Error("[OutboxDispatcher] dispatch cycle error", zap.Error(err))
 				}
 			}
 		}
@@ -140,7 +141,10 @@ func (d *OutboxDispatcher) DispatchOnce(ctx context.Context) (int, error) {
 
 		_, pubErr := d.js.PublishMsg(msg, nats.Context(ctx))
 		if pubErr != nil {
-			log.Printf("[OutboxDispatcher] failed to publish event %s: %v", ev.ID, pubErr)
+			logger.WithContext(ctx).Warn("[OutboxDispatcher] failed to publish event",
+				zap.String("event_id", ev.ID),
+				zap.Error(pubErr),
+			)
 			_ = d.repo.IncrementRetry(ctx, ev.ID, "dispatcher")
 			continue
 		}
@@ -150,7 +154,10 @@ func (d *OutboxDispatcher) DispatchOnce(ctx context.Context) (int, error) {
 
 	if len(dispatchedIDs) > 0 {
 		if err := d.repo.MarkPublishedBatch(ctx, dispatchedIDs, "dispatcher"); err != nil {
-			log.Printf("[OutboxDispatcher] failed to mark batch events published: %v", err)
+			logger.WithContext(ctx).Error("[OutboxDispatcher] failed to mark batch events published",
+				zap.Int("count", len(dispatchedIDs)),
+				zap.Error(err),
+			)
 			return 0, err
 		}
 	}
