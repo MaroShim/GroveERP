@@ -113,11 +113,9 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, 
 - 신규 마이크로서비스 개발 및 리팩토링 시 아래의 고성능 엔지니어링 원칙을 필수 준수합니다:
   1. **단일 원자적 트랜잭션 (Single Atomic Transaction)**:
      - 비즈니스 쓰기(주문, 결제, 재고 등)와 Transactional Outbox 이벤트는 별도 커넥션으로 분리하지 않고, 동일 DB 커넥션 내의 단일 `BEGIN ... COMMIT` 트랜잭션(`CreateWithOutbox`)으로 원자적 커밋합니다.
-  2. **L1 Client-Side Caching (CSC) 우선 조회 및 MessagePack v5 이진 압축 최적화**:
-     - 상품 카탈로그, 재고, 계정 정보 등 읽기 빈도가 높은 핫스팟 데이터는 Rueidis CSC(0ms RAM 룩업)를 기본 적용합니다.
-     - L1/L2 캐시 엔트리는 SIMD JSON 대비 메모리 풋프린트와 역직렬화 할당을 대폭 절감하는 바이너리 `vmihailenco/msgpack/v5` 직렬화를 사용하여 Valkey 메모리 효율을 극대화합니다.
-     - 쓰기/선점 발생 시 해당 키를 즉시 무효화(`Invalidate`)하여 데이터 정합성을 유지합니다.
-  3. **Bytedance Sonic SIMD JSON 표준화 (REST & NATS Eventbus)**:
+  2. **L1 Client-Side Caching (CSC) 우선 조회 및 능동 무효화**:
+     - 상품 카탈로그, 재고, 계정 정보 등 읽기 빈도가 높은 핫스팟 데이터는 Rueidis CSC(0ms RAM 룩업)를 기본 적용하며, 쓰기/선점 발생 시 해당 키를 즉시 무효화(`Invalidate`)하여 데이터 정합성을 유지합니다.
+  3. **Bytedance Sonic SIMD JSON 표준화**:
      - REST Gateway 응답 직렬화, NATS JetStream 이벤트 페이로드 인코딩/디코딩은 표준 `encoding/json` 대신 `github.com/bytedance/sonic`을 일원화하여 사용합니다.
   4. **단조 증가 ULID 식별자 표준화 (Monotonic ULID SSOT)**:
      - 무작위 UUID v4로 인한 RDBMS B-Tree 인덱스 파편화를 원천 차단하고 시간순 자동 정렬을 보장하기 위해, 모든 엔터티 ID(주문 `ord_`, 송장 `inv_`, 아웃박스 `evt_`, 전표 `je_`/`jl_`, 요청 `req_`)는 `internal/id` ULID를 표준으로 생성합니다.
