@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bytedance/sonic"
 	"github.com/redis/rueidis"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
-// Cache abstracts Rueidis Client-Side Caching (CSC L1/L2) with SIMD JSON.
+// Cache abstracts Rueidis Client-Side Caching (CSC L1/L2) with MessagePack serialization.
 type Cache interface {
 	Get(ctx context.Context, key string, dest any) (bool, error)
 	Set(ctx context.Context, key string, val any, ttl time.Duration) error
@@ -73,7 +73,7 @@ func NewCache(cfg Config) (Cache, error) {
 	}, nil
 }
 
-// Get performs ultra-fast 0ms L1 RAM retrieval via Client-Side Caching (DoCache).
+// Get performs ultra-fast 0ms L1 RAM retrieval via Client-Side Caching (DoCache) using MessagePack.
 func (c *rueidisCache) Get(ctx context.Context, key string, dest any) (bool, error) {
 	ttl := c.defaultTTL
 	cmd := c.client.B().Get().Key(key).Cache()
@@ -91,16 +91,16 @@ func (c *rueidisCache) Get(ctx context.Context, key string, dest any) (bool, err
 		return false, err
 	}
 
-	if err := sonic.Unmarshal(data, dest); err != nil {
+	if err := msgpack.Unmarshal(data, dest); err != nil {
 		return false, fmt.Errorf("failed to unmarshal cached data: %w", err)
 	}
 
 	return true, nil
 }
 
-// Set stores data in cache using SIMD Sonic JSON serialization.
+// Set stores data in cache using binary MessagePack serialization.
 func (c *rueidisCache) Set(ctx context.Context, key string, val any, ttl time.Duration) error {
-	data, err := sonic.Marshal(val)
+	data, err := msgpack.Marshal(val)
 	if err != nil {
 		return fmt.Errorf("failed to marshal cache value: %w", err)
 	}
