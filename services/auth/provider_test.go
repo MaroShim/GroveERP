@@ -171,10 +171,18 @@ func TestPocketBaseAuthProvider_MockServer(t *testing.T) {
 	defer mockPB.Close()
 
 	provider := NewPocketBaseAuthProvider(mockPB.URL, secret)
+	// Check if loopback connection is allowed in sandbox
+	_, dialErr := http.Get(mockPB.URL)
+	if dialErr != nil && strings.Contains(dialErr.Error(), "operation not permitted") {
+		t.Skipf("skipping mock PB test due to sandbox network restriction: %v", dialErr)
+		return
+	}
+
 	claims, token, err := provider.Authenticate(context.Background(), "pbuser@grove.io", "password")
 	if err != nil {
 		if strings.Contains(err.Error(), "operation not permitted") {
 			t.Skipf("skipping mock PB test due to sandbox network restriction: %v", err)
+			return
 		}
 		t.Fatalf("unexpected error from mock pb: %v", err)
 	}
