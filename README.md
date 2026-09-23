@@ -185,7 +185,9 @@ Comprehensive architecture specifications, standards, and playbooks are availabl
 
 - [ADR (Architecture Decision Records)](doc/ADR.md): 15 structural decision records.
 - [System Architecture Specification](doc/ARCHITECTURE.md): Deep-dive topology, 5-step order backbone, and component design.
+- [Multi-call Binary Pattern](doc/MULTI_CALL_BINARY_PATTERN.md): Single binary deployment architecture vs legacy multiple binary fragmentation.
 - [Operations & Runbook Guide](doc/OPERATIONS.md): Container operations, port mapping, and Nomad cluster deployment.
+
 - [REST API Reference](doc/API_REFERENCE.md): Full REST API endpoints, request/response contracts, and RBAC matrix.
 - [Data Dictionary](doc/DATA_DICTIONARY.md): Complete schema documentation for dual relational engines.
 - [Security & Threat Model](doc/SECURITY.md): PocketBase IdP isolation, defense-in-depth, and container hardening.

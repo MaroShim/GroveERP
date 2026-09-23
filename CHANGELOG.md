@@ -25,7 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
   - `doc/ADR.md`: 15 Architecture Decision Records covering Hybrid Bridge (0ms vs RPC), CloudWeGo (Hertz & Kitex), Dual Storage (PostgreSQL & MariaDB), Protobuf SSOT, PocketBase IdP, Transactional Outbox, NATS JetStream, Rueidis CSC, Valkey Lock, shmipc-go IPC, and htmx UI.
   - `doc/ARCHITECTURE.md`: Complete system architecture specification, ASCII topology diagrams, 5-step order transaction flow, and technology stack inventory.
+  - `doc/MULTI_CALL_BINARY_PATTERN.md`: Architecture guide and historical lessons learned on the single multi-call binary pattern vs multiple binary fragmentation.
   - `doc/OPERATIONS.md`: 15-port mapping matrix, Docker Compose local infra (`grove dev`), database migrations, Nomad cluster deployment, and self-diagnostics (`grove doctor`).
+
   - `doc/API_REFERENCE.md`: REST API specification, OpenAPI 3.0.3 paths, Swagger UI integration, and JWT RBAC security matrix.
   - `doc/DATA_DICTIONARY.md`: Full relational schema data dictionary for `products`, `orders`, `order_items`, `outbox_events`, `inventory_transactions`, and double-entry accounting ledger (`journal_entries`, `journal_lines`).
   - `doc/SECURITY.md`: Defense-in-depth model, PocketBase IdP isolation, non-root container security (`appuser:appgroup`), and threat mitigations.
