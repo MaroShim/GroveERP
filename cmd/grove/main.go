@@ -21,6 +21,7 @@ import (
 	"grove/internal/bridge"
 	"grove/internal/db"
 	"grove/internal/deploy"
+	"grove/internal/doctor"
 	"grove/internal/event"
 	"grove/internal/ipc"
 	"grove/internal/registry"
@@ -63,6 +64,8 @@ func main() {
 		handleDeployCli(os.Args[2:])
 	case "dev":
 		handleDevCli(os.Args[2:])
+	case "doctor", "--doctor":
+		handleDoctorCli(os.Args[2:])
 	case "help", "--help", "-h":
 		printUsage()
 	default:
@@ -86,8 +89,10 @@ func printUsage() {
 	fmt.Println("  idl gen       Generate Kitex RPC and gRPC stubs from Protobuf SSOT")
 	fmt.Println("  deploy        Deploy Grove platform to HashiCorp Nomad cluster (Rule 12)")
 	fmt.Println("  dev           Manage local infrastructure (up, down, status, seed)")
+	fmt.Println("  doctor        Self-diagnostic verification of toolchain, ports, and health (Rule 28)")
 	fmt.Println("  help          Show help information")
 }
+
 
 
 func handleRunCli(args []string) {
@@ -822,5 +827,18 @@ func handleSeedCli(args []string) {
 	fmt.Printf("  - Inventory Records:   %d created, %d skipped\n", res.InventoriesCreated, res.InventoriesSkipped)
 	fmt.Printf("  - Accounting Invoices: %d created, %d skipped\n", res.InvoicesCreated, res.InvoicesSkipped)
 }
+
+func handleDoctorCli(args []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	fmt.Println("[Grove Doctor] Probing environment, runtime toolchains, and infrastructure ports...")
+	report := doctor.RunDiagnostics(ctx)
+	fmt.Print(doctor.FormatReport(report))
+	if report.Failures > 0 {
+		os.Exit(1)
+	}
+}
+
 
 

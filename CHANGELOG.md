@@ -16,6 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Implemented `internal/db/seeder.go` providing idempotent injection of enterprise hardware catalog items (MacBook Pro 16, Dell 4K, Keychron, MX Master, Aeron Chair).
   - Seeded baseline inventory levels (30~150 units per item) and a genesis sales order with balanced double-entry accounting lines (`1100 Accounts Receivable Dr` / `4100 Sales Revenue Cr`).
   - Added CLI flags `--driver=postgres|mariadb` and `--dsn=...` with automatic local development fallback.
+- **Self-Diagnostic Health Verification Engine (`grove doctor`, Rule 28)**:
+  - Implemented `internal/doctor/doctor.go` with automated probes across Go 1.22+ runtime, Docker daemon, Protobuf (`protoc`), Kitex RPC generator, and Buf toolchains.
+  - Added live port probing across 9 core infrastructure endpoints (`:8080`, `:5432`, `:3306`, `:6379`, `:4222`, `:8500`, `:8090`, `:16686`, `:4317`).
+  - Formatted ANSI colorized diagnostic dashboard (`[OK]`, `[WARN]`, `[FAIL]`) with actionable remediation recommendations.
+
 
 
 - **Comprehensive Documentation Suite & Architecture Specifications (`doc/`)**:
