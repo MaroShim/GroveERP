@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Live Inventory Stock Levels & Double-Entry Accounting Ledger Panels (`gateway/web`)**:
+  - `[INV.04] Live Inventory Stock Levels`: Real-time stock visibility panel with item ID, total stock, reserved, and available quantities powered by Rueidis CSC L1 caching and 5-second htmx polling.
+  - `[ACC.05] Double-Entry Accounting Ledger`: Real-time financial ledger panel visualizing balanced debit (`1100 Accounts Receivable Dr`) and credit (`4100 Sales Revenue Cr`) journal entries for complete audit transparency.
+  - Added `ListInventory` to `InventoryBridge` and `InventoryRepository` with PostgreSQL and MariaDB bulk queries.
+  - Added `ListInvoices` to `BillingBridge` and `BillingRepository` for audit and ledger entry visualization.
+  - Registered `/dashboard/inventory` and `/dashboard/ledger` htmx polling endpoints.
+
 - **Comprehensive Documentation Suite & Architecture Specifications (`doc/`)**:
   - `doc/ADR.md`: 15 Architecture Decision Records covering Hybrid Bridge (0ms vs RPC), CloudWeGo (Hertz & Kitex), Dual Storage (PostgreSQL & MariaDB), Protobuf SSOT, PocketBase IdP, Transactional Outbox, NATS JetStream, Rueidis CSC, Valkey Lock, shmipc-go IPC, and htmx UI.
   - `doc/ARCHITECTURE.md`: Complete system architecture specification, ASCII topology diagrams, 5-step order transaction flow, and technology stack inventory.

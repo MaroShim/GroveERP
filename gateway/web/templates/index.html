@@ -82,5 +82,32 @@
             </div>
         </div>
     </div>
+
+    <!-- Live Inventory Stock Levels Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[INV.04] Live Inventory Stock Levels</span>
+            <span class="badge badge-accent">Rueidis CSC L1</span>
+        </div>
+        <div class="box-body" hx-get="/dashboard/inventory" hx-trigger="every 5s" hx-target="#inventory-table-wrapper" hx-swap="outerHTML">
+            <div id="inventory-list-container">
+                {{template "inventory_table" .InventoryData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- Double-Entry Accounting Ledger Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[ACC.05] Double-Entry Accounting Ledger</span>
+            <span class="badge badge-success">Balanced Dr/Cr SSOT</span>
+        </div>
+        <div class="box-body" hx-get="/dashboard/ledger" hx-trigger="every 5s" hx-target="#ledger-table-wrapper" hx-swap="outerHTML">
+            <div id="ledger-list-container">
+                {{template "ledger_table" .LedgerData}}
+            </div>
+        </div>
+    </div>
 </div>
 {{end}}
+

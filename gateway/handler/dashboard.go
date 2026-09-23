@@ -18,11 +18,13 @@ import (
 	"grove/gateway/web"
 	"grove/internal/bridge"
 	"grove/internal/ipc"
+	billingv1 "grove/kitex_gen/billing/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/internal/tracer"
 	"grove/services/auth"
+
 )
 
 type DashboardOption func(*DashboardHandler)
@@ -83,12 +85,35 @@ type OrderTableViewData struct {
 	Alert  *AlertData
 }
 
+type InventoryTableViewData struct {
+	Items []*inventoryv1.Inventory
+	Alert *AlertData
+}
+
+type LedgerEntryViewData struct {
+	ID         string
+	OrderID    string
+	CustomerID string
+	Amount     int64
+	Status     string
+	DebitLine  string
+	CreditLine string
+	CreatedAt  string
+}
+
+type LedgerTableViewData struct {
+	Entries []*LedgerEntryViewData
+	Alert   *AlertData
+}
+
 type DashboardFullViewData struct {
-	Mode        string
-	Status      StatusViewData
-	ProductData ProductTableViewData
-	OrderData   OrderTableViewData
-	User        *auth.UserClaims
+	Mode          string
+	Status        StatusViewData
+	ProductData   ProductTableViewData
+	OrderData     OrderTableViewData
+	InventoryData InventoryTableViewData
+	LedgerData    LedgerTableViewData
+	User          *auth.UserClaims
 }
 
 // Index renders the full HTML dashboard shell and initial panels.
@@ -96,6 +121,8 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 	status := h.collectStatus(ctx)
 	products := h.fetchProducts(ctx)
 	orders := h.fetchOrders(ctx)
+	inventory := h.fetchInventory(ctx)
+	ledger := h.fetchLedger(ctx)
 	user := middleware.GetCurrentUser(ctx)
 
 	data := DashboardFullViewData{
@@ -107,6 +134,12 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 		OrderData: OrderTableViewData{
 			Orders: orders,
 		},
+		InventoryData: InventoryTableViewData{
+			Items: inventory,
+		},
+		LedgerData: LedgerTableViewData{
+			Entries: ledger,
+		},
 		User: user,
 	}
 
@@ -114,6 +147,7 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 		c.String(http.StatusInternalServerError, "Render error: %v", err)
 	}
 }
+
 
 // GetStatus returns the status card HTML fragment for htmx live polling.
 func (h *DashboardHandler) GetStatus(ctx context.Context, c *app.RequestContext) {
@@ -374,3 +408,57 @@ func (h *DashboardHandler) fetchOrders(ctx context.Context) []*orderv1.Order {
 	}
 	return res.Orders
 }
+
+// GetInventory returns the inventory table HTML fragment for htmx live polling.
+func (h *DashboardHandler) GetInventory(ctx context.Context, c *app.RequestContext) {
+	items := h.fetchInventory(ctx)
+	data := InventoryTableViewData{Items: items}
+	if err := web.Render(c, h.templates, "inventory_table", data); err != nil {
+		c.String(http.StatusInternalServerError, "Render error: %v", err)
+	}
+}
+
+// GetLedger returns the double-entry accounting ledger table HTML fragment for htmx live polling.
+func (h *DashboardHandler) GetLedger(ctx context.Context, c *app.RequestContext) {
+	entries := h.fetchLedger(ctx)
+	data := LedgerTableViewData{Entries: entries}
+	if err := web.Render(c, h.templates, "ledger_table", data); err != nil {
+		c.String(http.StatusInternalServerError, "Render error: %v", err)
+	}
+}
+
+func (h *DashboardHandler) fetchInventory(ctx context.Context) []*inventoryv1.Inventory {
+	if h.bridge.Inventory() == nil {
+		return nil
+	}
+	res, err := h.bridge.Inventory().ListInventory(ctx, &inventoryv1.ListInventoryRequest{Limit: 50})
+	if err != nil || res == nil {
+		return nil
+	}
+	return res.Items
+}
+
+func (h *DashboardHandler) fetchLedger(ctx context.Context) []*LedgerEntryViewData {
+	if h.bridge.Billing() == nil {
+		return nil
+	}
+	res, err := h.bridge.Billing().ListInvoices(ctx, &billingv1.ListInvoicesRequest{Limit: 50})
+	if err != nil || res == nil {
+		return nil
+	}
+	entries := make([]*LedgerEntryViewData, 0, len(res.Invoices))
+	for _, inv := range res.Invoices {
+		entries = append(entries, &LedgerEntryViewData{
+			ID:         inv.Id,
+			OrderID:    inv.OrderId,
+			CustomerID: inv.CustomerId,
+			Amount:     inv.Amount,
+			Status:     inv.Status,
+			DebitLine:  fmt.Sprintf("1100 Accounts Receivable (매출채권) Dr ₩%d", inv.Amount),
+			CreditLine: fmt.Sprintf("4100 Sales Revenue (상품매출) Cr ₩%d", inv.Amount),
+			CreatedAt:  inv.CreatedAt,
+		})
+	}
+	return entries
+}
+

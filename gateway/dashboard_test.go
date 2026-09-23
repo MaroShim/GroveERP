@@ -84,6 +84,20 @@ func (i *mockInventoryBridge) ReleaseStock(ctx context.Context, req *inventoryv1
 	return &inventoryv1.ReleaseStockResponse{Success: true}, nil
 }
 
+func (i *mockInventoryBridge) ListInventory(ctx context.Context, req *inventoryv1.ListInventoryRequest) (*inventoryv1.ListInventoryResponse, error) {
+	var items []*inventoryv1.Inventory
+	for itemID, qty := range i.m.inventories {
+		items = append(items, &inventoryv1.Inventory{
+			ItemId:            itemID,
+			Quantity:          qty,
+			ReservedQuantity:  0,
+			AvailableQuantity: qty,
+		})
+	}
+	return &inventoryv1.ListInventoryResponse{Items: items}, nil
+}
+
+
 type mockOrderBridge struct{ m *mockBridge }
 
 func (o *mockOrderBridge) CreateOrder(ctx context.Context, req *orderv1.CreateOrderRequest) (*orderv1.CreateOrderResponse, error) {
@@ -135,6 +149,11 @@ func (b *mockBillingBridge) CreateInvoice(ctx context.Context, req *billingv1.Cr
 func (b *mockBillingBridge) GetInvoice(ctx context.Context, req *billingv1.GetInvoiceRequest) (*billingv1.GetInvoiceResponse, error) {
 	return &billingv1.GetInvoiceResponse{}, nil
 }
+
+func (b *mockBillingBridge) ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error) {
+	return &billingv1.ListInvoicesResponse{}, nil
+}
+
 
 func TestWebDashboardE2E(t *testing.T) {
 	mb := &mockBridge{
@@ -219,7 +238,28 @@ func TestWebDashboardE2E(t *testing.T) {
 	if !strings.Contains(ordBody, "cust_corp_42") || !strings.Contains(ordBody, "178000") {
 		t.Errorf("expected new order in returned partial, got: %s", ordBody)
 	}
+
+	// 6. GET /dashboard/inventory (HTMX inventory polling fragment)
+	wInv := ut.PerformRequest(h.Engine, "GET", "/dashboard/inventory", nil)
+	if wInv.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from /dashboard/inventory, got %d", wInv.Result().StatusCode())
+	}
+	invBody := string(wInv.Result().Body())
+	if !strings.Contains(invBody, "inventory-table-wrapper") {
+		t.Errorf("expected inventory table wrapper in partial, got: %s", invBody)
+	}
+
+	// 7. GET /dashboard/ledger (HTMX ledger polling fragment)
+	wLedger := ut.PerformRequest(h.Engine, "GET", "/dashboard/ledger", nil)
+	if wLedger.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from /dashboard/ledger, got %d", wLedger.Result().StatusCode())
+	}
+	ledgerBody := string(wLedger.Result().Body())
+	if !strings.Contains(ledgerBody, "ledger-table-wrapper") {
+		t.Errorf("expected ledger table wrapper in partial, got: %s", ledgerBody)
+	}
 }
+
 
 func TestWebDashboardAuthAndRBAC(t *testing.T) {
 	mb := &mockBridge{

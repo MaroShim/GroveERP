@@ -196,6 +196,40 @@ func (s *Service) GetInvoice(ctx context.Context, req *billingv1.GetInvoiceReque
 	}, nil
 }
 
+// ListInvoices returns recently created invoices for the dashboard ledger panel.
+func (s *Service) ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error) {
+	limit := int32(20)
+	if req != nil && req.Limit > 0 && req.Limit <= 100 {
+		limit = req.Limit
+	}
+
+	if s.repo != nil {
+		invoices, err := s.repo.ListInvoices(ctx, limit)
+		if err != nil {
+			// Graceful degradation: return empty list to keep dashboard operational.
+			return &billingv1.ListInvoicesResponse{}, nil
+		}
+		result := make([]*billingv1.Invoice, 0, len(invoices))
+		for _, inv := range invoices {
+			result = append(result, toProtoInvoiceFromDB(inv, ""))
+		}
+		return &billingv1.ListInvoicesResponse{Invoices: result}, nil
+	}
+
+	// In-Memory Fallback: snapshot the map
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	result := make([]*billingv1.Invoice, 0, len(s.invoices))
+	for _, inv := range s.invoices {
+		result = append(result, inv)
+		if int32(len(result)) >= limit {
+			break
+		}
+	}
+	return &billingv1.ListInvoicesResponse{Invoices: result}, nil
+}
+
 func toProtoInvoiceFromDB(i *db.Invoice, customerID string) *billingv1.Invoice {
 	if i == nil {
 		return nil
@@ -209,3 +243,4 @@ func toProtoInvoiceFromDB(i *db.Invoice, customerID string) *billingv1.Invoice {
 		CreatedAt:  i.CreatedAt.Format(time.RFC3339),
 	}
 }
+

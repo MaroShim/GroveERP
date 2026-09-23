@@ -30,7 +30,7 @@ func NewPostgresRegistry(pool *pgxpool.Pool) RepositoryRegistry {
 		pool:        pool,
 		queries:     q,
 		items:       &pgItemRepo{queries: q},
-		inventories: &pgInventoryRepo{queries: q},
+		inventories: &pgInventoryRepo{pool: pool, queries: q},
 		invTx:       &pgInventoryTxRepo{queries: q},
 		orders:      &pgOrderRepo{pool: pool, queries: q},
 		billing:     &pgBillingRepo{pool: pool, queries: q},
@@ -141,6 +141,7 @@ func toDomainItem(i postgres.Item) *Item {
 // --- Inventories ---
 
 type pgInventoryRepo struct {
+	pool    *pgxpool.Pool
 	queries *postgres.Queries
 }
 
@@ -153,6 +154,31 @@ func (r *pgInventoryRepo) Get(ctx context.Context, itemID string) (*Inventory, e
 		return nil, err
 	}
 	return toDomainInventory(row), nil
+}
+
+// List returns up to limit inventory rows ordered by item_id for dashboard display.
+func (r *pgInventoryRepo) List(ctx context.Context, limit int32) ([]*Inventory, error) {
+	if r.pool == nil {
+		return nil, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+		 FROM inventories ORDER BY item_id LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []*Inventory
+	for rows.Next() {
+		var i postgres.Inventory
+		if err := rows.Scan(&i.ItemID, &i.Quantity, &i.ReservedQuantity,
+			&i.CreatedAt, &i.CreatedBy, &i.UpdatedAt, &i.UpdatedBy); err != nil {
+			continue
+		}
+		result = append(result, toDomainInventory(i))
+	}
+	return result, rows.Err()
 }
 
 func (r *pgInventoryRepo) Create(ctx context.Context, inv *Inventory) error {
@@ -586,6 +612,33 @@ func (r *pgBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key stri
 		return nil, err
 	}
 	return toDomainInvoice(row), nil
+}
+
+// ListInvoices returns up to limit invoices ordered by created_at descending for dashboard display.
+func (r *pgBillingRepo) ListInvoices(ctx context.Context, limit int32) ([]*Invoice, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, order_id, idempotency_key, amount, status, created_at, created_by, updated_at, updated_by
+		 FROM invoices ORDER BY created_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []*Invoice
+	for rows.Next() {
+		inv := &Invoice{}
+		var idempKey string
+		var createdAt, updatedAt pgtype.Timestamptz
+		if err := rows.Scan(&inv.ID, &inv.OrderID, &idempKey, &inv.Amount, &inv.Status,
+			&createdAt, &inv.CreatedBy, &updatedAt, &inv.UpdatedBy); err != nil {
+			continue
+		}
+		inv.IdempotencyKey = idempKey
+		inv.CreatedAt = createdAt.Time
+		inv.UpdatedAt = updatedAt.Time
+		result = append(result, inv)
+	}
+	return result, rows.Err()
 }
 
 func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, lines []*JournalLine) error {

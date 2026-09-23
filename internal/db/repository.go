@@ -24,6 +24,7 @@ type ItemRepository interface {
 // InventoryRepository defines operations for the inventory domain.
 type InventoryRepository interface {
 	Get(ctx context.Context, itemID string) (*Inventory, error)
+	List(ctx context.Context, limit int32) ([]*Inventory, error)
 	Create(ctx context.Context, inv *Inventory) error
 	Reserve(ctx context.Context, itemID string, qty int32, updatedBy string) error
 	Deduct(ctx context.Context, itemID string, qty int32, updatedBy string) error
@@ -41,6 +42,7 @@ type BillingRepository interface {
 	CreateInvoice(ctx context.Context, invoice *Invoice) error
 	GetInvoice(ctx context.Context, id string) (*Invoice, error)
 	GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error)
+	ListInvoices(ctx context.Context, limit int32) ([]*Invoice, error)
 	CreateJournal(ctx context.Context, entry *JournalEntry, lines []*JournalLine) error
 	GetJournal(ctx context.Context, id string) (*JournalEntry, error)
 }

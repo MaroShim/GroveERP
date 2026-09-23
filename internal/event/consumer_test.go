@@ -151,6 +151,9 @@ func (m *mockInvBridge) DeductStock(ctx context.Context, req *inventoryv1.Deduct
 func (m *mockInvBridge) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStockRequest) (*inventoryv1.ReleaseStockResponse, error) {
 	return nil, nil
 }
+func (m *mockInvBridge) ListInventory(ctx context.Context, req *inventoryv1.ListInventoryRequest) (*inventoryv1.ListInventoryResponse, error) {
+	return nil, nil
+}
 
 type mockBillBridge struct {
 	createInvoiceFunc func(ctx context.Context, req *billingv1.CreateInvoiceRequest) (*billingv1.CreateInvoiceResponse, error)
@@ -165,6 +168,10 @@ func (m *mockBillBridge) CreateInvoice(ctx context.Context, req *billingv1.Creat
 func (m *mockBillBridge) GetInvoice(ctx context.Context, req *billingv1.GetInvoiceRequest) (*billingv1.GetInvoiceResponse, error) {
 	return nil, nil
 }
+func (m *mockBillBridge) ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error) {
+	return nil, nil
+}
+
 
 func TestOrderFulfillmentConsumer_HandleMessage_Hermetic(t *testing.T) {
 	ctx := context.Background()

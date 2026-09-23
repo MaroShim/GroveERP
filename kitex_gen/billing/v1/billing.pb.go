@@ -159,7 +159,37 @@ func (x *GetInvoiceResponse) GetInvoice() *Invoice {
 	return nil
 }
 
+type ListInvoicesRequest struct {
+	Limit int32 `protobuf:"varint,1,opt,name=limit" json:"limit,omitempty"`
+}
+
+func (x *ListInvoicesRequest) Reset()                              { *x = ListInvoicesRequest{} }
+func (x *ListInvoicesRequest) Marshal(in []byte) ([]byte, error)  { return prutal.MarshalAppend(in, x) }
+func (x *ListInvoicesRequest) Unmarshal(in []byte) error          { return prutal.Unmarshal(in, x) }
+func (x *ListInvoicesRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListInvoicesResponse struct {
+	Invoices []*Invoice `protobuf:"bytes,1,rep,name=invoices" json:"invoices,omitempty"`
+}
+
+func (x *ListInvoicesResponse) Reset()                              { *x = ListInvoicesResponse{} }
+func (x *ListInvoicesResponse) Marshal(in []byte) ([]byte, error)  { return prutal.MarshalAppend(in, x) }
+func (x *ListInvoicesResponse) Unmarshal(in []byte) error          { return prutal.Unmarshal(in, x) }
+func (x *ListInvoicesResponse) GetInvoices() []*Invoice {
+	if x != nil {
+		return x.Invoices
+	}
+	return nil
+}
+
 type BillingService interface {
 	CreateInvoice(ctx context.Context, req *CreateInvoiceRequest) (res *CreateInvoiceResponse, err error)
 	GetInvoice(ctx context.Context, req *GetInvoiceRequest) (res *GetInvoiceResponse, err error)
+	ListInvoices(ctx context.Context, req *ListInvoicesRequest) (res *ListInvoicesResponse, err error)
 }
+

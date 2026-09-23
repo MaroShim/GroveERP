@@ -51,6 +51,9 @@ func RegisterRoutesWithAuth(h *server.Hertz, b bridge.BridgeRegistry, jwtSecret 
 		h.POST("/dashboard/products", dashHandler.CreateProduct)
 		h.GET("/dashboard/orders", dashHandler.GetOrders)
 		h.POST("/dashboard/orders", dashHandler.CreateOrder)
+		h.GET("/dashboard/inventory", dashHandler.GetInventory)
+		h.GET("/dashboard/ledger", dashHandler.GetLedger)
+
 
 		// Dashboard Auth Modal & Actions
 		h.GET("/dashboard/auth/modal", authHandler.GetAuthModal)

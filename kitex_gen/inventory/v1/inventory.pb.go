@@ -313,9 +313,39 @@ func (x *ReleaseStockResponse) GetErrorMessage() string {
 	return ""
 }
 
+type ListInventoryRequest struct {
+	Limit int32 `protobuf:"varint,1,opt,name=limit" json:"limit,omitempty"`
+}
+
+func (x *ListInventoryRequest) Reset()                              { *x = ListInventoryRequest{} }
+func (x *ListInventoryRequest) Marshal(in []byte) ([]byte, error)  { return prutal.MarshalAppend(in, x) }
+func (x *ListInventoryRequest) Unmarshal(in []byte) error          { return prutal.Unmarshal(in, x) }
+func (x *ListInventoryRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListInventoryResponse struct {
+	Items []*Inventory `protobuf:"bytes,1,rep,name=items" json:"items,omitempty"`
+}
+
+func (x *ListInventoryResponse) Reset()                              { *x = ListInventoryResponse{} }
+func (x *ListInventoryResponse) Marshal(in []byte) ([]byte, error)  { return prutal.MarshalAppend(in, x) }
+func (x *ListInventoryResponse) Unmarshal(in []byte) error          { return prutal.Unmarshal(in, x) }
+func (x *ListInventoryResponse) GetItems() []*Inventory {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 type InventoryService interface {
 	GetInventory(ctx context.Context, req *GetInventoryRequest) (res *GetInventoryResponse, err error)
+	ListInventory(ctx context.Context, req *ListInventoryRequest) (res *ListInventoryResponse, err error)
 	ReserveStock(ctx context.Context, req *ReserveStockRequest) (res *ReserveStockResponse, err error)
 	DeductStock(ctx context.Context, req *DeductStockRequest) (res *DeductStockResponse, err error)
 	ReleaseStock(ctx context.Context, req *ReleaseStockRequest) (res *ReleaseStockResponse, err error)
 }
+

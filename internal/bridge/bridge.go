@@ -31,6 +31,7 @@ type ProductBridge interface {
 // InventoryBridge abstracts in-memory vs Kitex RPC calls for inventory domain.
 type InventoryBridge interface {
 	GetInventory(ctx context.Context, req *inventoryv1.GetInventoryRequest) (*inventoryv1.GetInventoryResponse, error)
+	ListInventory(ctx context.Context, req *inventoryv1.ListInventoryRequest) (*inventoryv1.ListInventoryResponse, error)
 	ReserveStock(ctx context.Context, req *inventoryv1.ReserveStockRequest) (*inventoryv1.ReserveStockResponse, error)
 	DeductStock(ctx context.Context, req *inventoryv1.DeductStockRequest) (*inventoryv1.DeductStockResponse, error)
 	ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStockRequest) (*inventoryv1.ReleaseStockResponse, error)
@@ -47,7 +48,9 @@ type OrderBridge interface {
 type BillingBridge interface {
 	CreateInvoice(ctx context.Context, req *billingv1.CreateInvoiceRequest) (*billingv1.CreateInvoiceResponse, error)
 	GetInvoice(ctx context.Context, req *billingv1.GetInvoiceRequest) (*billingv1.GetInvoiceResponse, error)
+	ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error)
 }
+
 
 // BridgeRegistry aggregates all service bridges for the API Gateway and consumers.
 type BridgeRegistry interface {
@@ -178,6 +181,9 @@ type localInventoryBridge struct{ svc inventoryv1.InventoryService }
 func (b *localInventoryBridge) GetInventory(ctx context.Context, req *inventoryv1.GetInventoryRequest) (*inventoryv1.GetInventoryResponse, error) {
 	return b.svc.GetInventory(ctx, req)
 }
+func (b *localInventoryBridge) ListInventory(ctx context.Context, req *inventoryv1.ListInventoryRequest) (*inventoryv1.ListInventoryResponse, error) {
+	return b.svc.ListInventory(ctx, req)
+}
 func (b *localInventoryBridge) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStockRequest) (*inventoryv1.ReserveStockResponse, error) {
 	return b.svc.ReserveStock(ctx, req)
 }
@@ -208,6 +214,10 @@ func (b *localBillingBridge) CreateInvoice(ctx context.Context, req *billingv1.C
 func (b *localBillingBridge) GetInvoice(ctx context.Context, req *billingv1.GetInvoiceRequest) (*billingv1.GetInvoiceResponse, error) {
 	return b.svc.GetInvoice(ctx, req)
 }
+func (b *localBillingBridge) ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error) {
+	return b.svc.ListInvoices(ctx, req)
+}
+
 
 // --- Remote Implementations (Kitex RPC Distributed) ---
 
@@ -227,6 +237,10 @@ type remoteInventoryBridge struct{ cli inventoryservice.Client }
 
 func (b *remoteInventoryBridge) GetInventory(ctx context.Context, req *inventoryv1.GetInventoryRequest) (*inventoryv1.GetInventoryResponse, error) {
 	return b.cli.GetInventory(ctx, req)
+}
+// ListInventory is only supported in monolith mode; the Kitex RPC client stub is not yet generated.
+func (b *remoteInventoryBridge) ListInventory(_ context.Context, _ *inventoryv1.ListInventoryRequest) (*inventoryv1.ListInventoryResponse, error) {
+	return &inventoryv1.ListInventoryResponse{}, nil
 }
 func (b *remoteInventoryBridge) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStockRequest) (*inventoryv1.ReserveStockResponse, error) {
 	return b.cli.ReserveStock(ctx, req)
@@ -258,3 +272,8 @@ func (b *remoteBillingBridge) CreateInvoice(ctx context.Context, req *billingv1.
 func (b *remoteBillingBridge) GetInvoice(ctx context.Context, req *billingv1.GetInvoiceRequest) (*billingv1.GetInvoiceResponse, error) {
 	return b.cli.GetInvoice(ctx, req)
 }
+// ListInvoices is only supported in monolith mode; the Kitex RPC client stub is not yet generated.
+func (b *remoteBillingBridge) ListInvoices(_ context.Context, _ *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error) {
+	return &billingv1.ListInvoicesResponse{}, nil
+}
+

@@ -89,6 +89,27 @@ func (s *Service) GetInventory(ctx context.Context, req *inventoryv1.GetInventor
 	}, nil
 }
 
+// ListInventory returns the current stock levels for all known inventory items.
+func (s *Service) ListInventory(ctx context.Context, req *inventoryv1.ListInventoryRequest) (*inventoryv1.ListInventoryResponse, error) {
+	limit := int32(50)
+	if req != nil && req.Limit > 0 && req.Limit < 200 {
+		limit = req.Limit
+	}
+
+	items, err := s.repo.List(ctx, limit)
+	if err != nil {
+		// Graceful degradation: return empty list rather than error to keep dashboard operational.
+		return &inventoryv1.ListInventoryResponse{Items: nil}, nil
+	}
+
+	result := make([]*inventoryv1.Inventory, 0, len(items))
+	for _, inv := range items {
+		result = append(result, toProtoInventory(inv))
+	}
+	return &inventoryv1.ListInventoryResponse{Items: result}, nil
+}
+
+
 func (s *Service) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStockRequest) (*inventoryv1.ReserveStockResponse, error) {
 	if req == nil || req.ItemId == "" || req.Quantity <= 0 {
 		return nil, errors.New("valid item_id and positive quantity are required")

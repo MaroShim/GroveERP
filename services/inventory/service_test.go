@@ -78,6 +78,19 @@ func (m *mockInventoryRepo) Release(ctx context.Context, itemID string, qty int3
 	return nil
 }
 
+func (m *mockInventoryRepo) List(_ context.Context, limit int32) ([]*db.Inventory, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	result := make([]*db.Inventory, 0, len(m.data))
+	for _, inv := range m.data {
+		result = append(result, inv)
+		if int32(len(result)) >= limit {
+			break
+		}
+	}
+	return result, nil
+}
+
 type mockInvCache struct {
 	mu   sync.Mutex
 	data map[string]any

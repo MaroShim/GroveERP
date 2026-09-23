@@ -158,6 +158,31 @@ func (r *mariadbInventoryRepo) Get(ctx context.Context, itemID string) (*Invento
 	return toDomainMariaInventory(row), nil
 }
 
+// List returns up to limit inventory rows ordered by item_id for dashboard display.
+func (r *mariadbInventoryRepo) List(ctx context.Context, limit int32) ([]*Inventory, error) {
+	if r.db == nil {
+		return nil, nil
+	}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+		 FROM inventories ORDER BY item_id LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []*Inventory
+	for rows.Next() {
+		var i mariadb.Inventory
+		if err := rows.Scan(&i.ItemID, &i.Quantity, &i.ReservedQuantity,
+			&i.CreatedAt, &i.CreatedBy, &i.UpdatedAt, &i.UpdatedBy); err != nil {
+			continue
+		}
+		result = append(result, toDomainMariaInventory(i))
+	}
+	return result, rows.Err()
+}
+
 func (r *mariadbInventoryRepo) Create(ctx context.Context, inv *Inventory) error {
 	err := r.queries.CreateInventory(ctx, mariadb.CreateInventoryParams{
 		ItemID:           inv.ItemID,
@@ -621,6 +646,28 @@ func (r *mariadbBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key
 		UpdatedAt:      row.UpdatedAt,
 		UpdatedBy:      row.UpdatedBy,
 	}, nil
+}
+
+// ListInvoices returns up to limit invoices ordered by created_at descending for dashboard display.
+func (r *mariadbBillingRepo) ListInvoices(ctx context.Context, limit int32) ([]*Invoice, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT id, order_id, idempotency_key, amount, status, created_at, created_by, updated_at, updated_by
+		 FROM invoices ORDER BY created_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []*Invoice
+	for rows.Next() {
+		inv := &Invoice{}
+		if err := rows.Scan(&inv.ID, &inv.OrderID, &inv.IdempotencyKey, &inv.Amount, &inv.Status,
+			&inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy); err != nil {
+			continue
+		}
+		result = append(result, inv)
+	}
+	return result, rows.Err()
 }
 
 func (r *mariadbBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, lines []*JournalLine) error {

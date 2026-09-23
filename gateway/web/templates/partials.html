@@ -113,6 +113,91 @@
 </div>
 {{end}}
 
+{{define "inventory_table"}}
+<div id="inventory-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Item / SKU ID</th>
+                <th>Total Stock</th>
+                <th>Reserved</th>
+                <th>Available</th>
+                <th>Status</th>
+                <th>Last Updated</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Items}}
+            <tr>
+                <td><code>{{.ItemId}}</code></td>
+                <td style="font-weight: 600;">{{.Quantity}}</td>
+                <td style="color: var(--text-accent);">{{.ReservedQuantity}}</td>
+                <td style="color: var(--text-success); font-weight: 600;">{{.AvailableQuantity}}</td>
+                <td>
+                    {{if gt .AvailableQuantity 0}}
+                        <span class="badge badge-success">IN STOCK</span>
+                    {{else}}
+                        <span class="badge" style="background-color: var(--text-danger); color: #fff;">OUT OF STOCK</span>
+                    {{end}}
+                </td>
+                <td style="color: var(--text-dim); font-size: 11px;">{{.UpdatedAt}}</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="6" style="text-align: center; color: var(--text-dim); padding: 12px;">
+                    No inventory records found. Products will appear here upon initial stock receipt.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+{{define "ledger_table"}}
+<div id="ledger-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Invoice / Journal ID</th>
+                <th>Order Ref</th>
+                <th>Debit (차변)</th>
+                <th>Credit (대변)</th>
+                <th>Total (대차일치)</th>
+                <th>Status</th>
+                <th>Timestamp</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Entries}}
+            <tr>
+                <td><code>{{.ID}}</code></td>
+                <td><code>{{.OrderID}}</code></td>
+                <td style="color: var(--text-success); font-size: 12px;">{{.DebitLine}}</td>
+                <td style="color: var(--text-accent); font-size: 12px;">{{.CreditLine}}</td>
+                <td style="color: var(--text-highlight); font-weight: 600;">₩{{.Amount}}</td>
+                <td><span class="badge badge-success">{{.Status}}</span></td>
+                <td style="color: var(--text-dim); font-size: 11px;">{{.CreatedAt}}</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="7" style="text-align: center; color: var(--text-dim); padding: 12px;">
+                    No ledger entries recorded yet. Orders will trigger automated double-entry postings.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+
 {{define "auth-bar"}}
 <div id="auth-bar-inner" style="display: flex; align-items: center; gap: 6px;">
     {{if .User}}
