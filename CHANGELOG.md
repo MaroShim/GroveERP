@@ -12,6 +12,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added `ListInventory` to `InventoryBridge` and `InventoryRepository` with PostgreSQL and MariaDB bulk queries.
   - Added `ListInvoices` to `BillingBridge` and `BillingRepository` for audit and ledger entry visualization.
   - Registered `/dashboard/inventory` and `/dashboard/ledger` htmx polling endpoints.
+- **One-Click Demo Data Seeder CLI (`grove dev seed` / `grove db seed`)**:
+  - Implemented `internal/db/seeder.go` providing idempotent injection of enterprise hardware catalog items (MacBook Pro 16, Dell 4K, Keychron, MX Master, Aeron Chair).
+  - Seeded baseline inventory levels (30~150 units per item) and a genesis sales order with balanced double-entry accounting lines (`1100 Accounts Receivable Dr` / `4100 Sales Revenue Cr`).
+  - Added CLI flags `--driver=postgres|mariadb` and `--dsn=...` with automatic local development fallback.
+
 
 - **Comprehensive Documentation Suite & Architecture Specifications (`doc/`)**:
   - `doc/ADR.md`: 15 Architecture Decision Records covering Hybrid Bridge (0ms vs RPC), CloudWeGo (Hertz & Kitex), Dual Storage (PostgreSQL & MariaDB), Protobuf SSOT, PocketBase IdP, Transactional Outbox, NATS JetStream, Rueidis CSC, Valkey Lock, shmipc-go IPC, and htmx UI.

@@ -82,11 +82,13 @@ func printUsage() {
 	fmt.Println("  new service   Scaffold a new microservice boilerplate with Proto IDL and dual RPC stubs")
 	fmt.Println("  run           Run Grove platform in monolith or microservice mode")
 	fmt.Println("  db migrate    Run database schema migrations")
+	fmt.Println("  db seed       Inject idempotent demo catalog, stock, and double-entry ledger data")
 	fmt.Println("  idl gen       Generate Kitex RPC and gRPC stubs from Protobuf SSOT")
 	fmt.Println("  deploy        Deploy Grove platform to HashiCorp Nomad cluster (Rule 12)")
-	fmt.Println("  dev           Manage local development infrastructure (up, down, status)")
+	fmt.Println("  dev           Manage local infrastructure (up, down, status, seed)")
 	fmt.Println("  help          Show help information")
 }
+
 
 func handleRunCli(args []string) {
 	runCmd := flag.NewFlagSet("run", flag.ExitOnError)
@@ -523,11 +525,14 @@ func handleDBCli(args []string) {
 		}
 
 		fmt.Println("[Grove DB] Migration completed successfully.")
+	case "seed":
+		handleSeedCli(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown db subcommand: %s\n", args[0])
+		fmt.Fprintf(os.Stderr, "Unknown db subcommand: %s (available: migrate, seed)\n", args[0])
 		os.Exit(1)
 	}
 }
+
 
 func handleIDLCli(args []string) {
 	if len(args) < 1 {
@@ -765,9 +770,57 @@ func handleDevCli(args []string) {
 			os.Exit(1)
 		}
 		fmt.Println(status)
+	case "seed":
+		handleSeedCli(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown subcommand for 'grove dev': %s (available: up, down, status)\n", sub)
+		fmt.Fprintf(os.Stderr, "Unknown subcommand for 'grove dev': %s (available: up, down, status, seed)\n", sub)
 		os.Exit(1)
 	}
 }
+
+func handleSeedCli(args []string) {
+	seedCmd := flag.NewFlagSet("seed", flag.ExitOnError)
+	driverFlag := seedCmd.String("driver", "postgres", "Database driver (postgres | mariadb)")
+	dsnFlag := seedCmd.String("dsn", "", "Database DSN (optional, defaults to local dev container)")
+	timeoutFlag := seedCmd.Duration("timeout", 15*time.Second, "Seeding timeout duration")
+	_ = seedCmd.Parse(args)
+
+	driver := strings.ToLower(strings.TrimSpace(*driverFlag))
+	dsn := *dsnFlag
+	if dsn == "" {
+		switch driver {
+		case db.DriverPostgres:
+			dsn = defaultPostgresDSN
+		case db.DriverMariaDB, db.DriverMySQL:
+			dsn = defaultMariaDBDSN
+		default:
+			fmt.Fprintf(os.Stderr, "Error: unsupported driver %q\n", driver)
+			os.Exit(1)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), *timeoutFlag)
+	defer cancel()
+
+	fmt.Printf("[Grove Seed] Connecting to %s database...\n", driver)
+	repo, err := db.NewRepository(ctx, driver, dsn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[Grove Seed] Connection failed: %v\n", err)
+		os.Exit(1)
+	}
+	defer repo.Close()
+
+	fmt.Printf("[Grove Seed] Injecting foundational demo catalog, inventory, and accounting ledger...\n")
+	res, err := db.SeedDemoData(ctx, repo)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[Grove Seed] Seeding failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("[Grove Seed] Seeding completed successfully (idempotent):\n")
+	fmt.Printf("  - Catalog Items:       %d created, %d skipped\n", res.ItemsCreated, res.ItemsSkipped)
+	fmt.Printf("  - Inventory Records:   %d created, %d skipped\n", res.InventoriesCreated, res.InventoriesSkipped)
+	fmt.Printf("  - Accounting Invoices: %d created, %d skipped\n", res.InvoicesCreated, res.InvoicesSkipped)
+}
+
 
