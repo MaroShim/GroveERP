@@ -1,0 +1,200 @@
+# Grove
+
+> **Motto**: Grow services together  
+> **Core Philosophy**: Develop as a Monolith, Deploy as Microservices (Hybrid Bridge Pattern)
+
+Grove is a high-performance, cloud-native hybrid microservice ERP platform written in Go. It combines the Bytedance CloudWeGo stack (Hertz, Kitex, Netpoll, Sonic) with HashiCorp infrastructure (Nomad, Consul) to achieve sub-millisecond transaction throughput while maintaining the developer ergonomics of a unified monolith.
+
+---
+
+## Architectural Philosophy
+
+```
++---------------------------------------------------------------------------------+
+|                                 Grove Gateway                                   |
+|               Traefik Ingress  -->  Hertz (Netpoll I/O + Sonic JSON)            |
+|               htmx Server-Driven Web UI & OpenAPI 3.0 Interactive Swagger       |
++---------------------------------------------------------------------------------+
+                                         |
+                       Hybrid Bridge Registry (Rule 6)
+             [APP_MODE=monolith]                 [APP_MODE=microservice]
+                      |                                     |
+       In-Memory Function Calls (0ms)              Kitex Netpoll RPC (TCP/UDS)
+                      |                                     |
++---------------------------------------------------------------------------------+
+|                               Domain Services                                   |
+|   Product Catalog   |   Inventory & Lock   |   Order & Outbox   |   Billing     |
++---------------------------------------------------------------------------------+
+           |                        |                    |                |
+     Rueidis CSC L1           Valkey DistLock      Transactional     Double-Entry
+     (Client Caching)      (lock:inventory:item)       Outbox           Ledger
+           |                        |                    |                |
+           +------------------------+--------------------+----------------+
+                                         |
++---------------------------------------------------------------------------------+
+|                        Persistence & Streaming Infrastructure                   |
+|       Dual SSOT: PostgreSQL 16 (pgx/v5)  |  MariaDB 11 (Dual Engine via sqlc)   |
+|       Event Broker: NATS JetStream (At-Least-Once Transactional Delivery)       |
+|       Identity Provider: PocketBase Isolated IdP (Zero-Hop JWT Verification)    |
+|       Observability: OpenTelemetry OTLP Tracer & Jaeger Distributed APM         |
++---------------------------------------------------------------------------------+
+```
+
+### 1. Develop as a Monolith, Deploy as Microservices
+Switch between in-memory zero-latency method dispatch (`0ms`) and distributed Kitex Netpoll RPC without changing a single line of business logic via the `--mode=monolith` or `--mode=microservice` flag.
+
+### 2. Single Atomic Transaction & Transactional Outbox (Rule 13)
+Orders and outbox event records are persisted within a single `BEGIN ... COMMIT` database transaction (`CreateWithOutbox`), guaranteeing at-least-once delivery to NATS JetStream without distributed two-phase commits.
+
+### 3. Dual Storage SSOT with sqlc & goose
+Zero ORM overhead. Type-safe SQL generation for both PostgreSQL (`pgx/v5`) and MariaDB (`mysql`). Embedded DDL migrations via `//go:embed` allow single-binary execution with automatic schema upgrades.
+
+### 4. Buildless Server-Driven UI (Rule 11)
+Pure HTML5 and Go `html/template` paired with `htmx` for 5-second live polling and instantaneous partial DOM swaps. No Node.js, Webpack, or heavy JavaScript framework overhead.
+
+---
+
+## High-Throughput Technology Stack
+
+| Component | Technology | Purpose |
+|---|---|---|
+| **API Gateway** | CloudWeGo Hertz | Multi-core Netpoll I/O multiplexing & Sonic SIMD JSON |
+| **RPC Engine** | CloudWeGo Kitex | High-throughput protobuf RPC with UDS / shmipc fallback |
+| **Persistence** | PostgreSQL 16 & MariaDB 11 | Relational SSOT with dual-dialect sqlc code generation |
+| **Migrations** | goose (`//go:embed`) | In-binary hermetic DDL schema migration |
+| **L1/L2 Caching** | Rueidis (Client-Side Caching) | 0ms in-process RAM caching for hot catalog & stock lookups |
+| **Distributed Lock** | Valkey 7 (Redis Protocol) | Non-blocking item-level concurrency control |
+| **Event Broker** | NATS JetStream | High-throughput distributed event streaming |
+| **Identity Provider** | PocketBase (Isolated IdP) | Zero-hop JWT authentication with RBAC (`admin`, `operator`, `viewer`) |
+| **APM Observability** | OpenTelemetry & Jaeger | Distributed context propagation (`trace_id`, `span_id`) |
+| **Orchestration** | HashiCorp Nomad & Consul | Zero-downtime blue/green deployment & service discovery |
+
+---
+
+## 3-Minute Quickstart
+
+### Prerequisites
+- Go 1.22 or higher
+- Docker & Docker Compose
+- Protobuf compiler (`protoc`), `kitex`, `buf` (optional for IDL generation)
+
+### 1. Start Local Infrastructure
+Launch the 8-container local development stack (Postgres, MariaDB, Valkey, NATS, Consul, Traefik, PocketBase, Jaeger):
+```bash
+make dev-up
+```
+
+### 2. Run Database Migrations
+Apply embedded Goose migrations to the local PostgreSQL database:
+```bash
+make migrate-pg
+# Or for MariaDB:
+# make migrate-mariadb
+```
+
+### 3. Seed Demo Data
+Inject foundational enterprise hardware catalog items, initial stock levels, and a double-entry ledger entry:
+```bash
+./bin/grove dev seed
+```
+
+### 4. Verify System Health (Rule 28)
+Run the self-diagnostic environment verification probe:
+```bash
+./bin/grove doctor
+```
+
+### 5. Launch the Platform
+Start the unified monolith runtime:
+```bash
+./bin/grove run --mode=monolith
+```
+Access the services:
+- **Web Dashboard**: http://localhost:8080/dashboard
+- **Swagger Interactive API**: http://localhost:8080/swagger
+- **Jaeger Tracing UI**: http://localhost:16686
+- **PocketBase Admin UI**: http://localhost:8090/_/
+
+---
+
+## Local Infrastructure Port Matrix
+
+| Port | Service | Protocol | Description |
+|---|---|---|---|
+| `:8080` | Grove Gateway | HTTP | REST API, OpenAPI Swagger UI, and htmx Dashboard |
+| `:5432` | PostgreSQL 16 | TCP | Primary ERP relational SSOT database |
+| `:3306` | MariaDB 11 | TCP | Secondary dual-engine relational database |
+| `:6379` | Valkey 7 | RESP | L1/L2 client-side cache and distributed locking |
+| `:4222` | NATS JetStream | TCP | Event streaming broker and outbox dispatcher |
+| `:8222` | NATS Monitoring | HTTP | NATS JetStream management and metrics UI |
+| `:8500` | HashiCorp Consul | HTTP/DNS | Service registration, health checks, and discovery |
+| `:8090` | PocketBase | HTTP | Isolated IdP authentication server |
+| `:80` | Traefik Reverse Proxy | HTTP | Dynamic routing ingress |
+| `:8082` | Traefik Dashboard | HTTP | Traefik traffic management dashboard |
+| `:16686`| Jaeger UI | HTTP | Distributed trace inspection console |
+| `:4317` | OTLP gRPC | gRPC | OpenTelemetry collector trace receiver |
+| `:8881` | Product RPC | Kitex | Microservice mode: Product service endpoint |
+| `:8882` | Inventory RPC | Kitex | Microservice mode: Inventory service endpoint |
+| `:8883` | Order RPC | Kitex | Microservice mode: Order service endpoint |
+| `:8884` | Billing RPC | Kitex | Microservice mode: Billing service endpoint |
+
+---
+
+## CLI Command Reference
+
+```bash
+# 1. System Self-Diagnostic (Rule 28)
+grove doctor
+
+# 2. Local Infrastructure Management
+grove dev up                    # Start 8-container local stack
+grove dev status                # Inspect container health & port bindings
+grove dev seed                  # Inject idempotent demo catalog and stock
+grove dev down                  # Gracefully stop infrastructure
+
+# 3. Database Schema Operations
+grove db migrate --driver=postgres   # Apply PostgreSQL migrations
+grove db migrate --driver=mariadb    # Apply MariaDB migrations
+grove db seed --driver=postgres      # Seed target database
+
+# 4. Runtime Execution Modes
+grove run --mode=monolith                           # 0ms In-memory unified binary (:8080)
+grove run --mode=microservice --service=gateway     # Hertz API Gateway
+grove run --mode=microservice --service=product     # Kitex Product RPC server (:8881)
+grove run --mode=microservice --service=inventory   # Kitex Inventory RPC server (:8882)
+grove run --mode=microservice --service=order       # Kitex Order RPC server (:8883)
+grove run --mode=microservice --service=billing     # Kitex Billing RPC server (:8884)
+
+# 5. IDL & Code Generation (Rule 4)
+grove idl gen                   # Generate Kitex & gRPC stubs from idl/proto/*.proto
+
+# 6. Service Scaffolding
+grove new service <name>        # Generate new domain microservice boilerplate
+
+# 7. Cluster Deployment
+grove deploy --env=prod --mode=monolith --dry-run   # Validate Nomad HCL job spec
+grove deploy --env=prod --mode=monolith             # Deploy monolith job to Nomad
+grove deploy --env=prod --mode=microservice         # Deploy distributed services to Nomad
+```
+
+---
+
+## Complete Documentation Suite
+
+Comprehensive architecture specifications, standards, and playbooks are available in the `doc/` directory:
+
+- [ADR (Architecture Decision Records)](doc/ADR.md): 15 structural decision records.
+- [System Architecture Specification](doc/ARCHITECTURE.md): Deep-dive topology, 5-step order backbone, and component design.
+- [Operations & Runbook Guide](doc/OPERATIONS.md): Container operations, port mapping, and Nomad cluster deployment.
+- [REST API Reference](doc/API_REFERENCE.md): Full REST API endpoints, request/response contracts, and RBAC matrix.
+- [Data Dictionary](doc/DATA_DICTIONARY.md): Complete schema documentation for dual relational engines.
+- [Security & Threat Model](doc/SECURITY.md): PocketBase IdP isolation, defense-in-depth, and container hardening.
+- [High Availability & Resilience](doc/HIGH_AVAILABILITY.md): 4-tier timeout hierarchy, graceful shutdown, and circuit breaking.
+- [Product Roadmap](doc/ROADMAP.md): Multi-phase evolution from core backbone to enterprise multi-tenant ERP.
+- [Troubleshooting Playbook](doc/TROUBLESHOOTING.md): Actionable remediation playbooks for common operational failures.
+
+---
+
+## License
+
+Grove is released under the [Apache License, Version 2.0](LICENSE).

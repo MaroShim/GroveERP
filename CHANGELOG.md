@@ -19,11 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Self-Diagnostic Health Verification Engine (`grove doctor`, Rule 28)**:
   - Implemented `internal/doctor/doctor.go` with automated probes across Go 1.22+ runtime, Docker daemon, Protobuf (`protoc`), Kitex RPC generator, and Buf toolchains.
   - Added live port probing across 9 core infrastructure endpoints (`:8080`, `:5432`, `:3306`, `:6379`, `:4222`, `:8500`, `:8090`, `:16686`, `:4317`).
-  - Formatted ANSI colorized diagnostic dashboard (`[OK]`, `[WARN]`, `[FAIL]`) with actionable remediation recommendations.
+- **Official Project Documentation & Open-Source Licensing (`README.md`, `LICENSE`)**:
+  - Authored comprehensive official `README.md` including ASCII hybrid bridge topology, 3-minute quickstart guide, 15-port local infrastructure matrix, and CLI workflow reference.
+  - Added official Apache License 2.0 (`LICENSE`).
 
-
-
-- **Comprehensive Documentation Suite & Architecture Specifications (`doc/`)**:
   - `doc/ADR.md`: 15 Architecture Decision Records covering Hybrid Bridge (0ms vs RPC), CloudWeGo (Hertz & Kitex), Dual Storage (PostgreSQL & MariaDB), Protobuf SSOT, PocketBase IdP, Transactional Outbox, NATS JetStream, Rueidis CSC, Valkey Lock, shmipc-go IPC, and htmx UI.
   - `doc/ARCHITECTURE.md`: Complete system architecture specification, ASCII topology diagrams, 5-step order transaction flow, and technology stack inventory.
   - `doc/OPERATIONS.md`: 15-port mapping matrix, Docker Compose local infra (`grove dev`), database migrations, Nomad cluster deployment, and self-diagnostics (`grove doctor`).
