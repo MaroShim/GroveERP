@@ -22,6 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Official Project Documentation & Open-Source Licensing (`README.md`, `LICENSE`)**:
   - Authored comprehensive official `README.md` including ASCII hybrid bridge topology, 3-minute quickstart guide, 15-port local infrastructure matrix, and CLI workflow reference.
   - Added official Apache License 2.0 (`LICENSE`).
+- **Engineering Context & Handover Knowledge Base (`notes/`)**:
+  - Created `notes/README.md`, `notes/ENGINEERING_CONTEXT.md`, `notes/PITFALLS_AND_TRICKS.md`, and `notes/REFACTORING_AND_ROADMAP.md` following SQLion handover standards.
+  - Documented core invariants (Multi-call binary, Hybrid bridge, Single go.mod, CloudWeGo, Dual SSOT, Monotonic ULID), negative knowledge (discarded multiple binaries, MsgPack caching), code landmines (sandbox loopback isolation, Protobuf SSOT), pre-domain inspection checklist, and Milestone 2 domain backlog.
+
+
 
   - `doc/ADR.md`: 15 Architecture Decision Records covering Hybrid Bridge (0ms vs RPC), CloudWeGo (Hertz & Kitex), Dual Storage (PostgreSQL & MariaDB), Protobuf SSOT, PocketBase IdP, Transactional Outbox, NATS JetStream, Rueidis CSC, Valkey Lock, shmipc-go IPC, and htmx UI.
   - `doc/ARCHITECTURE.md`: Complete system architecture specification, ASCII topology diagrams, 5-step order transaction flow, and technology stack inventory.
