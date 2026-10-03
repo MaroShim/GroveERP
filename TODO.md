@@ -8,12 +8,12 @@
 
 ## 1. Phase 2A: Architectural Subtractions (KISS & 복잡도 제거)
 
-### [ ] 1.1 `shmipc-go` 제거 및 POSIX Unix Domain Socket(UDS) 일원화
-- [ ] `internal/ipc`: `shmipc-go` Cgo / 공유 메모리(`/dev/shm`) 의존성 코드 제거 또는 비활성화
-- [ ] UDS 소켓 경로 표준화 (`/tmp/grove-*.sock` 또는 `$XDG_RUNTIME_DIR`)
-- [ ] Linux 및 macOS 모두 동일한 POSIX UDS 인터페이스로 단일화
-- [ ] Cgo 비활성화 환경(`CGO_ENABLED=0`) 크로스 컴파일 호환성 검증
-- [ ] `internal/ipc` 단위 테스트 및 벤치마크 수행 (`go test -race ./internal/ipc/...`)
+### [ ] 1.1 `shmipc-go` 무복사 공유메모리 가속 유지 및 Hertz Gateway IPC 옵션 고도화
+- [ ] Linux 환경에서 `shmipc-go` 제로카피 공유 메모리 IPC 지속 지원 및 안정화 (`--enable-shmipc`, `--transport=shmipc`)
+- [ ] Hertz Gateway ➔ 백엔드 Kitex RPC 클라이언트 간 `shmipc` 세션 매니저 연결 풀링 검증 및 튜닝
+- [ ] Hertz HTTP 서버 자체에 UDS/커스텀 리스너(`server.WithListener`) 바인딩 옵션 지원 검토 (Ingress ➔ Hertz 간 로컬 IPC 가속)
+- [ ] macOS/개발 환경: 무중단 자동 UDS 폴백(`transport_fallback.go`) 지속 보장 및 경고 로그 간소화
+- [ ] `internal/ipc` 리눅스/다윈 크로스 컴파일 및 레이스 컨디션 검증 (`go test -race ./internal/ipc/...`)
 
 ### [ ] 1.2 PocketBase 외부 의존 제거 및 Gateway 내장 Auth 통합
 - [ ] 메인 RDBMS(`internal/db/migrations`)에 `users` 및 `user_roles` 테이블 goose DDL 작성

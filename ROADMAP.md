@@ -21,9 +21,10 @@ SQLion 프로젝트의 성공 방정식(KISS, 불필요한 레이어 제거, 인
 ### 2.1 Subtractions (복잡도 제거 및 자립성 강화)
 *"아키텍처의 완성은 더 이상 더할 것이 없을 때가 아니라, 더 이상 뺄 것이 없을 때 이루어진다."*
 
-1. **POSIX Unix Domain Socket(UDS) 단일화 (`shmipc-go` 복잡도 제거)**
-   - 공유 메모리(`/dev/shm`) 무복사 IPC의 플랫폼 종속성, 커널 권한, 고아 메모리 누수 위험을 제거.
-   - 50~100µs 이하의 초저지연을 보장하는 표준 POSIX UDS로 통신망을 단일화하여 macOS와 Linux 전 환경에서 100% 동일한 실행 경로 유지.
+1. **`shmipc-go` 무복사 공유메모리 가속 유지 및 Hertz Gateway IPC 고도화**
+   - Linux 환경에서 `/dev/shm` 기반 Zero-Copy 무복사 IPC(`shmipc-go`)를 옵션 플래그(`--enable-shmipc`, `--transport=shmipc`)로 유지하여 초고성능 트랜잭션 대역폭 확보.
+   - Hertz Gateway 내부의 Kitex RPC 클라이언트 풀과 백엔드 서비스 간의 `shmipc` 통신 경로를 최적화하고, 필요 시 Hertz 서버 자체의 UDS/커스텀 리스너(`server.WithListener`) 옵션 확장.
+   - macOS 및 로컬 개발 환경에서는 POSIX UDS 및 Loopback TCP로 100% 안전하게 자동 폴백(Graceful Fallback)되도록 보장.
 2. **Gateway 내장 Auth 엔진 확립 (`PocketBase` 외부 의존 제거)**
    - 별도 SQLite 프로세스로 분리되어 있던 계정/인증 데이터를 메인 RDBMS(PostgreSQL/MariaDB)의 `users` 테이블로 단일화.
    - Argon2id 해싱 및 자체 JWT 발급/검증을 Gateway 내부에 내장하여 외부 프로세스 단일 실패점(SPOF) 및 컨테이너 오버헤드 1개 완전 삭제.
@@ -115,8 +116,8 @@ SQLion 프로젝트의 성공 방정식(KISS, 불필요한 레이어 제거, 인
 
 ### Milestone 2: Simplicity & Enterprise Resilience (현재 진행 단계)
 - **목표**: 불필요한 외부 의존성을 걷어내어 시스템을 가볍게 만들고, 주문 취소 및 회계 역분개 등 실패 복구 체계를 완비.
-- **Phase 2A (Subtractions - 복잡도 제거)**:
-  - `internal/ipc`: Linux/macOS POSIX UDS 일원화 (`shmipc-go` 복잡 레이어 제거).
+- **Phase 2A (Subtractions & Transport Optimization)**:
+  - `internal/ipc`: Linux `shmipc-go` 무복사 공유메모리 가속 유지 및 macOS UDS 자동 폴백 안정화.
   - `gateway/middleware`: 메인 DB 기반 Argon2id + JWT 내장 인증 구축 (PocketBase 컨테이너 퇴역).
   - `gateway`: 로컬 개발 시 Hertz 직접 바인딩으로 Traefik 상시 전진 배치 축소.
 - **Phase 2B (Additions - 엔터프라이즈 정합성)**:
