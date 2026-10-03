@@ -29,6 +29,25 @@ func TestBuildTraefikTags(t *testing.T) {
 	}
 }
 
+func TestBuildTraefikTags_Root(t *testing.T) {
+	tags := registry.BuildTraefikTags("grove-gateway", "/", 8080)
+	expected := []string{
+		"traefik.enable=true",
+		"traefik.http.routers.grove_gateway.rule=PathPrefix(`/`)",
+		"traefik.http.routers.grove_gateway.entrypoints=web",
+		"traefik.http.services.grove-gateway.loadbalancer.server.port=8080",
+	}
+
+	if len(tags) != len(expected) {
+		t.Fatalf("expected %d tags, got %d", len(expected), len(tags))
+	}
+	for i, tag := range tags {
+		if tag != expected[i] {
+			t.Errorf("tag[%d]: expected %q, got %q", i, expected[i], tag)
+		}
+	}
+}
+
 func TestConsulRegistry_Lifecycle(t *testing.T) {
 	// Probe whether Consul is running
 	client := http.Client{Timeout: 500 * time.Millisecond}

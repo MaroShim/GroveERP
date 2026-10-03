@@ -25,10 +25,11 @@
 - [ ] `cmd/grove`: `grove dev` 관리 대상에서 `pocketbase` 컨테이너 제외
 - [ ] `gateway/middleware/auth_test.go`: 내장 인증 단위/통합 테스트 작성
 
-### [ ] 1.3 로컬 Ingress 단순화 (Hertz Gateway 직접 수용)
-- [ ] 로컬 개발 환경(`APP_ENV=local`) 시 Hertz Gateway가 직접 `:8080` 포트 수용 확인
-- [ ] Traefik 구동 여부와 관계없이 게이트웨이 및 대시보드가 정상 작동하도록 독립성 보장
-- [ ] Traefik은 Nomad 대규모 클러스터 배포 환경 전용 매니페스트로 역할 축소
+### [x] 1.3 로컬 Ingress 단순화 (Hertz Gateway 직접 수용)
+- [x] 로컬 개발 환경(`APP_ENV=local` / 기본 설정) 시 Hertz Gateway가 직접 `:8080` 포트 수용 및 Direct Ingress 엔드포인트 출력
+- [x] Traefik 구동 여부와 관계없이 게이트웨이 및 대시보드가 정상 작동하도록 독립성 보장
+- [x] Traefik은 `docker-compose.yml`에서 `profiles: ["ingress"]`로 분리하여 로컬 포트 충돌 방지 및 Nomad 전용 매니페스트로 축소
+- [x] `grove dev up` 시 기본 7대 컨테이너만 기동하며, `--ingress` 플래그로 필요 시에만 선택적 가동 가능
 
 ---
 

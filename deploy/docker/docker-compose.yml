@@ -85,11 +85,13 @@ services:
     networks:
       - grove-net
 
-  # 6. Traefik v3 (Edge Ingress Router & Load Balancer)
+  # 6. Traefik v3 (Edge Ingress Router & Load Balancer - Optional Ingress Profile)
   traefik:
     image: traefik:v3.0
     container_name: grove-traefik
     restart: unless-stopped
+    profiles:
+      - ingress
     command:
       - "--log.level=INFO"
       - "--api.insecure=true"

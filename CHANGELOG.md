@@ -5,8 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+- **Direct Hertz Ingress & Traefik Profile Isolation (`deploy/docker`, `cmd/grove`)**:
+  - Relegated Traefik to an optional `profiles: ["ingress"]` in `deploy/docker/docker-compose.yml`, eliminating local port 80 conflicts and permission barriers on macOS/Linux.
+  - Updated `grove dev up` to run 7 core containers by default, with `--ingress` flag support for optional edge router testing.
+  - Enabled direct Hertz Gateway HTTP ingress on `:8080` for dashboard, REST API, Swagger, and health endpoints with zero proxy overhead.
+  - Added unit test suite `internal/deploy/dev_test.go` and verified root Traefik tag resolution in `internal/registry`.
+
 ### Planned
-- **Phase 2A (Subtractions)**: POSIX Unix Domain Socket (UDS) standardization, Gateway internal auth (PocketBase retirement), direct Hertz ingress.
+- **Phase 2A (Subtractions)**: Gateway internal auth (PocketBase retirement).
 - **Phase 2B (Hardening)**: Saga order cancellation & reversal accounting journal, WORM immutable ledger, hermetic in-memory test harness (`grove test --hermetic`).
 
 ---

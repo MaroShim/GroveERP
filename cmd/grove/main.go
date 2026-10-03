@@ -227,11 +227,13 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	h := server.Default(server.WithHostPorts(addr))
 	router.RegisterRoutes(h, b)
 
-	fmt.Printf("[Grove] Hertz API Gateway listening on http://localhost:%s\n", port)
+	fmt.Printf("[Grove] Hertz API Gateway listening on http://localhost:%s (Direct Ingress)\n", port)
 	fmt.Println("[Grove] Endpoints:")
-	fmt.Println("  - Health:  GET  /livez, GET /readyz")
-	fmt.Println("  - Catalog: GET  /api/products, POST /api/products, GET /api/products/:id")
-	fmt.Println("  - Orders:  POST /api/orders, GET /api/orders/:id")
+	fmt.Println("  - Health:    GET  /livez, GET /readyz")
+	fmt.Println("  - Dashboard: GET  /dashboard, GET /")
+	fmt.Println("  - Swagger:   GET  /swagger")
+	fmt.Println("  - Catalog:   GET  /api/products, POST /api/products, GET /api/products/:id")
+	fmt.Println("  - Orders:    POST /api/orders, GET /api/orders/:id")
 	fmt.Println("------------------------------------------------------------------")
 
 	go func() {
@@ -250,7 +252,7 @@ func registerGatewayWithConsul(consulURL, serviceHost, port string) func() {
 	}
 	reg := registry.NewConsulRegistry(consulURL)
 	svcID := fmt.Sprintf("grove-gateway-%d", portInt)
-	tags := registry.BuildTraefikTags("grove-gateway", "/api", portInt)
+	tags := registry.BuildTraefikTags("grove-gateway", "/", portInt)
 
 	svcReg := registry.ServiceRegistration{
 		ID:      svcID,
@@ -362,7 +364,14 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 		h := server.Default(server.WithHostPorts(":" + port))
 		router.RegisterRoutes(h, b)
-		fmt.Printf("[Grove Gateway] Listening on http://localhost:%s (IPC transport=%s)\n", port, prodCli.Transport)
+		fmt.Printf("[Grove Gateway] Listening on http://localhost:%s (Direct Ingress, IPC transport=%s)\n", port, prodCli.Transport)
+		fmt.Println("[Grove Gateway] Endpoints:")
+		fmt.Println("  - Health:    GET  /livez, GET /readyz")
+		fmt.Println("  - Dashboard: GET  /dashboard, GET /")
+		fmt.Println("  - Swagger:   GET  /swagger")
+		fmt.Println("  - Catalog:   GET  /api/products, POST /api/products, GET /api/products/:id")
+		fmt.Println("  - Orders:    POST /api/orders, GET /api/orders/:id")
+		fmt.Println("------------------------------------------------------------------")
 		h.Spin()
 
 	case "product":
@@ -742,6 +751,7 @@ func handleDevCli(args []string) {
 	sub := args[0]
 	devCmd := flag.NewFlagSet("dev "+sub, flag.ExitOnError)
 	composeFlag := devCmd.String("compose-file", "", "Custom path to docker-compose.yml")
+	ingressFlag := devCmd.Bool("ingress", false, "Include optional edge Ingress router (Traefik)")
 	_ = devCmd.Parse(args[1:])
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -749,8 +759,14 @@ func handleDevCli(args []string) {
 
 	switch sub {
 	case "up":
-		fmt.Println("[Grove Dev] Starting local infrastructure (Postgres, MariaDB, Valkey, NATS, Consul, Traefik, PocketBase, Jaeger)...")
-		out, err := deploy.DevUp(ctx, *composeFlag)
+		var profiles []string
+		if *ingressFlag {
+			profiles = append(profiles, "ingress")
+			fmt.Println("[Grove Dev] Starting local infrastructure with edge Ingress (Postgres, MariaDB, Valkey, NATS, Consul, Traefik, PocketBase, Jaeger)...")
+		} else {
+			fmt.Println("[Grove Dev] Starting local infrastructure (Postgres, MariaDB, Valkey, NATS, Consul, PocketBase, Jaeger)...")
+		}
+		out, err := deploy.DevUp(ctx, *composeFlag, profiles...)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error starting infrastructure: %v\n", err)
 			os.Exit(1)
@@ -760,8 +776,12 @@ func handleDevCli(args []string) {
 		status, _ := deploy.DevStatus(ctx, *composeFlag)
 		fmt.Println(status)
 	case "down":
+		var profiles []string
+		if *ingressFlag {
+			profiles = append(profiles, "ingress")
+		}
 		fmt.Println("[Grove Dev] Stopping local infrastructure...")
-		out, err := deploy.DevDown(ctx, *composeFlag)
+		out, err := deploy.DevDown(ctx, *composeFlag, profiles...)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error stopping infrastructure: %v\n", err)
 			os.Exit(1)

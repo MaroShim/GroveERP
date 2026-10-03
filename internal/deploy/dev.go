@@ -37,13 +37,21 @@ func ResolveComposeFile(customPath string) (string, error) {
 }
 
 // DevUp starts the local infrastructure containers and checks their readiness.
-func DevUp(ctx context.Context, composeFile string) (string, error) {
+func DevUp(ctx context.Context, composeFile string, profiles ...string) (string, error) {
 	file, err := ResolveComposeFile(composeFile)
 	if err != nil {
 		return "", err
 	}
 
-	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", file, "up", "-d")
+	args := []string{"compose", "-f", file}
+	for _, p := range profiles {
+		if p != "" {
+			args = append(args, "--profile", p)
+		}
+	}
+	args = append(args, "up", "-d")
+
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -55,13 +63,21 @@ func DevUp(ctx context.Context, composeFile string) (string, error) {
 }
 
 // DevDown halts and removes the local infrastructure containers.
-func DevDown(ctx context.Context, composeFile string) (string, error) {
+func DevDown(ctx context.Context, composeFile string, profiles ...string) (string, error) {
 	file, err := ResolveComposeFile(composeFile)
 	if err != nil {
 		return "", err
 	}
 
-	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", file, "down")
+	args := []string{"compose", "-f", file}
+	for _, p := range profiles {
+		if p != "" {
+			args = append(args, "--profile", p)
+		}
+	}
+	args = append(args, "down")
+
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
