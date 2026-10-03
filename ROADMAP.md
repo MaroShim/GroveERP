@@ -46,16 +46,20 @@ SQLion 프로젝트의 성공 방정식(KISS, 불필요한 레이어 제거, 인
 
 ---
 
-## 3. Product & Engineering Milestones
+## 3. Product & Engineering Milestones Overview
 
 ```text
 +--------------------------------------------------------------------------+
 | Milestone 1: The Backbone Core (COMPLETED)                               |
-| - Hybrid Bridge (In-Memory vs Kitex RPC)                                 |
-| - Rule 13 High-Throughput Engineering (ULID, Sonic, Outbox)               |
-| - Multi-call Binary Architecture (bin/grove)                             |
-| - Live Dashboard Panels ([INV.04], [ACC.05])                             |
-| - Idempotent Seeder & Doctor CLI                                         |
+| - Single go.mod Monorepo & Multi-Call CLI Binary (bin/grove)             |
+| - Hybrid Bridge Routing (In-Memory 0ms vs Kitex RPC)                     |
+| - Rule 13 High-Throughput Principles (ULID, Single Atomic Outbox, Sonic) |
+| - Dual Storage SSOT (PostgreSQL & MariaDB via sqlc & goose //go:embed)   |
+| - Protobuf IDL SSOT (Simultaneous Kitex RPC & gRPC stub generation)      |
+| - Rueidis CSC L1/L2 Cache & Valkey Non-blocking Distributed Lock         |
+| - NATS JetStream Event-Driven Stock Reduction & Double-Entry Ledger      |
+| - Server-Driven Dashboard Panels ([INV.04] Inventory, [ACC.05] Ledger)   |
+| - Idempotent Seeder (grove dev seed) & Doctor CLI (grove doctor)         |
 +--------------------------------------------------------------------------+
                                     |
                                     v
@@ -63,68 +67,96 @@ SQLion 프로젝트의 성공 방정식(KISS, 불필요한 레이어 제거, 인
 | Milestone 2: Simplicity & Enterprise Resilience (CURRENT FOCUS)          |
 | - Phase 2A: Subtractions (POSIX UDS, Internal Auth, Direct Ingress)       |
 | - Phase 2B: Additions (Saga Compensation, WORM Ledger, Balancing Check)   |
-| - Phase 2C: Hermetic Test Harness (grove test --hermetic)                |
+| - Phase 2C: Hermetic Test Harness (grove test --hermetic) & Verification |
 +--------------------------------------------------------------------------+
                                     |
                                     v
 +--------------------------------------------------------------------------+
-| Milestone 3: Advanced Domain Expansion (NEXT STAGE)                      |
-| - Safety Stock Threshold & Automated Restock Trigger                     |
-| - Asynchronous Notification Worker (Email/Webhook with DLQ)              |
-| - B2B Customer Management & Credit Limit Control                         |
-| - Dual Storage (MariaDB) Parity Automated Test Suite                     |
+| Milestone 3: Advanced Domain Expansion & Enterprise Modules (NEXT STAGE) |
+| - B2B Customer & Vendor Management & Credit Limit Control                |
+| - Safety Stock Thresholds & Automated Restock Triggers                   |
+| - Async Notification Worker (Email/Webhook Dispatcher with DLQ)          |
+| - Multi-Currency & Real-Time Tax Calculation Engine (VAT, Sales Tax)     |
+| - Batch Ingestion & Export Engine (Bulk CSV/Excel for Catalog/Ledger)    |
+| - Dual Storage (MariaDB) 100% Parity Automated Test Suite                |
 +--------------------------------------------------------------------------+
                                     |
                                     v
 +--------------------------------------------------------------------------+
-| Milestone 4: Production Scale & Cloud-Native Mesh (FUTURE)               |
-| - HashiCorp Nomad Multi-Node Cluster Orchestration                       |
+| Milestone 4: Production Scale, Multi-Tenancy & Analytics (FUTURE)        |
+| - Multi-Tenant Schema Isolation & Row-Level Security (RLS)               |
+| - Cloud Orchestration: HashiCorp Nomad & Kubernetes (Helm / Kustomize)   |
 | - Dynamic Traffic Routing with Traefik & Consul Service Mesh             |
 | - Production OpenTelemetry / Jaeger / Prometheus Observability           |
+| - Secondary Event Streaming (Kafka / Redpanda CDC)                       |
+| - ClickHouse Analytical Store for Real-Time Financial BI Cubes           |
+| - eBPF-Powered Kernel-Level Microservice Network Monitoring              |
 +--------------------------------------------------------------------------+
 ```
 
 ---
 
-## 4. Milestone Breakdown Details
+## 4. Comprehensive Milestone Breakdown
 
 ### Milestone 1: The Backbone Core (완료)
-- **달성 목표**: 단일 트랜잭션 슬라이스(주문 ➔ 재고 선점 ➔ 아웃박스 ➔ NATS ➔ 분개장 생성) 완성 및 실시간 대시보드 시각화.
+- **달성 목표**: 단일 트랜잭션 수직 슬라이스(주문 ➔ 재고 선점 ➔ 아웃박스 ➔ NATS ➔ 분개장 생성) 완성 및 실시간 대시보드 시각화.
 - **주요 결과물**:
-  - `gateway/web`: htmx 기반 실시간 재고 수불부 및 복식부기 원장 패널.
+  - `cmd/grove`: 멀티콜 단일 바이너리(`bin/grove`) 아키텍처 안착 (`doc/MULTI_CALL_BINARY_PATTERN.md`).
+  - `internal/bridge`: 인메모리 0ms와 분산 RPC를 투명 전환하는 하이브리드 라우팅 브릿지.
+  - `internal/id`: 단조 증가 ULID(`ord_`, `inv_`, `evt_`, `je_`, `jl_`)로 RDBMS B-Tree 파편화 원천 제거.
+  - `internal/db`: `sqlc` 멀티 엔진(PostgreSQL, MariaDB) 및 goose `//go:embed` 스키마 마이그레이션.
+  - `internal/cache`: Rueidis CSC L1 메모리 캐시(0ms 룩업) 및 Valkey 분산 락.
+  - `internal/event`: 단일 원자적 `CreateWithOutbox` 트랜잭션 및 NATS JetStream 배치 디스패처.
+  - `gateway/web`: Pure HTML5 + htmx 기반 실시간 재고 수불부(`[INV.04]`) 및 복식부기 원장(`[ACC.05]`) 패널.
   - `internal/db/seeder.go`: 1초 만에 멱등하게 초기 데이터를 주입하는 `grove dev seed`.
   - `internal/doctor/doctor.go`: 9대 포트 및 툴체인을 점검하는 `grove doctor`.
-  - `doc/MULTI_CALL_BINARY_PATTERN.md`: 단일 바이너리 통합 아키텍처 백서.
+  - `gateway/handler/swagger.go`: OpenAPI 3.0 스펙 및 Swagger UI 내장 서빙.
+  - `deploy/docker/docker-compose.yml`: 로컬 개발용 8대 인프라 컨테이너 스택 정의.
 
 ### Milestone 2: Simplicity & Enterprise Resilience (현재 진행 단계)
 - **목표**: 불필요한 외부 의존성을 걷어내어 시스템을 가볍게 만들고, 주문 취소 및 회계 역분개 등 실패 복구 체계를 완비.
-- **핵심 과제**:
-  - `internal/ipc`: Linux/macOS POSIX UDS 일원화.
-  - `gateway/middleware`: 메인 DB 기반 Argon2id + JWT 내장 인증 구축 (PocketBase 퇴역).
+- **Phase 2A (Subtractions - 복잡도 제거)**:
+  - `internal/ipc`: Linux/macOS POSIX UDS 일원화 (`shmipc-go` 복잡 레이어 제거).
+  - `gateway/middleware`: 메인 DB 기반 Argon2id + JWT 내장 인증 구축 (PocketBase 컨테이너 퇴역).
+  - `gateway`: 로컬 개발 시 Hertz 직접 바인딩으로 Traefik 상시 전진 배치 축소.
+- **Phase 2B (Additions - 엔터프라이즈 정합성)**:
   - `services/order`: `POST /api/orders/:id/cancel` 보상 트랜잭션 오케스트레이션.
-  - `services/billing`: WORM 불변 회계 원장 및 대차평균 엄격 검증.
-  - `cmd/grove`: 외부 컨테이너 없이 1초 검증 가능한 `grove test --hermetic`.
+  - `services/inventory`: `InventoryBridge.ReleaseStock`을 통한 재고 원상 복구.
+  - `services/billing`: 매출 상쇄 역분개 전표(`4100 Dr` / `1100 Cr`) 원자적 발행 및 WORM 불변 회계 원장 강제.
+  - `services/billing`: `DebitSum == CreditSum` 대차평균 엄격 검증 어설션.
+- **Phase 2C (Verification & Testing)**:
+  - `cmd/grove`: 외부 컨테이너 없이 1초 검증 가능한 `grove test --hermetic` 인메모리 하네스.
+  - 실제 7대 로컬 컨테이너 환경(`grove dev up`) 기반 라이브 스모크 테스트.
+  - MariaDB(`DB_DRIVER=mariadb`) 100% 기능 패리티 검증.
+  - Jaeger APM 분산 추적 Waterfall 렌더링 점검.
 
-### Milestone 3: Advanced Domain Expansion (차기 도메인 확장)
-- **목표**: 실제 B2B 비즈니스 운영에 필요한 심화 도메인 규칙 추가.
+### Milestone 3: Advanced Domain Expansion & Enterprise Modules (차기 도메인 확장)
+- **목표**: 실제 엔터프라이즈 B2B 비즈니스 운영에 필요한 심화 도메인 규칙 및 배치 모듈 구현.
 - **핵심 과제**:
-  - 재고 안전재고 임계치(`safety_stock_threshold`) 경보 및 자동 발주 트리거.
-  - 비동기 알림 워커(이메일/슬랙/웹훅 발송, 지수 백오프, DLQ).
-  - B2B 거래처(Customer) 관리 및 외상 매출 한도(Credit Limit) 초과 시 주문 거절 로직.
-  - MariaDB(`DB_DRIVER=mariadb`) 100% 기능 패리티 자동화 테스트.
+  - **B2B 거래처(Customer) & 공급사(Vendor) 관리**: 거래처 마스터 및 외상 매출 한도(Credit Limit) 초과 시 주문 거절 로직.
+  - **안전재고 임계치 & 자동 보충 발주**: 품목별 `safety_stock_threshold` 도달 시 NATS `inventory.low_stock` 이벤트 발행 및 원클릭 입고.
+  - **비동기 백그라운드 알림 워커**: 과거 `MS2`의 결손 과제였던 `email-worker` 공식 구현 (주문 확인서/송장 발송, 지수 백오프, DLQ).
+  - **다중 통화(Multi-Currency) & 세무 계산 엔진**: VAT, 판매세, 실시간 환율 변환 및 복수 통화 전표 지원.
+  - **대용량 배치 데이터 수입/수출(Batch Ingestion)**: 카탈로그 및 원장 데이터 Bulk CSV/Excel 고속 처리 엔진.
+  - **듀얼 스토리지 자동화 테스트 스위트**: MariaDB 엔진에 대한 CI 상시 회귀 테스트 파이프라인.
 
-### Milestone 4: Production Scale & Cloud-Native Mesh (장기 운영 및 배포)
-- **목표**: 무중단 대규모 트래픽 분산 처리 및 클라우드 인프라 오케스트레이션.
+### Milestone 4: Production Scale, Multi-Tenancy & Analytics (장기 운영 및 분석)
+- **목표**: 무중단 대규모 트래픽 분산 처리, 멀티 테넌시 보안 격리 및 분석 인프라 연동.
 - **핵심 과제**:
-  - Nomad HCL 잡 스펙 최적화 및 롤링 배포/카나리 배포 파이프라인.
-  - Traefik + Consul Service Mesh 기반 고가용성 동적 라우팅.
-  - 분산 추적(Jaeger) 및 메트릭(Prometheus) 모니터링 대시보드 연동.
+  - **멀티 테넌트 스키마 격리**: 테넌트별 테넌트 ID 파티셔닝 또는 RDBMS Row-Level Security(RLS) 적용.
+  - **클라우드 오케스트레이션**: HashiCorp Nomad HCL 스펙 최적화 및 Kubernetes (Helm / Kustomize) 매니페스트 제공.
+  - **인프라 서비스 메시**: Traefik + Consul Service Mesh 기반 고가용성 동적 라우팅 및 mTLS.
+  - **프로덕션 옵저버빌리티**: OpenTelemetry / Jaeger / Prometheus / Grafana 대시보드 템플릿 제공.
+  - **데이터 레이크 CDC 스트리밍**: Kafka / Redpanda 보조 이벤트 싱크를 통한 변경 데이터 캡처(CDC).
+  - **ClickHouse 실시간 재무 분석 스토어**: 대규모 트랜잭션 집계 및 실시간 재무 BI 큐브 쿼리 가속.
+  - **eBPF 기반 커널 레벨 네트워크 모니터링**: 마이크로서비스 간 IPC 지연 및 네트워크 패킷 커널 프로파일링.
 
 ---
 
 ## 5. Document Relations & Governance
 
-- **전략적 로드맵 (Why & What)**: [`ROADMAP.md`](file:///Users/maro/Projects/grove/ROADMAP.md) (본 문서)
+- **전략적 로드맵 (Why & What & Milestones)**: [`ROADMAP.md`](file:///Users/maro/Projects/grove/ROADMAP.md) (본 문서 - 단일 진실 공급원 SSOT)
 - **실행형 태스크 체크리스트 (Action Items)**: [`TODO.md`](file:///Users/maro/Projects/grove/TODO.md)
-- **기술적 맥락 및 문제해결 핸드북**: [`notes/ENGINEERING_CONTEXT.md`](file:///Users/maro/Projects/grove/notes/ENGINEERING_CONTEXT.md), [`notes/PITFALLS_AND_TRICKS.md`](file:///Users/maro/Projects/grove/notes/PITFALLS_AND_TRICKS.md)
+- **엔지니어링 맥락 및 문제해결 핸드북**: [`notes/ENGINEERING_CONTEXT.md`](file:///Users/maro/Projects/grove/notes/ENGINEERING_CONTEXT.md), [`notes/PITFALLS_AND_TRICKS.md`](file:///Users/maro/Projects/grove/notes/PITFALLS_AND_TRICKS.md)
+- **아키텍처 결정 기록**: [`doc/ADR.md`](file:///Users/maro/Projects/grove/doc/ADR.md)
 - **변경 이력 관리**: [`CHANGELOG.md`](file:///Users/maro/Projects/grove/CHANGELOG.md)

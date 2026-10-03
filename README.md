@@ -192,7 +192,7 @@ Comprehensive architecture specifications, standards, and playbooks are availabl
 - [Data Dictionary](doc/DATA_DICTIONARY.md): Complete schema documentation for dual relational engines.
 - [Security & Threat Model](doc/SECURITY.md): PocketBase IdP isolation, defense-in-depth, and container hardening.
 - [High Availability & Resilience](doc/HIGH_AVAILABILITY.md): 4-tier timeout hierarchy, graceful shutdown, and circuit breaking.
-- [Product Roadmap](doc/ROADMAP.md): Multi-phase evolution from core backbone to enterprise multi-tenant ERP.
+- [Product Roadmap](ROADMAP.md): Multi-phase evolution from core backbone to enterprise multi-tenant ERP.
 - [Troubleshooting Playbook](doc/TROUBLESHOOTING.md): Actionable remediation playbooks for common operational failures.
 
 ---
