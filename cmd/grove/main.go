@@ -18,6 +18,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"grove/gateway/router"
+	"grove/internal/benchmark"
 	"grove/internal/bridge"
 	"grove/internal/db"
 	"grove/internal/deploy"
@@ -66,6 +67,8 @@ func main() {
 		handleDevCli(os.Args[2:])
 	case "doctor", "--doctor":
 		handleDoctorCli(os.Args[2:])
+	case "bench", "--bench":
+		handleBenchCli(os.Args[2:])
 	case "help", "--help", "-h":
 		printUsage()
 	default:
@@ -88,8 +91,9 @@ func printUsage() {
 	fmt.Println("  db seed       Inject idempotent demo catalog, stock, and double-entry ledger data")
 	fmt.Println("  idl gen       Generate Kitex RPC and gRPC stubs from Protobuf SSOT")
 	fmt.Println("  deploy        Deploy Grove platform to HashiCorp Nomad cluster (Rule 12)")
-	fmt.Println("  dev           Manage local infrastructure (up, down, status, seed)")
+	fmt.Println("  dev           Manage local infrastructure (up, down, status, seed, bench)")
 	fmt.Println("  doctor        Self-diagnostic verification of toolchain, ports, and health (Rule 28)")
+	fmt.Println("  bench         Execute live end-to-end transactional latency benchmark")
 	fmt.Println("  help          Show help information")
 }
 
@@ -797,10 +801,31 @@ func handleDevCli(args []string) {
 		fmt.Println(status)
 	case "seed":
 		handleSeedCli(args[1:])
+	case "bench":
+		handleBenchCli(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown subcommand for 'grove dev': %s (available: up, down, status, seed)\n", sub)
+		fmt.Fprintf(os.Stderr, "Unknown subcommand for 'grove dev': %s (available: up, down, status, seed, bench)\n", sub)
 		os.Exit(1)
 	}
+}
+
+func handleBenchCli(args []string) {
+	benchCmd := flag.NewFlagSet("bench", flag.ExitOnError)
+	targetURL := benchCmd.String("url", "http://localhost:8080", "Target Grove Gateway base URL")
+	timeout := benchCmd.Duration("timeout", 15*time.Second, "Benchmark execution timeout")
+	_ = benchCmd.Parse(args)
+
+	fmt.Printf("[Grove Bench] Executing end-to-end transactional latency benchmark against %s...\n", *targetURL)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+
+	res, err := benchmark.RunLiveBenchmark(ctx, *targetURL)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Benchmark failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Print(benchmark.FormatBenchmarkReport(res))
 }
 
 func handleSeedCli(args []string) {

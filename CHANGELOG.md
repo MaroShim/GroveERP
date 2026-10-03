@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Completed live smoke verification across 7 core containers (Postgres, MariaDB, Valkey, NATS, Consul, PocketBase, Jaeger) with 100% health pass in `grove doctor`.
   - Added `ListRecent` to `OrderRepository` across PostgreSQL and MariaDB drivers, enabling the web mission control dashboard to render all recent orders across customers.
   - Executed live end-to-end transaction test: order creation ➔ outbox event dispatch ➔ NATS JetStream ➔ stock deduction & balanced double-entry accounting ledger generation.
+- **End-to-End Latency Benchmark Runner & Documentation (`grove bench`, `doc/BENCHMARK.md`)**:
+  - Implemented `internal/benchmark/bench.go` and CLI commands `grove bench` and `grove dev bench` measuring microsecond/millisecond latencies across gateway probes, catalog lookups, atomic order transactions, and asynchronous NATS ledger settlement.
+  - Recorded official benchmark scorecard and 48-bit monotonic ULID timing breakdown in `doc/BENCHMARK.md` establishing sub-300ms total transaction settlement.
 
 ### Planned
 - **Phase 2A (Subtractions)**: Gateway internal auth (PocketBase retirement).
