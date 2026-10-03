@@ -1,76 +1,124 @@
-# Grove Architecture Refinement & Evolution Backlog (`TODO.md`)
+# Grove Task Backlog & Execution Checklist (`TODO.md`)
 
-> **프로젝트 모토**: Grow services together  
-> **핵심 아키텍처 철학**: Develop as a Monolith, Deploy as Microservices  
-> **엔지니어링 원칙**: Radical KISS, Zero External Dependencies, Deletion-First (SQLion 성공 방정식 계승)
-
----
-
-## 1. Subtractions: 복잡도 제거 및 자립성 강화 (과감히 뺄 것)
-
-> *"아키텍처의 완성은 더 이상 더할 것이 없을 때가 아니라, 더 이상 뺄 것이 없을 때 이루어진다."*
-
-- [ ] **1.1 `shmipc-go` 복잡도 제거 ➔ POSIX 표준 Unix Domain Socket(UDS) 일원화**
-  - **배경**: Linux 공유 메모리(`/dev/shm`) 무복사 IPC는 커널 권한, 고아 메모리 누수, macOS 이원화(UDS 폴백) 등 취약 지점이 많음. 현대 OS의 UDS는 이미 50~100µs 이하의 초저지연을 제공함.
-  - **작업 내용**:
-    - [ ] `internal/ipc`: 복잡한 `shmipc-go` Cgo 레이어 제거 또는 비활성화.
-    - [ ] Linux와 macOS 모두 동일하게 POSIX 표준 Unix Domain Socket(UDS) 경로로 일원화.
-    - [ ] 크로스 플랫폼 단일 코드베이스 유지 및 빌드 안정성 100% 확보.
-
-- [ ] **1.2 `PocketBase` 외부 프로세스 의존 ➔ Gateway 내부 JWT/Argon2id 내장 Auth 통합**
-  - **배경**: 계정/인증 데이터가 외부 PocketBase(SQLite 파일)에 분리되어 있어 이중 스토리지 백업 및 프로세스 단일 실패점(SPOF) 유발. 메인 RDBMS(Postgres/MariaDB) 중심의 단일 SSOT 확립 필요.
-  - **작업 내용**:
-    - [ ] 메인 RDBMS에 `users` 및 `user_roles` 테이블 DDL 마이그레이션 추가.
-    - [ ] `gateway/middleware`: PocketBase HTTP 통신 대신 메인 DB 연동 Argon2id 비밀번호 해싱 및 자체 JWT 토큰 서명/검증 모듈 내장.
-    - [ ] 외부 PocketBase 컨테이너 의존성 및 docker-compose 서비스 제거 (외부 컨테이너 1개 완전 삭제).
-
-- [ ] **1.3 이중 프록시(Traefik) 상시 전진 배치 단순화 ➔ Hertz Ingress 직접 수용**
-  - **배경**: Netpoll 기반 CloudWeGo Hertz 자체가 수십만 동시 접속을 수용하는 고성능 HTTP 리버스 프록시/게이트웨이임. 로컬 및 단일 클러스터에서 Traefik 상시 전진 배치는 불필요한 홉(Hop) 유발.
-  - **작업 내용**:
-    - [ ] 로컬 및 소규모 배포 환경에서는 Hertz Gateway가 80/443 포트를 직접 수용하도록 구성.
-    - [ ] Traefik은 Nomad 대규모 멀티노드 클러스터 배포 시의 '선택적 인프라 애드온'으로 재정의.
+> **상위 전략 문서**: [`ROADMAP.md`](file:///Users/maro/Projects/grove/ROADMAP.md)  
+> **엔지니어링 원칙**: Radical KISS, Deletion-First, 100% Hermetic Test Pass (`go test -race ./...`)  
+> **규칙 안내**: 작업 완료 시 해당 항목의 체크박스(`[ ]` ➔ `[x]`)를 갱신합니다.
 
 ---
 
-## 2. Additions: 엔터프라이즈 ERP 코어 기둥 강화 (단단하게 더할 것)
+## 1. Phase 2A: Architectural Subtractions (KISS & 복잡도 제거)
 
-> *"분산 ERP에서 정상 흐름(Happy Path)은 20%에 불과하며, 실패 시 롤백과 원장 불변성이 80%를 지배한다."*
+### [ ] 1.1 `shmipc-go` 제거 및 POSIX Unix Domain Socket(UDS) 일원화
+- [ ] `internal/ipc`: `shmipc-go` Cgo / 공유 메모리(`/dev/shm`) 의존성 코드 제거 또는 비활성화
+- [ ] UDS 소켓 경로 표준화 (`/tmp/grove-*.sock` 또는 `$XDG_RUNTIME_DIR`)
+- [ ] Linux 및 macOS 모두 동일한 POSIX UDS 인터페이스로 단일화
+- [ ] Cgo 비활성화 환경(`CGO_ENABLED=0`) 크로스 컴파일 호환성 검증
+- [ ] `internal/ipc` 단위 테스트 및 벤치마크 수행 (`go test -race ./internal/ipc/...`)
 
-- [ ] **2.1 분산 보상 트랜잭션 엔진 (Saga Compensation Orchestrator)**
-  - **배경**: 현재 주문 생성 성공 흐름만 존재. 결제 실패, 재고 부족, 고객 변심 취소 시 시스템 전체 상태를 원복하는 보상 트랜잭션 뼈대 필수.
-  - **작업 내용**:
-    - [ ] `POST /api/orders/:id/cancel` 및 대시보드 주문 취소 API 추가.
-    - [ ] 재고 보상: `InventoryBridge.ReleaseStock` 호출로 선점/차감 재고 원상 복구.
-    - [ ] 회계 역분개: 기존 매출 전표를 상쇄하는 역분개 전표(`4100 상품매출 Dr` / `1100 매출채권 Cr`) 원자적 자동 생성.
-    - [ ] NATS JetStream `order.cancelled` 이벤트 발행 및 컨슈머 상태 갱신.
+### [ ] 1.2 PocketBase 외부 의존 제거 및 Gateway 내장 Auth 통합
+- [ ] 메인 RDBMS(`internal/db/migrations`)에 `users` 및 `user_roles` 테이블 goose DDL 작성
+- [ ] `sqlc.yaml`에 `users` 쿼리 추가 및 pgx/mysql 코드 생성 (`grove db generate` or `sqlc generate`)
+- [ ] `gateway/middleware`: Argon2id 패스워드 해싱 및 비밀번호 검증 모듈 구현
+- [ ] `gateway/middleware`: 자체 JWT (HS256/RS256) 토큰 발급 및 서명 검증 미들웨어 구현
+- [ ] `gateway/handler`: `/api/auth/login`, `/api/auth/refresh`, `/api/auth/me` 엔드포인트 구현
+- [ ] `deploy/docker/docker-compose.yml`: `pocketbase` 서비스 정의 제거 (컨테이너 1개 감축)
+- [ ] `cmd/grove`: `grove dev` 관리 대상에서 `pocketbase` 컨테이너 제외
+- [ ] `gateway/middleware/auth_test.go`: 내장 인증 단위/통합 테스트 작성
 
-- [ ] **2.2 회계 원장 절대적 불변성(WORM: Write Once, Read Many) & 대차평균 제약 강제**
-  - **배경**: ERP의 심장인 회계 분개장(`journal_entries`, `journal_lines`)은 한 번 기록되면 물리적으로 절대 수정/삭제될 수 없는 불변 장부여야 함.
-  - **작업 내용**:
-    - [ ] DDL 및 Repository 계층에서 `journal_*` 테이블에 대한 `UPDATE`/`DELETE` 시도 원천 차단 (오직 `INSERT`만 허용).
-    - [ ] 전표 생성 함수(`CreateJournal`) 진입 시 `DebitSum == CreditSum` 대차평균 1원 단위 어설션 검증 엄격화.
-    - [ ] 장부 수정 요구 시 오직 '역분개 전표(Reversal Entry)' 신규 발행을 통해서만 잔액을 조정하는 업무 불변식 강제.
-
-- [ ] **2.3 완전 무결 인메모리 E2E 하네스 (`grove test --hermetic`)**
-  - **배경**: SQLion이 강력했던 이유는 외부 데몬 없이 메모리 위에서 1초 만에 전체 파이프라인을 검증할 수 있었기 때문임. Docker 컨테이너 없이도 전체 트랜잭션을 초고속 검증하는 하네스 필요.
-  - **작업 내용**:
-    - [ ] 모놀리스 인메모리 브릿지 + 모의 NATS 이벤트 버스를 결합한 단일 프로세스 초고속 E2E 테스트 스위트 구축.
-    - [ ] `make test-hermetic` 또는 `grove test --hermetic`으로 단 1초 만에 주문 ➔ 재고 ➔ 결제 ➔ 분개장 전체 체인 검증.
+### [ ] 1.3 로컬 Ingress 단순화 (Hertz Gateway 직접 수용)
+- [ ] 로컬 개발 환경(`APP_ENV=local`) 시 Hertz Gateway가 직접 `:8080` 포트 수용 확인
+- [ ] Traefik 구동 여부와 관계없이 게이트웨이 및 대시보드가 정상 작동하도록 독립성 보장
+- [ ] Traefik은 Nomad 대규모 클러스터 배포 환경 전용 매니페스트로 역할 축소
 
 ---
 
-## 3. Operations & Domain Enrichment (Milestone 2 연계 백로그)
+## 2. Phase 2B: Enterprise Transaction & Ledger Hardening (엔터프라이즈 정합성)
 
-- [ ] **3.1 실제 로컬 인프라(`grove dev up`) 8대 컨테이너 기반 실기 E2E 스모크 테스트**
-  - [ ] `grove dev up` ➔ `grove db migrate` ➔ `grove dev seed` ➔ `grove run --mode=monolith` 실기동.
-  - [ ] 웹 대시보드(`:8080`)에서 주문 1건 실행 후 NATS JetStream ➔ 재고 차감 ➔ 분개장 반영 실측.
-- [ ] **3.2 듀얼 스토리지 MariaDB 패리티 점검 (`DB_DRIVER=mariadb`)**
-  - [ ] MariaDB 컨테이너 기반 마이그레이션, 시딩, `CreateWithOutbox` 원자적 쓰기 동작 일치 검증.
-- [ ] **3.3 분산 추적(OpenTelemetry & Jaeger) 실시간 시각화 확인**
-  - [ ] `http://localhost:16686` (Jaeger UI)에서 Gateway ➔ RPC ➔ DB Span Waterfall 폭포수 렌더링 확인.
-- [ ] **3.4 안전재고 알림 및 자동 보충 발주 (Low-Stock Alert & Restock)**
-  - [ ] 품목별 안전재고 하한선 도달 시 NATS `inventory.low_stock` 이벤트 발행 및 대시보드 경보 배지 점등.
-- [ ] **3.5 비동기 백그라운드 알림 워커 (Email/Webhook Dispatcher)**
-  - [ ] 레거시 MS2의 결손 과제였던 `email-worker` 공식 구현 및 지수 백오프/DLQ 재시도 연동.
-- [ ] **3.6 Customer(거래처) 마스터 연동 및 여신 한도(Credit Limit) 통제**
-  - [ ] 거래처 미수금 잔액 실시간 대조 및 여신 한도 초과 시 주문 승인 거절(`400 Credit Limit Exceeded`).
+### [ ] 2.1 분산 보상 트랜잭션 오케스트레이터 (Saga Compensation)
+- [ ] `gateway/handler`: 주문 취소 엔드포인트 `POST /api/orders/:id/cancel` 추가
+- [ ] `services/order`: 주문 상태 전이 검증 (`PENDING` or `CONFIRMED` ➔ `CANCELLED`, 이미 취소/완료된 주문 거절)
+- [ ] `services/inventory`: 선점/차감 재고 복원 RPC/브릿지 구현 (`InventoryBridge.ReleaseStock`)
+- [ ] `services/billing`: 기존 매출 전표 상쇄용 역분개 전표(`4100 상품매출 Dr` / `1100 매출채권 Cr`) 원자적 생성
+- [ ] NATS JetStream: `order.cancelled` 이벤트 토픽 발행 및 각 서비스 비동기 보상 이벤트 리스너 연동
+- [ ] 웹 대시보드(`gateway/web`): 주문 목록 테이블에 [주문 취소] 버튼 및 실시간 상태 변경(htmx) 연동
+- [ ] 주문 취소 및 보상 트랜잭션 E2E 테스트 작성
+
+### [ ] 2.2 회계 원장 절대적 불변성(WORM) 및 대차평균 엄격 강제
+- [ ] DDL 레벨 제약: `journal_entries` 및 `journal_lines` 테이블에 대한 `UPDATE`/`DELETE` 금지 트리거/룰 검토
+- [ ] Repository 계층: `BillingRepository` 인터페이스에서 `UpdateJournalEntry`, `DeleteJournalEntry` 제거 및 원천 차단
+- [ ] `services/billing`: `CreateJournalEntry` 진입 시 `DebitSum == CreditSum` 대차평균 일치 assertion 검증 엄격화 (불일치 시 `ErrUnbalancedJournalEntry` 반환)
+- [ ] 장부 수정 요구 시 오직 신규 '역분개 전표(Reversal Entry)' 발행을 통해서만 가능하도록 강제
+- [ ] 대차 불일치 전표 생성 시도시 차단되는 단위 테스트 작성 (`services/billing/...`)
+
+### [ ] 2.3 완전 무결 인메모리 E2E 하네스 (`grove test --hermetic`)
+- [ ] `cmd/grove`: `grove test --hermetic` CLI 서브커맨드 추가
+- [ ] Docker 컨테이너(DB, Redis, NATS) 없이 순수 Go 메모리(Mock/In-Memory) 위에서 동작하는 E2E 러너 구축
+- [ ] 주문 생성 ➔ 재고 선점 ➔ 아웃박스 발행 ➔ NATS 수신 ➔ 실재고 차감 ➔ 분개장 생성의 1회 왕복을 1초 내에 검증
+- [ ] CI 파이프라인(`make test-hermetic`)에 편입하여 외부 인프라 없는 고속 회귀 테스트 보장
+
+---
+
+## 3. Phase 2C: Live Verification & Quality Assurance (실기 검증)
+
+### [ ] 3.1 로컬 인프라 실기동 라이브 스모크 테스트
+- [ ] `grove dev up`으로 7대 컨테이너(Consul, Valkey, Postgres, MariaDB, NATS, Traefik, Jaeger) 기동 확인
+- [ ] `grove doctor` 실행하여 모든 포트 상태 `[OK]` 확인
+- [ ] `grove db migrate --driver=postgres` 실행하여 최신 DDL 적용 확인
+- [ ] `grove dev seed` 실행하여 5종 상품, 재고, 제네시스 전표 멱등 주입 확인
+- [ ] `grove run --mode=monolith` 실행 후 브라우저 `http://localhost:8080/dashboard` 접속
+- [ ] UI에서 신규 주문 1건 실행 ➔ htmx 폴링으로 재고 차감 및 분개장 실시간 렌더링 확인
+
+### [ ] 3.2 듀얼 스토리지 MariaDB 패리티 검증
+- [ ] `DB_DRIVER=mariadb` 환경변수 설정
+- [ ] `grove db migrate --driver=mariadb` 마이그레이션 정상 실행 확인
+- [ ] `grove dev seed` 데모 데이터 주입 정상 실행 확인
+- [ ] `CreateWithOutbox` 단일 트랜잭션 정상 커밋 및 NATS 전파 검증
+
+### [ ] 3.3 OpenTelemetry & Jaeger 분산 추적 시각화 점검
+- [ ] `grove run --mode=monolith --enable-tracer` 실행
+- [ ] API 호출 및 대시보드 주문 실행 후 `http://localhost:16686` (Jaeger UI) 접속
+- [ ] Gateway ➔ Kitex RPC ➔ DB 계층 간 Trace ID 및 Span Waterfall 연결 상태 점검
+
+---
+
+## 4. Phase 3: Advanced Domain Expansion (차기 도메인 기능)
+
+### [ ] 4.1 안전재고 알림 및 자동 보충 발주 (Low-Stock Alert & Restock)
+- [ ] `inventory` 테이블에 `safety_stock_threshold` 컬럼 추가
+- [ ] 재고 차감 시 가용 재고가 임계치 미만일 경우 NATS `inventory.low_stock` 이벤트 발행
+- [ ] 웹 대시보드 `[INV.04]` 패널에 `[WARNING: REORDER NEEDED]` 배지 점등
+- [ ] 관리자 화면에서 원클릭 입고/발주 처리 버튼(`POST /api/inventory/:id/restock`) 구현
+
+### [ ] 4.2 비동기 백그라운드 알림 워커 (Email/Webhook Dispatcher)
+- [ ] NATS JetStream의 `order.created`, `order.cancelled` 컨슈머 워커 프로세스 구현
+- [ ] 알림 발송 실패 시 최대 3회 지수 백오프(Exponential Backoff) 재시도 로직
+- [ ] 최종 실패 메시지를 보관하는 DLQ(Dead Letter Queue) 구축 및 모니터링 로그 출력
+
+### [ ] 4.3 B2B 거래처(Customer) 관리 및 여신 한도(Credit Limit) 통제
+- [ ] `customers` 테이블 DDL 및 Repository 인터페이스 정의
+- [ ] 거래처별 여신 한도(`credit_limit`) 및 현재 미수금 잔액(`outstanding_balance`) 관리
+- [ ] 주문 승인 단계에서 `outstanding_balance + order_amount > credit_limit` 검사
+- [ ] 여신 한도 초과 시 `400 Credit Limit Exceeded` 거절 및 사유 반환
+
+---
+
+## 5. Completed Tasks History (완료된 작업 목록)
+
+- [x] **멀티콜 바이너리 아키텍처 구축**: `bin/grove` 단일 바이너리로 모놀리스, RPC 서비스, DB 도구 통합
+- [x] **Rule 13 고성능 엔지니어링 7대 원칙 적용**:
+  - [x] 단조 증가 ULID(`internal/id`: `ord_`, `inv_`, `evt_`, `je_`, `jl_`) SSOT
+  - [x] `CreateWithOutbox` 단일 원자적 `BEGIN...COMMIT` 트랜잭션
+  - [x] Bytedance Sonic SIMD JSON 직렬화 일원화
+  - [x] Uber Zap 구조화 로깅 및 `trace_id` 결합
+  - [x] 대시보드 5초 폴링 대응 3초 슬라이딩 윈도우 인메모리 캐시
+  - [x] Valkey Non-blocking 타이머 분산 락 및 Rueidis L1 CSC 0ms 룩업
+- [x] **대시보드 실시간 관측성 확장**:
+  - [x] `[INV.04] Live Inventory Stock Levels` 실시간 수불부 패널
+  - [x] `[ACC.05] Double-Entry Accounting Ledger` 복식부기 원장 패널
+- [x] **원클릭 데모 데이터 멱등 주입기**: `grove dev seed` 및 `grove db seed`
+- [x] **환경 자가진단 엔진**: `grove doctor` (9대 핵심 포트 및 툴체인 실시간 진단)
+- [x] **아키텍처 문서 및 엔지니어링 인계 노트 완비**:
+  - [x] `README.md` 및 Apache 2.0 `LICENSE`
+  - [x] `doc/MULTI_CALL_BINARY_PATTERN.md`
+  - [x] `notes/` 4대 핸드북 (`ENGINEERING_CONTEXT.md`, `PITFALLS_AND_TRICKS.md`, `REFACTORING_AND_ROADMAP.md`, `README.md`)
+  - [x] 레거시 `MS2` 명칭 표준화
