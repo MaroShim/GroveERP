@@ -85,6 +85,7 @@ SQLion 프로젝트의 성공 방정식(KISS, 불필요한 레이어 제거, 인
                                     v
 +--------------------------------------------------------------------------+
 | Milestone 4: Production Scale, Multi-Tenancy & Analytics (FUTURE)        |
+| - Traffic Surge Scale-Up: Read Replica, Lua Atomic Counter, LISTEN/NOTIFY|
 | - Multi-Tenant Schema Isolation & Row-Level Security (RLS)               |
 | - Cloud Orchestration: HashiCorp Nomad & Kubernetes (Helm / Kustomize)   |
 | - Dynamic Traffic Routing with Traefik & Consul Service Mesh             |
@@ -144,6 +145,10 @@ SQLion 프로젝트의 성공 방정식(KISS, 불필요한 레이어 제거, 인
 ### Milestone 4: Production Scale, Multi-Tenancy & Analytics (장기 운영 및 분석)
 - **목표**: 무중단 대규모 트래픽 분산 처리, 멀티 테넌시 보안 격리 및 분석 인프라 연동.
 - **핵심 과제**:
+  - **트래픽 폭증 시 3단계 고속 확장 전략 (Traffic Surge Scale-Up Strategy)**:
+    1. **조회 분산 (Read Replica Pool)**: PostgreSQL Master-Replica 풀 연동으로 게이트웨이 및 대시보드 대량 조회 부하를 읽기 전용 복제본으로 분기 (100,000+ QPS 확보).
+    2. **초고속 핫딜 재고 선점 엔진 (Valkey Lua Atomic Counter)**: 대규모 동시 주문 시 단일 품목 분산 락(Spin-lock/대기) 경합을 배제하고, Redis Lua 스크립트 기반 원자적 `DECRBY`로 사전 차감 후 비동기 RDBMS 영속화 (~10,000 TPS 도달).
+    3. **초저지연 Outbox 푸시 (PostgreSQL LISTEN / NOTIFY)**: 100~200ms 주기 폴링 방식을 DB 레벨 이벤트 푸시 또는 Debezium CDC로 고도화하여 E2E 완결 지연 시간을 250ms에서 50ms 미만으로 극소화.
   - **멀티 테넌트 스키마 격리**: 테넌트별 테넌트 ID 파티셔닝 또는 RDBMS Row-Level Security(RLS) 적용.
   - **클라우드 오케스트레이션**: HashiCorp Nomad HCL 스펙 최적화 및 Kubernetes (Helm / Kustomize) 매니페스트 제공.
   - **인프라 서비스 메시**: Traefik + Consul Service Mesh 기반 고가용성 동적 라우팅 및 mTLS.

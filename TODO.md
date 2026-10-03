@@ -104,7 +104,30 @@
 
 ---
 
-## 5. Completed Tasks History (완료된 작업 목록)
+## 5. Phase 4: Production Scale & Traffic Surge Hardening (트래픽 폭증 및 대규모 확장)
+
+### [ ] 5.1 RDBMS 조회 분산 및 Read Replica 라우팅
+- [ ] `DatabaseConfig`에 `ReadReplicaURLs` 목록 및 라운드로빈 커넥션 풀 지원 추가
+- [ ] Repository 조회(`Find`, `List`) 쿼리를 Read Replica로 분기하고 쓰기(`Create`, `Update`)는 Master로 분리 라우팅
+- [ ] Rueidis Client-Side Caching (CSC) L1 캐시 무효화 이벤트 브로드캐스트 검증 (100,000+ QPS 확보)
+
+### [ ] 5.2 초고속 핫딜 재고 선점 엔진 (Valkey Lua Atomic `DECRBY`)
+- [ ] 한정판/특가 상품 등 단일 품목 경합 시 분산 락(Spin-lock/대기) 병목 해소를 위한 Redis Lua 스크립트 작성
+- [ ] Redis Lua 스크립트로 인메모리 재고 원자적 검사 및 차감(`stock >= qty ? DECRBY : ERR`) 구현 (~10,000 TPS)
+- [ ] 선점 성공 분에 한해 비동기 Outbox 큐로 이관하여 RDBMS `inventory` 실원장에 일괄 반영
+
+### [ ] 5.3 초저지연 Outbox 푸시 파이프라인 (PostgreSQL `LISTEN / NOTIFY`)
+- [ ] `outbox_events` 테이블 삽입 시 `pg_notify('outbox_channel', id)` 트리거 추가
+- [ ] Outbox 디스패처에 PostgreSQL `LISTEN` 커넥션 리스너를 결합하여 이벤트 발생 즉시 NATS 스트리밍
+- [ ] 기존 100~200ms 폴링 대기시간을 제거하고 E2E 거래 종결 지연을 250ms에서 50ms 미만으로 단축
+
+### [ ] 5.4 대규모 주문 분산 파티셔닝 / 샤딩 검토
+- [ ] `orders` 및 `outbox_events` 테이블의 월별/연도별 Range 파티셔닝 DDL 작성
+- [ ] 테넌트/지역 기반 샤딩 키 설계 및 샤딩 프록시 호환성 검토
+
+---
+
+## 6. Completed Tasks History (완료된 작업 목록)
 
 - [x] **멀티콜 바이너리 아키텍처 구축**: `bin/grove` 단일 바이너리로 모놀리스, RPC 서비스, DB 도구 통합
 - [x] **Rule 13 고성능 엔지니어링 7대 원칙 적용**:
