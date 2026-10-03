@@ -5,6 +5,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Planned
+- **Phase 2A (Subtractions)**: POSIX Unix Domain Socket (UDS) standardization, Gateway internal auth (PocketBase retirement), direct Hertz ingress.
+- **Phase 2B (Hardening)**: Saga order cancellation & reversal accounting journal, WORM immutable ledger, hermetic in-memory test harness (`grove test --hermetic`).
+
+---
+
+## [0.4.0] - 2026-10-03
+
+### Added
+- **Engineering Context & Handover Knowledge Base (`notes/`)**:
+  - Established persistent engineering context and handover knowledge base in `notes/` following SQLion handover standards:
+    - `notes/README.md`: Directory overview and quick onboarding guide for new machines and AI agents.
+    - `notes/ENGINEERING_CONTEXT.md`: Comprehensive rationale for architectural choices (single binary, hybrid bridge, CloudWeGo, single go.mod, Dual SSOT, monotonic ULID) and negative knowledge from rejected alternatives.
+    - `notes/PITFALLS_AND_TRICKS.md`: Practical engineering landmines, sandbox network isolation workarounds, Protobuf IDL synchronization, and double-entry balancing invariants.
+    - `notes/REFACTORING_AND_ROADMAP.md`: Handover history, pre-domain inspection checklists, and Milestone 2 domain feature candidates.
+- **Strategic Roadmap & Execution Checklist Separation (`ROADMAP.md`, `TODO.md`)**:
+  - Authored root [`ROADMAP.md`](ROADMAP.md) detailing high-level architectural vision, Subtractions (UDS IPC, in-house Auth, direct ingress) and Additions (Saga compensation, WORM immutable ledger, hermetic test harness), and 4-milestone roadmap.
+  - Reorganized root [`TODO.md`](TODO.md) into a clean, developer-centric actionable checklist format (`- [ ]`, `- [x]`) broken down into Phase 2A (Subtractions), Phase 2B (Hardening), Phase 2C (Verification), and Phase 3 (Domain Enrichment).
+  - Consolidated `doc/ROADMAP.md` into the root [`ROADMAP.md`](ROADMAP.md) as a single source of truth (SSOT), integrating enterprise domain modules (multi-currency, batch import, safety stock) and cloud-native scaling (multi-tenant RLS, Kafka CDC, ClickHouse BI cubes).
+  - Configured `doc/ROADMAP.md` and `README.md` to redirect directly to the consolidated root roadmap.
+
+### Changed
+- **Legacy Reference Standardization (`MS2`)**:
+  - Standardized all legacy project references across documentation, notes, and ADRs to `MS2` (the foundational origin project), clarifying that `MS2-mac` and `MS2-byte` were exploratory branches.
+- **Documentation Verification Rules**:
+  - Documented explicit exemption in `notes/ENGINEERING_CONTEXT.md` that pure documentation (`.md`) edits without code or configuration changes bypass the 3-step build and test pipeline.
+
+---
+
+## [0.3.0] - 2026-09-23
+
 ### Added
 - **Live Inventory Stock Levels & Double-Entry Accounting Ledger Panels (`gateway/web`)**:
   - `[INV.04] Live Inventory Stock Levels`: Real-time stock visibility panel with item ID, total stock, reserved, and available quantities powered by Rueidis CSC L1 caching and 5-second htmx polling.
@@ -19,33 +50,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Self-Diagnostic Health Verification Engine (`grove doctor`, Rule 28)**:
   - Implemented `internal/doctor/doctor.go` with automated probes across Go 1.22+ runtime, Docker daemon, Protobuf (`protoc`), Kitex RPC generator, and Buf toolchains.
   - Added live port probing across 9 core infrastructure endpoints (`:8080`, `:5432`, `:3306`, `:6379`, `:4222`, `:8500`, `:8090`, `:16686`, `:4317`).
-- **Official Project Documentation & Open-Source Licensing (`README.md`, `LICENSE`)**:
-  - Authored comprehensive official `README.md` including ASCII hybrid bridge topology, 3-minute quickstart guide, 15-port local infrastructure matrix, and CLI workflow reference.
-  - Added official Apache License 2.0 (`LICENSE`).
-- **Engineering Context & Handover Knowledge Base (`notes/`)**:
-  - Created `notes/README.md`, `notes/ENGINEERING_CONTEXT.md`, `notes/PITFALLS_AND_TRICKS.md`, and `notes/REFACTORING_AND_ROADMAP.md` following SQLion handover standards.
-  - Documented core invariants (Multi-call binary, Hybrid bridge, Single go.mod, CloudWeGo, Dual SSOT, Monotonic ULID), negative knowledge (discarded multiple binaries, MsgPack caching), code landmines (sandbox loopback isolation, Protobuf SSOT), pre-domain inspection checklist, and Milestone 2 domain backlog.
-- **Strategic Roadmap & Execution Checklist Separation & Consolidation (`ROADMAP.md`, `TODO.md`)**:
-  - Consolidated `doc/ROADMAP.md` into root [`ROADMAP.md`](ROADMAP.md) as a comprehensive single source of truth (SSOT), integrating enterprise domain modules (multi-currency, batch import, safety stock) and cloud-native scaling (multi-tenant RLS, Kafka CDC, ClickHouse BI cubes).
-  - Configured `doc/ROADMAP.md` and `README.md` to redirect directly to the consolidated root roadmap.
-  - Reorganized root [`TODO.md`](TODO.md) into a clean, developer-centric actionable checklist format (`- [ ]`, `- [x]`) broken down into Phase 2A (Subtractions), Phase 2B (Hardening), Phase 2C (Verification), and Phase 3 (Domain Enrichment).
-- **Legacy Reference Standardization (`MS2`)**:
-  - Unified all legacy project references across `notes/` and `doc/` to `MS2` (the foundational origin project), clarifying that `MS2-mac` and `MS2-byte` were exploratory branches.
-
-
-
-
-  - `doc/ADR.md`: 15 Architecture Decision Records covering Hybrid Bridge (0ms vs RPC), CloudWeGo (Hertz & Kitex), Dual Storage (PostgreSQL & MariaDB), Protobuf SSOT, PocketBase IdP, Transactional Outbox, NATS JetStream, Rueidis CSC, Valkey Lock, shmipc-go IPC, and htmx UI.
-  - `doc/ARCHITECTURE.md`: Complete system architecture specification, ASCII topology diagrams, 5-step order transaction flow, and technology stack inventory.
-  - `doc/MULTI_CALL_BINARY_PATTERN.md`: Architecture guide and historical lessons learned on the single multi-call binary pattern vs multiple binary fragmentation.
-  - `doc/OPERATIONS.md`: 15-port mapping matrix, Docker Compose local infra (`grove dev`), database migrations, Nomad cluster deployment, and self-diagnostics (`grove doctor`).
-
-  - `doc/API_REFERENCE.md`: REST API specification, OpenAPI 3.0.3 paths, Swagger UI integration, and JWT RBAC security matrix.
-  - `doc/DATA_DICTIONARY.md`: Full relational schema data dictionary for `products`, `orders`, `order_items`, `outbox_events`, `inventory_transactions`, and double-entry accounting ledger (`journal_entries`, `journal_lines`).
-  - `doc/SECURITY.md`: Defense-in-depth model, PocketBase IdP isolation, non-root container security (`appuser:appgroup`), and threat mitigations.
-  - `doc/HIGH_AVAILABILITY.md`: Fault isolation philosophy, 4-tier layered timeout hierarchy, NATS/Valkey failure degradation, and RTO/RPO targets.
-  - `doc/ROADMAP.md`: Multi-milestone evolution roadmap from core backbone to enterprise multi-tenant cloud ERP.
-  - `doc/TROUBLESHOOTING.md`: Actionable diagnostic playbooks for port conflicts, migration stalls, outbox backpressure, and auth failures.
+- **Multi-Call Binary Architecture Documentation (`doc/MULTI_CALL_BINARY_PATTERN.md`)**:
+  - Authored comprehensive architectural guide and lessons learned on the single multi-call binary pattern vs multiple binary fragmentation.
+- **Official System Architecture Suite (`doc/`) & Open-Source Licensing (`README.md`, `LICENSE`)**:
+  - Authored official `README.md` and Apache 2.0 `LICENSE`.
+  - Established 10-document system architecture suite in `doc/`: `ADR.md` (15 ADRs), `ARCHITECTURE.md`, `OPERATIONS.md`, `API_REFERENCE.md`, `DATA_DICTIONARY.md`, `SECURITY.md`, `HIGH_AVAILABILITY.md`, and `TROUBLESHOOTING.md`.
 
 ---
 
@@ -60,10 +69,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - **Sliding-Window Metrics Caching**: Placed in-memory cache (`sync.RWMutex` with 3-second TTL) in dashboard status handler to eliminate database load from continuous 5-second htmx polling.
   - **Structured Logging Standard (`internal/logger`)**: Standardized on Uber Zap with `logger.WithContext(ctx)` for automatic `trace_id` and `span_id` correlation without memory allocations.
   - **Rueidis CSC L1 Cache Integration**: Connected Client-Side Caching (0ms RAM lookup) to inventory and product services for sub-millisecond stock and catalog queries.
+  - **Bytedance Sonic SIMD JSON Serialization**: Standardized REST response serialization and NATS JetStream event payload encoding on Sonic SIMD JSON.
 
 ---
 
-## [0.1.0] - 2026-09-15 (Milestone 1)
+## [0.1.0] - 2026-09-15
 
 ### Added
 - **Core Architecture & Hybrid Bridge Pattern**:
