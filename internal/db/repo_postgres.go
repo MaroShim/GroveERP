@@ -360,6 +360,25 @@ func (r *pgOrderRepo) GetByIdempotencyKey(ctx context.Context, key string) (*Ord
 	return toDomainOrder(row), nil
 }
 
+func (r *pgOrderRepo) ListRecent(ctx context.Context, limit, offset int32) ([]*Order, error) {
+	query := `SELECT id, customer_id, total_amount, status, created_at, created_by, updated_at, updated_by FROM orders ORDER BY created_at DESC LIMIT $1 OFFSET $2`
+	rows, err := r.pool.Query(ctx, query, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var res []*Order
+	for rows.Next() {
+		var o Order
+		if err := rows.Scan(&o.ID, &o.CustomerID, &o.TotalAmount, &o.Status, &o.CreatedAt, &o.CreatedBy, &o.UpdatedAt, &o.UpdatedBy); err != nil {
+			return nil, err
+		}
+		res = append(res, &o)
+	}
+	return res, rows.Err()
+}
+
 func (r *pgOrderRepo) ListByCustomer(ctx context.Context, customerID string, limit, offset int32) ([]*Order, error) {
 	rows, err := r.queries.ListOrdersByCustomer(ctx, postgres.ListOrdersByCustomerParams{
 		CustomerID: customerID,

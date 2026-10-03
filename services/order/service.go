@@ -139,20 +139,24 @@ func (s *Service) GetOrder(ctx context.Context, req *orderv1.GetOrderRequest) (*
 }
 
 func (s *Service) ListOrders(ctx context.Context, req *orderv1.ListOrdersRequest) (*orderv1.ListOrdersResponse, error) {
-	if req == nil || req.CustomerId == "" {
-		return nil, errors.New("customer_id is required")
-	}
-
 	limit := int32(20)
 	offset := int32(0)
-	if req.Limit > 0 {
-		limit = req.Limit
-	}
-	if req.Offset >= 0 {
-		offset = req.Offset
+	if req != nil {
+		if req.Limit > 0 {
+			limit = req.Limit
+		}
+		if req.Offset >= 0 {
+			offset = req.Offset
+		}
 	}
 
-	orders, err := s.orderRepo.ListByCustomer(ctx, req.CustomerId, limit, offset)
+	var orders []*db.Order
+	var err error
+	if req != nil && req.CustomerId != "" {
+		orders, err = s.orderRepo.ListByCustomer(ctx, req.CustomerId, limit, offset)
+	} else {
+		orders, err = s.orderRepo.ListRecent(ctx, limit, offset)
+	}
 	if err != nil {
 		return nil, err
 	}

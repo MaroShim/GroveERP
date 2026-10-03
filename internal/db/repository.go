@@ -53,6 +53,7 @@ type OrderRepository interface {
 	CreateWithOutbox(ctx context.Context, order *Order, items []*OrderItem, outbox *OutboxEvent) error
 	Get(ctx context.Context, id string) (*Order, error)
 	GetByIdempotencyKey(ctx context.Context, key string) (*Order, error)
+	ListRecent(ctx context.Context, limit, offset int32) ([]*Order, error)
 	ListByCustomer(ctx context.Context, customerID string, limit, offset int32) ([]*Order, error)
 	ListItems(ctx context.Context, orderID string) ([]*OrderItem, error)
 	UpdateStatus(ctx context.Context, id string, status string, updatedBy string) error

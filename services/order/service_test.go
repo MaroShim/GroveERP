@@ -66,6 +66,16 @@ func (m *mockOrderRepo) GetByIdempotencyKey(ctx context.Context, key string) (*d
 	return ord, nil
 }
 
+func (m *mockOrderRepo) ListRecent(ctx context.Context, limit, offset int32) ([]*db.Order, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var res []*db.Order
+	for _, ord := range m.orders {
+		res = append(res, ord)
+	}
+	return res, nil
+}
+
 func (m *mockOrderRepo) ListByCustomer(ctx context.Context, customerID string, limit, offset int32) ([]*db.Order, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -222,5 +232,35 @@ func TestOrderService_LiveDB(t *testing.T) {
 	}
 	if res1.Order.TotalAmount != 36000 {
 		t.Errorf("expected total 36000, got %d", res1.Order.TotalAmount)
+	}
+}
+
+func TestListOrders_RecentAndCustomer(t *testing.T) {
+	ctx := context.Background()
+	orderRepo := newMockOrderRepo()
+	outboxRepo := newMockOutboxRepo()
+	svc := NewService(orderRepo, outboxRepo)
+
+	// Create 2 orders for cust_a and 1 for cust_b
+	_ = orderRepo.Create(ctx, &db.Order{ID: "ord_1", CustomerID: "cust_a", TotalAmount: 1000, Status: "PENDING"}, nil)
+	_ = orderRepo.Create(ctx, &db.Order{ID: "ord_2", CustomerID: "cust_a", TotalAmount: 2000, Status: "PENDING"}, nil)
+	_ = orderRepo.Create(ctx, &db.Order{ID: "ord_3", CustomerID: "cust_b", TotalAmount: 3000, Status: "PENDING"}, nil)
+
+	// 1. List Recent (all orders when CustomerId is empty)
+	allRes, err := svc.ListOrders(ctx, &orderv1.ListOrdersRequest{Limit: 10})
+	if err != nil {
+		t.Fatalf("ListOrders recent failed: %v", err)
+	}
+	if len(allRes.Orders) != 3 {
+		t.Errorf("expected 3 recent orders, got %d", len(allRes.Orders))
+	}
+
+	// 2. List By Customer
+	custRes, err := svc.ListOrders(ctx, &orderv1.ListOrdersRequest{CustomerId: "cust_a", Limit: 10})
+	if err != nil {
+		t.Fatalf("ListOrders by customer failed: %v", err)
+	}
+	if len(custRes.Orders) != 2 {
+		t.Errorf("expected 2 orders for cust_a, got %d", len(custRes.Orders))
 	}
 }

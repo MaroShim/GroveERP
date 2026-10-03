@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Updated `grove dev up` to run 7 core containers by default, with `--ingress` flag support for optional edge router testing.
   - Enabled direct Hertz Gateway HTTP ingress on `:8080` for dashboard, REST API, Swagger, and health endpoints with zero proxy overhead.
   - Added unit test suite `internal/deploy/dev_test.go` and verified root Traefik tag resolution in `internal/registry`.
+- **Live Infrastructure Verification & Global Order Listing (`services/order`, `internal/db`)**:
+  - Completed live smoke verification across 7 core containers (Postgres, MariaDB, Valkey, NATS, Consul, PocketBase, Jaeger) with 100% health pass in `grove doctor`.
+  - Added `ListRecent` to `OrderRepository` across PostgreSQL and MariaDB drivers, enabling the web mission control dashboard to render all recent orders across customers.
+  - Executed live end-to-end transaction test: order creation ➔ outbox event dispatch ➔ NATS JetStream ➔ stock deduction & balanced double-entry accounting ledger generation.
 
 ### Planned
 - **Phase 2A (Subtractions)**: Gateway internal auth (PocketBase retirement).

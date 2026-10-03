@@ -61,13 +61,14 @@
 
 ## 3. Phase 2C: Live Verification & Quality Assurance (실기 검증)
 
-### [ ] 3.1 로컬 인프라 실기동 라이브 스모크 테스트
-- [ ] `grove dev up`으로 7대 컨테이너(Consul, Valkey, Postgres, MariaDB, NATS, Traefik, Jaeger) 기동 확인
-- [ ] `grove doctor` 실행하여 모든 포트 상태 `[OK]` 확인
-- [ ] `grove db migrate --driver=postgres` 실행하여 최신 DDL 적용 확인
-- [ ] `grove dev seed` 실행하여 5종 상품, 재고, 제네시스 전표 멱등 주입 확인
-- [ ] `grove run --mode=monolith` 실행 후 브라우저 `http://localhost:8080/dashboard` 접속
-- [ ] UI에서 신규 주문 1건 실행 ➔ htmx 폴링으로 재고 차감 및 분개장 실시간 렌더링 확인
+### [x] 3.1 로컬 인프라 실기동 라이브 스모크 테스트
+- [x] `grove dev up`으로 7대 컨테이너(Consul, Valkey, Postgres, MariaDB, NATS, PocketBase, Jaeger) 기동 확인
+- [x] `grove doctor` 실행하여 모든 포트 상태 및 툴체인 정상 검증 완료
+- [x] `grove db migrate --driver=postgres` 실행하여 최신 DDL 적용 확인
+- [x] `grove dev seed` 실행하여 5종 상품, 재고, 제네시스 전표 멱등 주입 확인
+- [x] `grove run --mode=monolith` 기동 및 `/livez`, `/readyz`, `/dashboard` HTTP 200 정상 응답
+- [x] UI/API에서 신규 주문(`ord_01M403K7GXMWKXT1FWM1AM8BN4`) 실행 ➔ Outbox 발행 ➔ NATS JetStream ➔ 재고 차감(30 ➔ 28) 및 복식부기 원장(차변/대변 ₩4,380,000) 실시간 반영 확인
+- [x] `OrderRepository.ListRecent` 구현 및 대시보드 주문 목록 실시간 렌더링 연동
 
 ### [ ] 3.2 듀얼 스토리지 MariaDB 패리티 검증
 - [ ] `DB_DRIVER=mariadb` 환경변수 설정

@@ -159,13 +159,17 @@ func checkPort(p PortProbe) DiagnosticItem {
 		}
 	}
 
-	// Not listening — can be normal if local container is down
+	remediation := "Run 'grove dev up' to start the local infrastructure container."
+	if p.Port == 8080 {
+		remediation = "Run 'grove run --mode=monolith' to start the gateway server."
+	}
+
 	return DiagnosticItem{
 		Category:    "Network Port",
 		Name:        fmt.Sprintf(":%d (%s)", p.Port, p.ServiceName),
 		Status:      StatusWarn,
 		Details:     fmt.Sprintf("INACTIVE / CLOSED (%s)", p.Description),
-		Remediation: "Run 'grove dev up' to start the local infrastructure container.",
+		Remediation: remediation,
 	}
 }
 
