@@ -19,7 +19,7 @@
   - 터미널 ANSI 컬러 리포트(`[OK]`, `[WARN]`, `[FAIL]`) 및 즉시 조치 가이드라인(`-> Fix: Run 'grove dev up'`) 제공.
 * **Step 4: 공식 패키징 & 멀티콜 단일 바이너리 아키텍처 문서화 (`153483a`, `0885fe4`)**:
   - 공식 Apache 2.0 `LICENSE` 및 고품질 `README.md` 작성.
-  - `doc/MULTI_CALL_BINARY_PATTERN.md`: 과거 `reference/MS2-byte`의 다중 바이너리 분리 실패 경험과 단일 멀티콜 바이너리 수렴 과정을 상세히 기록.
+  - `doc/MULTI_CALL_BINARY_PATTERN.md`: 과거 `MS2`의 다중 바이너리 분리 실패 경험과 단일 멀티콜 바이너리 수렴 과정을 상세히 기록.
 
 ### ② Rule 13 고성능 엔지니어링 7대 원칙 안착
 - 단조 증가 ULID(`internal/id`: `ord_`, `inv_`, `evt_`, `je_`, `jl_`)로 RDBMS B-Tree 파편화 원천 제거.
@@ -75,8 +75,9 @@
   - 대시보드 `[INV.04]`에 `[WARNING: REORDER NEEDED]` 배지 점등 및 원클릭 입고 버튼 제공.
 
 ### 3순위: 비동기 백그라운드 알림 워커 (Worker / Email Dispatcher)
-* **목표**: 과거 `reference/MS2-byte`의 결손 과제였던 `email-worker`의 공식 구현.
+* **목표**: 과거 `MS2` 프로젝트의 결손 과제였던 `email-worker`의 공식 구현.
 * **스펙**:
+
   - `order.created`, `billing.invoice_created` 이벤트를 구독하여 이메일/웹훅 비동기 발송.
   - 지수 백오프 및 DLQ(Dead Letter Queue) 재시도 보장.
 

@@ -8,7 +8,8 @@
 
 1. **[`ENGINEERING_CONTEXT.md`](ENGINEERING_CONTEXT.md)**
    - **핵심 아키텍처 불변식(Core Invariants)**: 왜 이 방식을 택했고 무엇을 의도적으로 배제(Spec-Out)했는가 (멀티콜 단일 바이너리, 하이브리드 브릿지, 단일 go.mod, CloudWeGo 스택, Dual SSOT, 단조 증가 ULID)
-   - **기각된 대안들의 뼈아픈 교훈(Negative Knowledge)**: `reference/MS2-byte`의 다중 바이너리 분리 실패, MsgPack 캐시 실험과 Sonic JSON 복귀, Go Fiber prefork 및 gRPC Connect의 한계
+   - **기각된 대안들의 뼈아픈 교훈(Negative Knowledge)**: `MS2`의 다중 바이너리 분리 실패, MsgPack 캐시 실험과 Sonic JSON 복귀, Go Fiber prefork 및 gRPC Connect의 한계
+
    - **사용자의 엔지니어링 철학 및 협업 규약**: 3단계 검증 파이프라인(Build ➔ Test `-race` ➔ Commit), 장식용 이모지 배제(Rule 19), KISS & YAGNI
 
 2. **[`PITFALLS_AND_TRICKS.md`](PITFALLS_AND_TRICKS.md)**

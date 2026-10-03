@@ -13,7 +13,7 @@
   - 실행 인자(`args`)에 따라 통합 모놀리스, 개별 Kitex RPC 데몬, DB 마이그레이터, 데모 시더, 닥터로 즉시 분기.
 * **배제(Spec-Out)된 것**: `cmd/order/main.go`, `cmd/inventory/main.go` 등 서비스별 개별 바이너리 분리 빌드.
 * **이유 & 맥락**:
-  - 과거 `reference/MS2-byte`에서 서비스마다 바이너리를 분리했다가 CI/CD 빌드 파이프라인 N배 폭증, 도커 이미지 파편화, 서비스 간 프로토콜 버전 불일치(Version Drift), 로컬 디버깅 피로감으로 심각한 고통을 겪었습니다.
+  - 과거 `MS2` 프로젝트에서 서비스마다 바이너리를 분리했다가 CI/CD 빌드 파이프라인 N배 폭증, 도커 이미지 파편화, 서비스 간 프로토콜 버전 불일치(Version Drift), 로컬 디버깅 피로감으로 심각한 고통을 겪었습니다.
   - Linux BusyBox, HashiCorp(Vault/Consul), Kubernetes Hyperkube처럼 단일 바이너리로 패키징하면 단 1회의 빌드로 모든 컴포넌트가 완성되며 단일 Alpine 도커 이미지 하나로 프로덕션 전체를 배포할 수 있습니다.
 
 ### ② 하이브리드 브릿지 패턴 (Develop as a Monolith, Deploy as Microservices)
@@ -49,7 +49,8 @@
 
 ## 2. 기각된 대안들의 뼈아픈 교훈 (Negative Knowledge)
 
-과거 프로젝트(`reference/MS2-byte`, `reference/MS2-mac`) 및 최근 작업에서 검토 후 명시적으로 기각된 대안들입니다. **새로운 AI 에이전트는 아래 항목을 재제안하지 마십시오.**
+과거 `MS2` 프로젝트 및 최근 작업에서 검토 후 명시적으로 기각된 대안들입니다. **새로운 AI 에이전트는 아래 항목을 재제안하지 마십시오.**
+
 
 1. **MsgPack 캐시 직렬화 엔진 교체 시도 ➔ 기각 (Sonic JSON 유지)**:
    - 과거 `README.txt` (2026.01.19): *"에효 msgpack은 제외하자. sonic을 믿고."*

@@ -25,6 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Engineering Context & Handover Knowledge Base (`notes/`)**:
   - Created `notes/README.md`, `notes/ENGINEERING_CONTEXT.md`, `notes/PITFALLS_AND_TRICKS.md`, and `notes/REFACTORING_AND_ROADMAP.md` following SQLion handover standards.
   - Documented core invariants (Multi-call binary, Hybrid bridge, Single go.mod, CloudWeGo, Dual SSOT, Monotonic ULID), negative knowledge (discarded multiple binaries, MsgPack caching), code landmines (sandbox loopback isolation, Protobuf SSOT), pre-domain inspection checklist, and Milestone 2 domain backlog.
+- **Legacy Reference Standardization (`MS2`)**:
+  - Unified all legacy project references across `notes/` and `doc/` to `MS2` (the foundational origin project), clarifying that `MS2-mac` and `MS2-byte` were exploratory branches.
+
 
 
 
