@@ -37,6 +37,9 @@ func TestFormatBenchmarkReport(t *testing.T) {
 	if !strings.Contains(report, "ord_test_123") {
 		t.Errorf("expected report to contain order ID, got %s", report)
 	}
+	if !strings.Contains(report, "Estimated Transaction Capacity (TPS)") {
+		t.Errorf("expected report to contain TPS section, got %s", report)
+	}
 	if !strings.Contains(report, "[EXCELLENT]") {
 		t.Errorf("expected report to contain EXCELLENT rating, got %s", report)
 	}
