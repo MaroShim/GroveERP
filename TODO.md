@@ -127,7 +127,46 @@
 
 ---
 
-## 6. Completed Tasks History (완료된 작업 목록)
+## 6. Phase 5: Performance Tuning (성능 튜닝)
+
+> 권장 진행 순서: 6.1 (측정 체계) ➔ 6.2 / 6.3 (Outbox) ➔ 6.4 ➔ 나머지. 모든 튜닝은 `grove bench` 전후 비교로 검증합니다.
+
+### [ ] 6.1 부하 측정 체계 보강 (`grove bench --concurrency`)
+- [ ] `grove bench`에 동시성 `--concurrency N` 및 지속 시간 `--duration T` 옵션 추가
+- [ ] p50 / p95 / p99 지연 시간 및 실측 TPS 출력 (현재 TPS는 `50 / latency` 계산식 추정치)
+- [ ] Outbox 백로그(`PENDING` 건수) 및 소진 시간 측정
+- [ ] 튜닝 전/후 결과를 `doc/BENCHMARK.md`에 기록
+
+### [ ] 6.2 Outbox 디스패처 처리량 개선
+- [ ] 현재 한계 확인: 폴링 500ms / 배치 50건 ➔ 이론상 최대 ~100 events/sec (문서의 5,000+ events/sec와 불일치)
+- [ ] 건별 `PublishMsg` 대신 `PublishAsync` + `PublishAsyncComplete` 파이프라이닝
+- [ ] 배치 크기 상향 (500~1,000) 및 설정 가능화
+- [ ] 배치가 가득 찬 경우 tick 대기 없이 즉시 재폴링 (적응형 폴링)
+- [ ] 단위 테스트 및 `grove bench`로 처리량 개선 검증
+
+### [ ] 6.3 Outbox 폴링 지연 단축
+- [ ] 폴링 주기 하향(50~100ms) 및 유휴 시 백오프
+- [ ] 이후 5.3 `LISTEN / NOTIFY` 푸시 방식과 연계
+- [ ] `doc/BENCHMARK.md`의 폴링 주기(100~200ms) 표기를 실제 기본값과 일치하도록 정정
+
+### [ ] 6.4 다중 인스턴스 안전성 (`FOR UPDATE SKIP LOCKED`)
+- [ ] `ListPending` 쿼리에 `FOR UPDATE SKIP LOCKED` 적용 (PostgreSQL / MariaDB 방언별)
+- [ ] 디스패처 다중 인스턴스 동시 구동 시 중복 발행 없음을 검증하는 테스트
+
+### [ ] 6.5 DB 풀 및 쓰기 경로 튜닝
+- [ ] 풀 크기(20 / 50 / 100) 부하 비교 후 기본값 재결정 (`internal/db/factory.go`)
+- [ ] `outbox_events` 부분 인덱스 (`WHERE status='PENDING'`) 추가 (goose 마이그레이션)
+- [ ] 발행 완료 행 주기적 정리(삭제 또는 파티션) 정책
+- [ ] 원장(Ledger) 쓰기에는 `synchronous_commit=off` 적용 금지 (정합성 우선) 및 문서화
+
+### [ ] 6.6 Go 런타임 및 직렬화 점검
+- [ ] 컨테이너 cgroup 제한에 맞춘 `GOMAXPROCS` 설정 (`automaxprocs`) 검토
+- [ ] `GOGC` / `GOMEMLIMIT` 영향 측정
+- [ ] 대상 배포 환경(amd64)에서 Sonic SIMD 가속 실제 활성화 여부 확인 (현재 arm64 개발 환경은 `encoding/json` 폴백 경고)
+
+---
+
+## 7. Completed Tasks History (완료된 작업 목록)
 
 - [x] **멀티콜 바이너리 아키텍처 구축**: `bin/grove` 단일 바이너리로 모놀리스, RPC 서비스, DB 도구 통합
 - [x] **Rule 13 고성능 엔지니어링 7대 원칙 적용**:
