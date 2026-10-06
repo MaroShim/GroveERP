@@ -132,10 +132,11 @@
 > 권장 진행 순서: 6.1 (측정 체계) ➔ 6.2 / 6.3 (Outbox) ➔ 6.4 ➔ 나머지. 모든 튜닝은 `grove bench` 전후 비교로 검증합니다.
 
 ### [ ] 6.1 부하 측정 체계 보강 (`grove bench --concurrency`)
-- [ ] `grove bench`에 동시성 `--concurrency N` 및 지속 시간 `--duration T` 옵션 추가
-- [ ] p50 / p95 / p99 지연 시간 및 실측 TPS 출력 (현재 TPS는 `50 / latency` 계산식 추정치)
-- [ ] Outbox 백로그(`PENDING` 건수) 및 소진 시간 측정
-- [ ] 튜닝 전/후 결과를 `doc/BENCHMARK.md`에 기록
+- [x] `grove bench`에 동시성 `--concurrency N` 및 지속 시간 `--duration T` 옵션 추가
+- [x] p50 / p95 / p99 지연 시간 및 실측 TPS 출력 (기존 단건 모드의 TPS는 계산식 추정치로 유지)
+- [x] 부하 종료 후 마지막 주문의 정산 완료까지 소요 시간(Backlog Drain) 측정
+- [ ] Outbox `PENDING` 건수 직접 조회 (HTTP 경유 불가, DB 접근 또는 관리 엔드포인트 필요)
+- [ ] 라이브 환경 기준선 측정 후 `doc/BENCHMARK.md`에 기록 (`grove run` 가동 상태에서 `grove bench --concurrency 50`)
 
 ### [ ] 6.2 Outbox 디스패처 처리량 개선
 - [ ] 현재 한계 확인: 폴링 500ms / 배치 50건 ➔ 이론상 최대 ~100 events/sec (문서의 5,000+ events/sec와 불일치)

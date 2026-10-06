@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Measured Load Benchmark (`grove bench --concurrency`, `internal/benchmark/load.go`)**:
+  - Added concurrent load mode (`--concurrency N --duration T --drain-timeout D`) reporting measured TPS, min/mean/p50/p95/p99/max latency, and failure counts instead of formula-based estimates.
+  - Added backlog drain measurement: time from load end until the last accepted order appears in the ledger.
+  - Bounded worker count (max 1024) and latency sample buffers; hermetic tests via `httptest`.
 - **Direct Hertz Ingress & Traefik Profile Isolation (`deploy/docker`, `cmd/grove`)**:
   - Relegated Traefik to an optional `profiles: ["ingress"]` in `deploy/docker/docker-compose.yml`, eliminating local port 80 conflicts and permission barriers on macOS/Linux.
   - Updated `grove dev up` to run 7 core containers by default, with `--ingress` flag support for optional edge router testing.

@@ -812,8 +812,24 @@ func handleDevCli(args []string) {
 func handleBenchCli(args []string) {
 	benchCmd := flag.NewFlagSet("bench", flag.ExitOnError)
 	targetURL := benchCmd.String("url", "http://localhost:8080", "Target Grove Gateway base URL")
-	timeout := benchCmd.Duration("timeout", 15*time.Second, "Benchmark execution timeout")
+	timeout := benchCmd.Duration("timeout", 15*time.Second, "Benchmark execution timeout (single-shot mode)")
+	concurrency := benchCmd.Int("concurrency", 0, "Concurrent workers; >0 enables measured load mode")
+	duration := benchCmd.Duration("duration", 10*time.Second, "Load phase duration (load mode)")
+	drain := benchCmd.Duration("drain-timeout", 30*time.Second, "Max wait for last order to settle after load (load mode)")
 	_ = benchCmd.Parse(args)
+
+	if *concurrency > 0 {
+		fmt.Printf("[Grove Bench] Load mode: %d workers for %s against %s...\n", *concurrency, *duration, *targetURL)
+		ctx, cancel := context.WithTimeout(context.Background(), *duration+*drain+10*time.Second)
+		defer cancel()
+		lres, err := benchmark.RunLoadBenchmark(ctx, *targetURL, *concurrency, *duration, *drain)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Load benchmark failed: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Print(benchmark.FormatLoadReport(lres))
+		return
+	}
 
 	fmt.Printf("[Grove Bench] Executing end-to-end transactional latency benchmark against %s...\n", *targetURL)
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
