@@ -62,7 +62,7 @@ func TestRunLoadBenchmark_Hermetic(t *testing.T) {
 		mu.Lock()
 		settled[id] = true
 		mu.Unlock()
-		fmt.Fprint(w, id)
+		fmt.Fprintf(w, "<table>ord_OLD1 ord_OLD2</table> Order %s dispatched successfully. Total: 1", id)
 	})
 	mux.HandleFunc("/dashboard/ledger", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -101,5 +101,26 @@ func TestRunLoadBenchmark_Hermetic(t *testing.T) {
 		if !strings.Contains(report, want) {
 			t.Errorf("report missing %q:\n%s", want, report)
 		}
+	}
+}
+
+func TestRunLoadBenchmark_RejectedOrdersCountAsFailed(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/dashboard/orders", func(w http.ResponseWriter, r *http.Request) {
+		// HTTP 200 with an error alert and a table that still lists old orders.
+		fmt.Fprint(w, "<table>ord_OLD1 ord_OLD2</table> Stock reservation rejected for x: insufficient inventory stock")
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	res, err := RunLoadBenchmark(context.Background(), srv.URL, 2, 100*time.Millisecond, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Success != 0 {
+		t.Errorf("rejected orders must not count as success, got %d", res.Success)
+	}
+	if res.Failed == 0 {
+		t.Error("expected failures to be counted")
 	}
 }

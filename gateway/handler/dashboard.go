@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"go.uber.org/zap"
 	"grove/internal/id"
+	"grove/internal/logger"
 
 	"grove/gateway/middleware"
 	"grove/gateway/web"
@@ -277,12 +279,27 @@ func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContex
 		operator = user.Email
 	}
 
-	// 2. Reserve stock (Backbone Step 3)
-	_, _ = h.bridge.Inventory().ReserveStock(ctx, &inventoryv1.ReserveStockRequest{
+	// 2. Reserve stock (Backbone Step 3). A failed reservation must reject the order;
+	// otherwise the fulfillment consumer has nothing to deduct and the event fails permanently.
+	resvRes, resvErr := h.bridge.Inventory().ReserveStock(ctx, &inventoryv1.ReserveStockRequest{
 		ItemId:   itemID,
 		Quantity: int32(qty),
 		Operator: operator,
 	})
+	if resvErr != nil || resvRes == nil || !resvRes.Success {
+		reason := "insufficient inventory stock"
+		if resvErr != nil {
+			reason = resvErr.Error()
+		} else if resvRes != nil && resvRes.ErrorMessage != "" {
+			reason = resvRes.ErrorMessage
+		}
+		orders := h.fetchOrders(ctx)
+		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+			Orders: orders,
+			Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Stock reservation rejected for %s: %s", itemID, reason)},
+		})
+		return
+	}
 
 	// 3. Persist Order with Outbox Event (Backbone Step 4 & 5)
 	idempotencyKey := id.NewWithPrefix("ik_")
@@ -305,6 +322,14 @@ func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContex
 
 	orders := h.fetchOrders(ctx)
 	if err != nil {
+		// Compensate: release the reservation taken above.
+		if _, relErr := h.bridge.Inventory().ReleaseStock(ctx, &inventoryv1.ReleaseStockRequest{
+			ItemId:   itemID,
+			Quantity: int32(qty),
+			Operator: "dashboard:compensation",
+		}); relErr != nil {
+			logger.WithContext(ctx).Error("failed to release stock after order failure", zap.String("item_id", itemID), zap.Error(relErr))
+		}
 		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
 			Orders: orders,
 			Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Order transaction failed: %v", err)},

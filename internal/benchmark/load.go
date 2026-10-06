@@ -21,7 +21,9 @@ const (
 	maxLatencySamples = 1_000_000
 )
 
-var orderIDRegex = regexp.MustCompile(`ord_[0-9A-Za-z]+`)
+// orderDispatchedRegex matches the success alert only. The response also embeds
+// the recent-orders table, so a bare ord_ match could pick up an unrelated order.
+var orderDispatchedRegex = regexp.MustCompile(`Order (ord_[0-9A-Za-z]+) dispatched successfully`)
 
 // LoadResult holds measured (not estimated) throughput and latency statistics.
 type LoadResult struct {
@@ -149,7 +151,10 @@ func RunLoadBenchmark(ctx context.Context, targetURL string, concurrency int, du
 				resp.Body.Close()
 				lat := time.Since(t)
 
-				id := orderIDRegex.FindString(string(body))
+				var id string
+				if m := orderDispatchedRegex.FindStringSubmatch(string(body)); len(m) == 2 {
+					id = m[1]
+				}
 				if rerr != nil || resp.StatusCode >= 400 || id == "" {
 					failed.Add(1)
 					continue

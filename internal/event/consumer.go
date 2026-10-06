@@ -2,6 +2,7 @@ package event
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -61,21 +62,98 @@ func NewOrderFulfillmentConsumer(
 	}, nil
 }
 
+const (
+	// MaxDeliverAttempts bounds redelivery so a permanently failing message
+	// cannot occupy the max_ack_pending window forever (poison pill).
+	MaxDeliverAttempts = 5
+	baseRetryDelay     = 200 * time.Millisecond
+	maxRetryDelay      = 5 * time.Second
+)
+
+// retryDelay returns the exponential backoff delay for the given delivery attempt (1-based).
+func retryDelay(attempt uint64) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	d := baseRetryDelay
+	for i := uint64(1); i < attempt; i++ {
+		d *= 2
+		if d >= maxRetryDelay {
+			return maxRetryDelay
+		}
+	}
+	return d
+}
+
+// settleFailure terminates a message that exhausted its attempts, otherwise
+// schedules a delayed redelivery. It reports whether the message was terminated.
+func settleFailure(msg *nats.Msg) (terminated bool) {
+	var delivered uint64 = 1
+	if md, err := msg.Metadata(); err == nil {
+		delivered = md.NumDelivered
+	}
+	if delivered >= MaxDeliverAttempts {
+		if err := msg.Term(); err != nil {
+			logger.Error("[OrderFulfillmentConsumer] failed to terminate exhausted message", zap.Error(err))
+		}
+		return true
+	}
+	if err := msg.NakWithDelay(retryDelay(delivered)); err != nil {
+		logger.Error("[OrderFulfillmentConsumer] failed to nak message", zap.Error(err))
+	}
+	return false
+}
+
+// ensureMaxDeliver updates a pre-existing durable consumer created before the
+// bounded retry policy (max_deliver=-1) so that subscribing does not fail on
+// a configuration mismatch. A missing consumer is not an error.
+func (c *OrderFulfillmentConsumer) ensureMaxDeliver() error {
+	stream, err := c.js.StreamNameBySubject(OrderCreatedSubject)
+	if err != nil {
+		return nil // stream not created yet; Subscribe will create the consumer with the new policy
+	}
+	info, err := c.js.ConsumerInfo(stream, DurableConsumerName)
+	if err != nil {
+		if errors.Is(err, nats.ErrConsumerNotFound) {
+			return nil
+		}
+		return fmt.Errorf("failed to inspect consumer %s: %w", DurableConsumerName, err)
+	}
+	if info.Config.MaxDeliver == MaxDeliverAttempts {
+		return nil
+	}
+	cfg := info.Config
+	cfg.MaxDeliver = MaxDeliverAttempts
+	if _, err := c.js.UpdateConsumer(stream, &cfg); err != nil {
+		return fmt.Errorf("failed to update consumer %s max_deliver: %w", DurableConsumerName, err)
+	}
+	return nil
+}
+
 // Start initiates the JetStream push subscription.
 func (c *OrderFulfillmentConsumer) Start(ctx context.Context) error {
+	if err := c.ensureMaxDeliver(); err != nil {
+		return err
+	}
 	sub, err := c.js.Subscribe(
 		OrderCreatedSubject,
 		func(msg *nats.Msg) {
 			if err := c.HandleMessage(context.Background(), msg); err != nil {
-				logger.Error("[OrderFulfillmentConsumer] message processing failed", zap.Error(err))
-				_ = msg.Nak()
+				if settleFailure(msg) {
+					logger.Error("[OrderFulfillmentConsumer] message dropped after max attempts", zap.Error(err), zap.Int("max_attempts", MaxDeliverAttempts))
+				} else {
+					logger.Warn("[OrderFulfillmentConsumer] message processing failed, will retry", zap.Error(err))
+				}
 				return
 			}
-			_ = msg.Ack()
+			if err := msg.Ack(); err != nil {
+				logger.Error("[OrderFulfillmentConsumer] failed to ack message", zap.Error(err))
+			}
 		},
 		nats.Durable(DurableConsumerName),
 		nats.ManualAck(),
 		nats.AckWait(5*time.Second),
+		nats.MaxDeliver(MaxDeliverAttempts),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to subscribe to %s: %w", OrderCreatedSubject, err)
