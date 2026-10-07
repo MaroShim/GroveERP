@@ -598,6 +598,14 @@ func (r *mariadbInventoryTxRepo) ListByItem(ctx context.Context, itemID string, 
 	return res, nil
 }
 
+func (r *mariadbInventoryTxRepo) ExistsByReference(ctx context.Context, itemID, txType, referenceID string) (bool, error) {
+	return r.queries.ExistsInventoryTransactionByReference(ctx, mariadb.ExistsInventoryTransactionByReferenceParams{
+		ItemID:          itemID,
+		TransactionType: txType,
+		ReferenceID:     referenceID,
+	})
+}
+
 // --- Billing & Journal Ledger ---
 
 type mariadbBillingRepo struct {

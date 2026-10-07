@@ -42,6 +42,26 @@ func (q *Queries) CreateInventoryTransaction(ctx context.Context, arg CreateInve
 	return err
 }
 
+const existsInventoryTransactionByReference = `-- name: ExistsInventoryTransactionByReference :one
+SELECT EXISTS (
+    SELECT 1 FROM inventory_transactions
+    WHERE item_id = ? AND transaction_type = ? AND reference_id = ?
+)
+`
+
+type ExistsInventoryTransactionByReferenceParams struct {
+	ItemID          string `json:"item_id"`
+	TransactionType string `json:"transaction_type"`
+	ReferenceID     string `json:"reference_id"`
+}
+
+func (q *Queries) ExistsInventoryTransactionByReference(ctx context.Context, arg ExistsInventoryTransactionByReferenceParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, existsInventoryTransactionByReference, arg.ItemID, arg.TransactionType, arg.ReferenceID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listInventoryTransactionsByItem = `-- name: ListInventoryTransactionsByItem :many
 SELECT id, item_id, transaction_type, quantity, balance_after, reference_id, created_at, created_by, updated_at, updated_by FROM inventory_transactions
 WHERE item_id = ?

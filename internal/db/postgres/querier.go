@@ -21,6 +21,7 @@ type Querier interface {
 	CreateOrderItem(ctx context.Context, arg CreateOrderItemParams) (OrderItem, error)
 	CreateOutboxEvent(ctx context.Context, arg CreateOutboxEventParams) (OutboxEvent, error)
 	DeductInventory(ctx context.Context, arg DeductInventoryParams) (Inventory, error)
+	ExistsInventoryTransactionByReference(ctx context.Context, arg ExistsInventoryTransactionByReferenceParams) (bool, error)
 	GetInventory(ctx context.Context, itemID string) (Inventory, error)
 	GetInvoice(ctx context.Context, id string) (Invoice, error)
 	GetInvoiceByIdempotencyKey(ctx context.Context, idempotencyKey string) (Invoice, error)

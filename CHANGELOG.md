@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+- **Order fulfillment under load (`internal/event`, `services/inventory`, `gateway/handler`)**:
+  - Dashboard orders now fail when stock reservation fails and release the reservation if order persistence fails (previously the reserve result was ignored).
+  - `DeductStock` is idempotent per order: an existing `OUTBOX` style `OUTBOUND` transaction for the order is detected under the item lock, so redelivered events can no longer consume another order's reservation. Previously about 9% of orders under load never produced an invoice.
+  - Inventory transactions now record the order ID as `reference_id`, use ULID identifiers instead of nanosecond timestamps, and surface write failures in logs.
+  - Fulfillment consumer redelivery is bounded: `MaxDeliver(5)`, exponential `NakWithDelay`, `Term` on exhaustion, `AckWait` 30s and `max_ack_pending` 256; existing durable consumers are reconciled at startup. Fixes a poison-pill backlog that blocked all newer events.
+  - Load benchmark counts only confirmed order dispatches.
+
 ### Added
 - **Measured Load Benchmark (`grove bench --concurrency`, `internal/benchmark/load.go`)**:
   - Added concurrent load mode (`--concurrency N --duration T --drain-timeout D`) reporting measured TPS, min/mean/p50/p95/p99/max latency, and failure counts instead of formula-based estimates.

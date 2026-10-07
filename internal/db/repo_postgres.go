@@ -568,6 +568,14 @@ func (r *pgInventoryTxRepo) ListByItem(ctx context.Context, itemID string, limit
 	return res, nil
 }
 
+func (r *pgInventoryTxRepo) ExistsByReference(ctx context.Context, itemID, txType, referenceID string) (bool, error) {
+	return r.queries.ExistsInventoryTransactionByReference(ctx, postgres.ExistsInventoryTransactionByReferenceParams{
+		ItemID:          itemID,
+		TransactionType: txType,
+		ReferenceID:     referenceID,
+	})
+}
+
 func toDomainInventoryTx(t postgres.InventoryTransaction) *InventoryTransaction {
 	return &InventoryTransaction{
 		ID:              t.ID,

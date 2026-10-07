@@ -10,3 +10,9 @@ SELECT * FROM inventory_transactions
 WHERE item_id = ?
 ORDER BY created_at DESC
 LIMIT ?;
+
+-- name: ExistsInventoryTransactionByReference :one
+SELECT EXISTS (
+    SELECT 1 FROM inventory_transactions
+    WHERE item_id = ? AND transaction_type = ? AND reference_id = ?
+);

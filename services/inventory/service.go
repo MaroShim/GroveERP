@@ -6,8 +6,12 @@ import (
 	"fmt"
 	"time"
 
+	"go.uber.org/zap"
+
 	"grove/internal/cache"
 	"grove/internal/db"
+	"grove/internal/id"
+	"grove/internal/logger"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 )
 
@@ -144,7 +148,7 @@ func (s *Service) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStoc
 		return &inventoryv1.ReserveStockResponse{Success: true}, nil
 	}
 
-	s.logTransaction(ctx, req.ItemId, db.TxTypeReserve, req.Quantity, inv.AvailableQuantity, operator)
+	s.logTransaction(ctx, req.ItemId, db.TxTypeReserve, req.Quantity, inv.AvailableQuantity, operator, operator)
 
 	protoInv := toProtoInventory(inv)
 	if s.cache != nil {
@@ -175,6 +179,19 @@ func (s *Service) DeductStock(ctx context.Context, req *inventoryv1.DeductStockR
 		operator = "system"
 	}
 
+	// Idempotency: JetStream delivers at-least-once, so the same order may reach
+	// this point again. The check runs under the item lock acquired above, so a
+	// previously recorded outbound for this order is never deducted twice.
+	if s.txRepo != nil && req.OrderId != "" {
+		done, err := s.txRepo.ExistsByReference(ctx, req.ItemId, db.TxTypeOutbound, req.OrderId)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check prior deduction for order %s: %w", req.OrderId, err)
+		}
+		if done {
+			return &inventoryv1.DeductStockResponse{Success: true}, nil
+		}
+	}
+
 	err := s.repo.Deduct(ctx, req.ItemId, req.Quantity, operator)
 	if err != nil {
 		if errors.Is(err, db.ErrInsufficientStock) {
@@ -191,7 +208,11 @@ func (s *Service) DeductStock(ctx context.Context, req *inventoryv1.DeductStockR
 		return &inventoryv1.DeductStockResponse{Success: true}, nil
 	}
 
-	s.logTransaction(ctx, req.ItemId, db.TxTypeOutbound, req.Quantity, inv.Quantity, operator)
+	ref := req.OrderId
+	if ref == "" {
+		ref = operator
+	}
+	s.logTransaction(ctx, req.ItemId, db.TxTypeOutbound, req.Quantity, inv.Quantity, operator, ref)
 
 	protoInv := toProtoInventory(inv)
 	if s.cache != nil {
@@ -224,7 +245,7 @@ func (s *Service) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStoc
 		return &inventoryv1.ReleaseStockResponse{Success: true}, nil
 	}
 
-	s.logTransaction(ctx, req.ItemId, db.TxTypeRelease, req.Quantity, inv.AvailableQuantity, operator)
+	s.logTransaction(ctx, req.ItemId, db.TxTypeRelease, req.Quantity, inv.AvailableQuantity, operator, operator)
 
 	protoInv := toProtoInventory(inv)
 	if s.cache != nil {
@@ -237,20 +258,24 @@ func (s *Service) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStoc
 	}, nil
 }
 
-func (s *Service) logTransaction(ctx context.Context, itemID, txType string, qty, balance int32, operator string) {
+func (s *Service) logTransaction(ctx context.Context, itemID, txType string, qty, balance int32, operator, referenceID string) {
 	if s.txRepo == nil {
 		return
 	}
-	_ = s.txRepo.Create(ctx, &db.InventoryTransaction{
-		ID:              fmt.Sprintf("itx_%d", time.Now().UnixNano()),
+	err := s.txRepo.Create(ctx, &db.InventoryTransaction{
+		ID:              id.NewWithPrefix("itx_"),
 		ItemID:          itemID,
 		TransactionType: txType,
 		Quantity:        qty,
 		BalanceAfter:    balance,
-		ReferenceID:     operator,
+		ReferenceID:     referenceID,
 		CreatedBy:       operator,
 		UpdatedBy:       operator,
 	})
+	if err != nil {
+		logger.WithContext(ctx).Error("failed to record inventory transaction",
+			zap.String("item_id", itemID), zap.String("type", txType), zap.String("reference_id", referenceID), zap.Error(err))
+	}
 }
 
 func toProtoInventory(i *db.Inventory) *inventoryv1.Inventory {

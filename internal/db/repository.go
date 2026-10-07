@@ -35,6 +35,9 @@ type InventoryRepository interface {
 type InventoryTransactionRepository interface {
 	Create(ctx context.Context, tx *InventoryTransaction) error
 	ListByItem(ctx context.Context, itemID string, limit int32) ([]*InventoryTransaction, error)
+	// ExistsByReference reports whether a transaction of txType already exists for
+	// the item and reference (for example an order ID); used for idempotent processing.
+	ExistsByReference(ctx context.Context, itemID, txType, referenceID string) (bool, error)
 }
 
 // BillingRepository defines operations for the invoices and double-entry ledger.

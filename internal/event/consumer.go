@@ -68,6 +68,12 @@ const (
 	MaxDeliverAttempts = 5
 	baseRetryDelay     = 200 * time.Millisecond
 	maxRetryDelay      = 5 * time.Second
+
+	// The push callback runs messages serially, so queue wait is roughly
+	// maxAckPending x per-message latency. It must stay far below ackWait, otherwise
+	// queued messages expire and are redelivered while their first copy is still waiting.
+	maxAckPending = 256
+	ackWait       = 30 * time.Second
 )
 
 // retryDelay returns the exponential backoff delay for the given delivery attempt (1-based).
@@ -104,10 +110,11 @@ func settleFailure(msg *nats.Msg) (terminated bool) {
 	return false
 }
 
-// ensureMaxDeliver updates a pre-existing durable consumer created before the
-// bounded retry policy (max_deliver=-1) so that subscribing does not fail on
-// a configuration mismatch. A missing consumer is not an error.
-func (c *OrderFulfillmentConsumer) ensureMaxDeliver() error {
+// ensureConsumerPolicy updates a pre-existing durable consumer created before
+// the bounded policy (max_deliver=-1, ack_wait=5s, max_ack_pending=1000) so
+// that subscribing does not fail on a configuration mismatch. A missing
+// consumer is not an error.
+func (c *OrderFulfillmentConsumer) ensureConsumerPolicy() error {
 	stream, err := c.js.StreamNameBySubject(OrderCreatedSubject)
 	if err != nil {
 		return nil // stream not created yet; Subscribe will create the consumer with the new policy
@@ -119,20 +126,22 @@ func (c *OrderFulfillmentConsumer) ensureMaxDeliver() error {
 		}
 		return fmt.Errorf("failed to inspect consumer %s: %w", DurableConsumerName, err)
 	}
-	if info.Config.MaxDeliver == MaxDeliverAttempts {
+	cfg := info.Config
+	if cfg.MaxDeliver == MaxDeliverAttempts && cfg.AckWait == ackWait && cfg.MaxAckPending == maxAckPending {
 		return nil
 	}
-	cfg := info.Config
 	cfg.MaxDeliver = MaxDeliverAttempts
+	cfg.AckWait = ackWait
+	cfg.MaxAckPending = maxAckPending
 	if _, err := c.js.UpdateConsumer(stream, &cfg); err != nil {
-		return fmt.Errorf("failed to update consumer %s max_deliver: %w", DurableConsumerName, err)
+		return fmt.Errorf("failed to update consumer %s policy: %w", DurableConsumerName, err)
 	}
 	return nil
 }
 
 // Start initiates the JetStream push subscription.
 func (c *OrderFulfillmentConsumer) Start(ctx context.Context) error {
-	if err := c.ensureMaxDeliver(); err != nil {
+	if err := c.ensureConsumerPolicy(); err != nil {
 		return err
 	}
 	sub, err := c.js.Subscribe(
@@ -152,8 +161,9 @@ func (c *OrderFulfillmentConsumer) Start(ctx context.Context) error {
 		},
 		nats.Durable(DurableConsumerName),
 		nats.ManualAck(),
-		nats.AckWait(5*time.Second),
+		nats.AckWait(ackWait),
 		nats.MaxDeliver(MaxDeliverAttempts),
+		nats.MaxAckPending(maxAckPending),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to subscribe to %s: %w", OrderCreatedSubject, err)
