@@ -127,52 +127,71 @@
 
 ---
 
-## 6. Phase 5: Performance Tuning (성능 튜닝)
+## 6. Phase 5: Performance Tuning & Event Pipeline (성능 및 파이프라인 고도화)
 
-> 권장 진행 순서: 6.1 (측정 체계) ➔ 6.2 / 6.3 (Outbox) ➔ 6.4 ➔ 나머지. 모든 튜닝은 `grove bench` 전후 비교로 검증합니다.
+> 권장 진행 순서: Track A (파이프라인 안정화) ➔ Track B (스토리지/추적 점검) ➔ Track C (Saga 도메인 확장)
 
-### [ ] 6.0 부하 측정에서 발견된 선행 결함 (6.2 착수 전 해결)
+### [x] 6.0 부하 측정에서 발견된 선행 결함 및 1차 최적화 (완료)
 - [x] 대시보드 주문이 `ReserveStock` 결과를 무시하여 재고 없이도 수락되던 결함 수정 (`24c6185`)
 - [x] 컨슈머 무제한 즉시 재전달로 인한 `max_ack_pending` 독점(poison pill) 수정: `MaxDeliver(5)` + 지수 백오프 + `Term` (`24c6185`)
-- [x] 정산 누락 원인 규명 및 수정: 근본 원인은 `AckWait`(5초) 만료로 인한 중복 전달 + 비멱등 `DeductStock`. 중복 전달된 주문 A가 재고를 다시 차감하며 다른 주문 B의 예약분을 소진시켜 B가 영구 실패함 (수정 전 20워커/10초 부하: 주문 4,365건 중 송장 3,989건, 376건 유실)
-- [x] 컨슈머 멱등성 확보: `DeductStock`이 `inventory_transactions`의 `OUTBOUND` + `reference_id = 주문 ID` 존재 여부를 품목 락 하에서 선확인. 출고 이력의 `reference_id`를 운영자명이 아닌 주문 ID로 기록. 거래 ID를 `UnixNano`에서 ULID로 교체(동시 생성 시 PK 충돌 방지). 이력 기록 실패를 더 이상 삼키지 않고 로그로 노출
-- [x] `AckWait`/`max_ack_pending` 정비: 5초/1,000 ➔ 30초/256, 기존 durable 컨슈머 설정도 시작 시 갱신
-- [x] 라이브 재검증(수정 후, 20워커/10초): 주문 4,027건 ➔ 송장 4,027건(100%), 컨슈머 재시도/폐기 0건, 재고 995,973(= 1,000,000 - 4,027), 예약 잔량 0
-- [ ] 멱등성 검사와 차감 사이의 비원자 구간: 현재는 품목 분산 락에 의존. 다중 인스턴스에서 락이 없는 경우를 대비해 차감과 이력 기록을 단일 DB 트랜잭션으로 묶기
-- [ ] 컨슈머 처리 속도 한계 확인: 부하 종료 후 송장이 약 130건/초로 소진됨 (수정 후 측정: 마지막 주문 14:28:51, 마지막 송장 14:29:22, 약 30초 소요). 푸시 콜백이 메시지를 직렬 처리하므로 병렬 처리(Pull 컨슈머 워커 풀) 검토 및 분산 락 직렬화 여부 프로파일링
-- [ ] 폐기(`Term`)된 메시지를 DLQ 스트림에 보존하여 유실 방지 (4.2 DLQ와 연계)
-- [ ] `grove bench` 드레인 측정: `--drain-timeout` 기본값이 실제 소진 시간(약 30초)보다 짧으면 "미정산"으로 오판됨. 이전에 원장 화면 50건 한도 때문이라고 기록했으나 검증되지 않은 가설이었으므로 재확인 필요 (`ListInvoices` 한도 50)
-- [ ] 부하 모드 재고 사전 준비 옵션: 재고 소진 시 모든 주문이 거절되므로 벤치 전 대상 품목 재고를 확보 (현재는 DB에서 수동 `UPDATE inventories`)
+- [x] 정산 누락 원인 규명 및 수정: 근본 원인은 `AckWait`(5초) 만료로 인한 중복 전달 + 비멱등 `DeductStock` (주문 4,365건 중 송장 3,989건 유실 버그 해소)
+- [x] 컨슈머 멱등성 확보: `DeductStock`이 `inventory_transactions`의 `OUTBOUND` + `reference_id = 주문 ID` 존재 여부를 품목 락 하에서 선확인 (`96ab28b`)
+- [x] `AckWait`/`max_ack_pending` 정비: 5초/1,000 ➔ 30초/256, 기존 durable 컨슈머 설정도 시작 시 갱신 (`96ab28b`)
+- [x] 라이브 재검증(수정 후, 20워커/10초): 주문 4,027건 ➔ 송장 4,027건(100%), 컨슈머 재시도/폐기 0건 확인
+- [x] **[Track A.1] Outbox 디스패처 처리량 개선 및 적응형 폴링 (`8f5d893`)**:
+  - 건별 `PublishMsg` 대신 `PublishMsgAsync` + `future.Ok()` 파이프라이닝 적용
+  - 기본 배치 크기 상향 (50 ➔ 200) 및 옵션 설정 가능화 (`WithBatchSize`)
+  - 배치가 가득 찬 경우 즉시 재폴링하는 적응형 폴링(Adaptive Polling) 구현
+  - 기본 폴링 주기 단축 (500ms ➔ 100ms, `WithInterval`)
+- [x] **[Track A.2] NATS Fulfillment Consumer 동시성 워커 풀 (`8f5d893`)**:
+  - 크기 256의 버퍼 채널과 16개 동시성 워커 풀(`WithWorkerCount`) 적용으로 단일 스레드 직렬화 병목 해소
+  - `grove bench` 검증: 정산 잔여 지연(Backlog Drain) ~30초 ➔ 305ms로 대폭 단축 완료
 
-### [ ] 6.1 부하 측정 체계 보강 (`grove bench --concurrency`)
-- [x] `grove bench`에 동시성 `--concurrency N` 및 지속 시간 `--duration T` 옵션 추가
-- [x] p50 / p95 / p99 지연 시간 및 실측 TPS 출력 (기존 단건 모드의 TPS는 계산식 추정치로 유지)
-- [x] 부하 종료 후 마지막 주문의 정산 완료까지 소요 시간(Backlog Drain) 측정
-- [ ] Outbox `PENDING` 건수 직접 조회 (HTTP 경유 불가, DB 접근 또는 관리 엔드포인트 필요)
-- [ ] 라이브 환경 기준선 측정 후 `doc/BENCHMARK.md`에 기록 (`grove run` 가동 상태에서 `grove bench --concurrency 50`)
+---
 
-### [x] 6.2 Outbox 디스패처 처리량 개선 및 적응형 폴링 (완료)
-- [x] 건별 `PublishMsg` 대신 `PublishMsgAsync` + `future.Ok()` 파이프라이닝 적용
-- [x] 기본 배치 크기 상향 (50 ➔ 200) 및 옵션 설정 가능화 (`WithBatchSize`)
-- [x] 배치가 가득 찬 경우 tick 대기 없이 즉시 재폴링하는 적응형 폴링(Adaptive Polling) 구현
-- [x] 기본 폴링 주기 하향 (500ms ➔ 100ms, `WithInterval`)
-- [x] NATS Fulfillment Consumer 동시성 워커 풀(기본 16 워커, `WithWorkerCount`) 적용으로 단일 스레드 직렬화 병목 해소
-- [x] `grove bench` 검증: 정산 잔여 대기 시간(Backlog Drain) ~30초 ➔ 305ms로 대폭 단축 완료
+### [ ] Track A: 성능 및 이벤트 파이프라인 후속 보강 (Immediate Next)
+- [ ] **A.1 Outbox 다중 인스턴스 안전성 (`FOR UPDATE SKIP LOCKED`)**:
+  - `ListPending` 쿼리에 `FOR UPDATE SKIP LOCKED` 적용 (PostgreSQL / MariaDB 방언별)
+  - 디스패처 다중 인스턴스 동시 구동 시 중복 발행 없음을 검증하는 동시성 테스트 작성
+- [ ] **A.2 `outbox_events` 부분 인덱스(Partial Index) 추가**:
+  - 아웃박스 누적 시 풀스캔 방지를 위한 goose 마이그레이션 (`CREATE INDEX idx_outbox_pending ON outbox_events (created_at) WHERE status = 'PENDING';`)
+  - 발행 완료 행 주기적 정리(Soft-delete 또는 파티션) 정책 수립
+- [ ] **A.3 벤치마크 사전 재고 자동 주입 및 편의성 개선**:
+  - `grove bench --concurrency` 실행 시 대상 품목의 재고를 자동 검사하고 필요 시 사전 충전하는 플래그/옵션 추가
+  - Outbox `PENDING` 건수 직접 진단 확인 로직 보강
+- [ ] **A.4 DLQ(Dead Letter Queue) 스트림 연동**:
+  - 최대 재시도 초과로 폐기(`Term`)된 독약 메시지를 별도 DLQ 스트림(`GROVE_EVENTS_DLQ`)에 격리 보존
 
-### [ ] 6.4 다중 인스턴스 안전성 (`FOR UPDATE SKIP LOCKED`)
-- [ ] `ListPending` 쿼리에 `FOR UPDATE SKIP LOCKED` 적용 (PostgreSQL / MariaDB 방언별)
-- [ ] 디스패처 다중 인스턴스 동시 구동 시 중복 발행 없음을 검증하는 테스트
+---
 
-### [ ] 6.5 DB 풀 및 쓰기 경로 튜닝
-- [ ] 풀 크기(20 / 50 / 100) 부하 비교 후 기본값 재결정 (`internal/db/factory.go`)
-- [ ] `outbox_events` 부분 인덱스 (`WHERE status='PENDING'`) 추가 (goose 마이그레이션)
-- [ ] 발행 완료 행 주기적 정리(삭제 또는 파티션) 정책
-- [ ] 원장(Ledger) 쓰기에는 `synchronous_commit=off` 적용 금지 (정합성 우선) 및 문서화
+### [ ] Track B: 기반 인프라 및 패리티 점검 (Foundations & Parity)
+- [ ] **B.1 듀얼 스토리지 MariaDB 패리티 검증**:
+  - `DB_DRIVER=mariadb` 환경변수로 goose 마이그레이션, 시딩, `CreateWithOutbox`, 벤치마크 100% 동일 동작 확인
+- [ ] **B.2 OpenTelemetry & Jaeger 분산 추적 시각화 점검**:
+  - `grove run --enable-tracer` 실행 후 `:16686` (Jaeger UI)에서 Gateway ➔ Kitex RPC ➔ DB 간 Trace Span Waterfall 정상 전파 검증
+- [ ] **B.3 회계 원장(Ledger) 불변성 제약조건 점검**:
+  - `journal_entries` 및 `journal_lines` 테이블에 대한 DDL 레벨 수정/삭제 차단 트리거 검토
+  - 원장 쓰기 시 `synchronous_commit=off` 적용 금지 및 데이터 영속성 보장 문서화
+- [ ] **B.4 DB 풀 크기 튜닝 및 런타임 점검**:
+  - 풀 크기(20 / 50 / 100) 부하 비교 후 최적 기본값 결정 (`internal/db/factory.go`)
+  - 컨테이너 cgroup 환경에 맞춘 `GOMAXPROCS` (`automaxprocs`) 및 `GOGC` 영향 검토
 
-### [ ] 6.6 Go 런타임 및 직렬화 점검
-- [ ] 컨테이너 cgroup 제한에 맞춘 `GOMAXPROCS` 설정 (`automaxprocs`) 검토
-- [ ] `GOGC` / `GOMEMLIMIT` 영향 측정
-- [ ] 대상 배포 환경(amd64)에서 Sonic SIMD 가속 실제 활성화 여부 확인 (현재 arm64 개발 환경은 `encoding/json` 폴백 경고)
+---
+
+### [ ] Track C: Milestone 2 차기 도메인 기능 개발 (Domain Features)
+- [ ] **C.1 [1순위] 주문 취소 및 Saga 분산 보상 트랜잭션 (Cancellation & Reversal)**:
+  - `POST /api/orders/:id/cancel` 엔드포인트 구현
+  - `InventoryBridge.ReleaseStock` 재고 선점/차감 복원
+  - `BillingBridge.CreateReversalJournal` 회계 역분개 전표(`4100 상품매출 Dr` / `1100 매출채권 Cr`) 원자적 기표
+  - NATS JetStream `order.cancelled` 이벤트 토픽 발행 및 대시보드 htmx 연동
+- [ ] **C.2 [2순위] 안전재고 알림 및 자동 보충 발주 (Low-Stock Alert & Restock)**:
+  - 품목별 `safety_stock_threshold` 설정 및 잔여 수량 미달 시 NATS `inventory.low_stock` 이벤트 발행
+  - 대시보드 `[INV.04]`에 `[WARNING: REORDER NEEDED]` 배지 점등 및 `POST /api/inventory/:id/restock` 원클릭 입고 버튼 구현
+- [ ] **C.3 [3순위] B2B 거래처(Customer) 마스터 및 여신 한도(Credit Limit) 통제**:
+  - `customers` 테이블 DDL 및 Repository 인터페이스 정의
+  - 주문 접수 시 미수금 잔액(`outstanding_balance`) 대조 후 여신 한도 초과 시 `400 Credit Limit Exceeded` 거절 로직 구현
+- [ ] **C.4 [4순위] 비동기 백그라운드 알림 워커 (Email/Webhook Dispatcher)**:
+  - `order.created`, `order.cancelled` 이벤트를 구독하여 이메일/웹훅 비동기 발송 및 지수 백오프 재시도 처리
 
 ---
 
