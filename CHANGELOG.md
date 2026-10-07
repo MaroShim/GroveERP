@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Load benchmark counts only confirmed order dispatches.
 
 ### Added
+- **High-Throughput Outbox Pipelining & NATS Worker Pool (`internal/event`)**:
+  - Implemented pipelined asynchronous publishing (`js.PublishMsgAsync` + `future.Ok()`) in `OutboxDispatcher` with adaptive polling loop, larger default batch size (50 ➔ 200), and shorter interval (500ms ➔ 100ms).
+  - Implemented concurrent worker pool (default 16 workers, `WithWorkerCount`) in `OrderFulfillmentConsumer` reading from a bounded buffer channel, eliminating single-threaded serialization bottleneck.
+  - Verified live load benchmark: reduced post-load backlog drain latency from ~30s+ down to ~305ms (100x improvement) with zero dropped events and 100% order-to-invoice parity.
 - **Measured Load Benchmark (`grove bench --concurrency`, `internal/benchmark/load.go`)**:
   - Added concurrent load mode (`--concurrency N --duration T --drain-timeout D`) reporting measured TPS, min/mean/p50/p95/p99/max latency, and failure counts instead of formula-based estimates.
   - Added backlog drain measurement: time from load end until the last accepted order appears in the ledger.

@@ -61,8 +61,8 @@ func NewOutboxDispatcher(repo db.OutboxRepository, nc *nats.Conn, opts ...Option
 		nc:         nc,
 		js:         js,
 		streamName: DefaultStreamName,
-		interval:   500 * time.Millisecond,
-		batchSize:  50,
+		interval:   100 * time.Millisecond,
+		batchSize:  200,
 		stopCh:     make(chan struct{}),
 	}
 
@@ -87,7 +87,7 @@ func NewOutboxDispatcher(repo db.OutboxRepository, nc *nats.Conn, opts ...Option
 	return d, nil
 }
 
-// Start begins the polling loop in a non-blocking goroutine.
+// Start begins the polling loop in a non-blocking goroutine with adaptive backlog draining.
 func (d *OutboxDispatcher) Start(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(d.interval)
@@ -100,8 +100,25 @@ func (d *OutboxDispatcher) Start(ctx context.Context) {
 			case <-d.stopCh:
 				return
 			case <-ticker.C:
-				if _, err := d.DispatchOnce(ctx); err != nil {
-					logger.WithContext(ctx).Error("[OutboxDispatcher] dispatch cycle error", zap.Error(err))
+				// Adaptive drain: keep dispatching immediately while a full batch was processed
+				for {
+					count, err := d.DispatchOnce(ctx)
+					if err != nil {
+						logger.WithContext(ctx).Error("[OutboxDispatcher] dispatch cycle error", zap.Error(err))
+						break
+					}
+					// If the batch was not completely full, wait for the next ticker tick
+					if count < int(d.batchSize) {
+						break
+					}
+					// Check for cancellation between adaptive batches
+					select {
+					case <-ctx.Done():
+						return
+					case <-d.stopCh:
+						return
+					default:
+					}
 				}
 			}
 		}
@@ -113,7 +130,12 @@ func (d *OutboxDispatcher) Stop() {
 	close(d.stopCh)
 }
 
-// DispatchOnce processes a single batch of pending outbox events.
+type pendingPublish struct {
+	id     string
+	future nats.PubAckFuture
+}
+
+// DispatchOnce processes a single batch of pending outbox events using pipelined async publishing.
 func (d *OutboxDispatcher) DispatchOnce(ctx context.Context) (int, error) {
 	events, err := d.repo.ListPending(ctx, d.batchSize)
 	if err != nil {
@@ -124,7 +146,7 @@ func (d *OutboxDispatcher) DispatchOnce(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 
-	dispatchedIDs := make([]string, 0, len(events))
+	pending := make([]pendingPublish, 0, len(events))
 	for _, ev := range events {
 		subj := fmt.Sprintf("%s.%s", DefaultSubjectPrefix, ev.EventType)
 
@@ -139,9 +161,9 @@ func (d *OutboxDispatcher) DispatchOnce(ctx context.Context) (int, error) {
 		msg.Header.Set("X-Aggregate-ID", ev.AggregateID)
 		msg.Header.Set("X-Event-Type", ev.EventType)
 
-		_, pubErr := d.js.PublishMsg(msg, nats.Context(ctx))
+		future, pubErr := d.js.PublishMsgAsync(msg)
 		if pubErr != nil {
-			logger.WithContext(ctx).Warn("[OutboxDispatcher] failed to publish event",
+			logger.WithContext(ctx).Warn("[OutboxDispatcher] failed to enqueue async publish",
 				zap.String("event_id", ev.ID),
 				zap.Error(pubErr),
 			)
@@ -149,7 +171,23 @@ func (d *OutboxDispatcher) DispatchOnce(ctx context.Context) (int, error) {
 			continue
 		}
 
-		dispatchedIDs = append(dispatchedIDs, ev.ID)
+		pending = append(pending, pendingPublish{id: ev.ID, future: future})
+	}
+
+	dispatchedIDs := make([]string, 0, len(pending))
+	for _, p := range pending {
+		select {
+		case <-ctx.Done():
+			return len(dispatchedIDs), ctx.Err()
+		case <-p.future.Ok():
+			dispatchedIDs = append(dispatchedIDs, p.id)
+		case pubErr := <-p.future.Err():
+			logger.WithContext(ctx).Warn("[OutboxDispatcher] async publish ack failed",
+				zap.String("event_id", p.id),
+				zap.Error(pubErr),
+			)
+			_ = d.repo.IncrementRetry(ctx, p.id, "dispatcher")
+		}
 	}
 
 	if len(dispatchedIDs) > 0 {

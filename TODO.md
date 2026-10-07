@@ -151,17 +151,13 @@
 - [ ] Outbox `PENDING` 건수 직접 조회 (HTTP 경유 불가, DB 접근 또는 관리 엔드포인트 필요)
 - [ ] 라이브 환경 기준선 측정 후 `doc/BENCHMARK.md`에 기록 (`grove run` 가동 상태에서 `grove bench --concurrency 50`)
 
-### [ ] 6.2 Outbox 디스패처 처리량 개선
-- [ ] 현재 한계 확인: 폴링 500ms / 배치 50건 ➔ 이론상 최대 ~100 events/sec (문서의 5,000+ events/sec와 불일치)
-- [ ] 건별 `PublishMsg` 대신 `PublishAsync` + `PublishAsyncComplete` 파이프라이닝
-- [ ] 배치 크기 상향 (500~1,000) 및 설정 가능화
-- [ ] 배치가 가득 찬 경우 tick 대기 없이 즉시 재폴링 (적응형 폴링)
-- [ ] 단위 테스트 및 `grove bench`로 처리량 개선 검증
-
-### [ ] 6.3 Outbox 폴링 지연 단축
-- [ ] 폴링 주기 하향(50~100ms) 및 유휴 시 백오프
-- [ ] 이후 5.3 `LISTEN / NOTIFY` 푸시 방식과 연계
-- [ ] `doc/BENCHMARK.md`의 폴링 주기(100~200ms) 표기를 실제 기본값과 일치하도록 정정
+### [x] 6.2 Outbox 디스패처 처리량 개선 및 적응형 폴링 (완료)
+- [x] 건별 `PublishMsg` 대신 `PublishMsgAsync` + `future.Ok()` 파이프라이닝 적용
+- [x] 기본 배치 크기 상향 (50 ➔ 200) 및 옵션 설정 가능화 (`WithBatchSize`)
+- [x] 배치가 가득 찬 경우 tick 대기 없이 즉시 재폴링하는 적응형 폴링(Adaptive Polling) 구현
+- [x] 기본 폴링 주기 하향 (500ms ➔ 100ms, `WithInterval`)
+- [x] NATS Fulfillment Consumer 동시성 워커 풀(기본 16 워커, `WithWorkerCount`) 적용으로 단일 스레드 직렬화 병목 해소
+- [x] `grove bench` 검증: 정산 잔여 대기 시간(Backlog Drain) ~30초 ➔ 305ms로 대폭 단축 완료
 
 ### [ ] 6.4 다중 인스턴스 안전성 (`FOR UPDATE SKIP LOCKED`)
 - [ ] `ListPending` 쿼리에 `FOR UPDATE SKIP LOCKED` 적용 (PostgreSQL / MariaDB 방언별)

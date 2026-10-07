@@ -239,3 +239,17 @@ func TestOrderFulfillmentConsumer_HandleMessage_Hermetic(t *testing.T) {
 		t.Errorf("expected billed ord_999 amount=75000, got order=%s amount=%d", billedOrder, billedAmount)
 	}
 }
+
+func TestOrderFulfillmentConsumer_Options(t *testing.T) {
+	c := &OrderFulfillmentConsumer{workerCount: 16}
+	WithWorkerCount(32)(c)
+	if c.workerCount != 32 {
+		t.Errorf("expected workerCount=32, got %d", c.workerCount)
+	}
+
+	// Invalid worker count should not override
+	WithWorkerCount(0)(c)
+	if c.workerCount != 32 {
+		t.Errorf("expected workerCount to remain 32, got %d", c.workerCount)
+	}
+}

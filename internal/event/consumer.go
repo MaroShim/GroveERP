@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/bytedance/sonic"
@@ -34,12 +35,28 @@ type OrderCreatedPayload struct {
 
 // OrderFulfillmentConsumer processes order.created events to deduct inventory and issue invoices.
 type OrderFulfillmentConsumer struct {
-	nc        *nats.Conn
-	js        nats.JetStreamContext
-	inventory bridge.InventoryBridge
-	billing   bridge.BillingBridge
-	sub       *nats.Subscription
-	stopCh    chan struct{}
+	nc          *nats.Conn
+	js          nats.JetStreamContext
+	inventory   bridge.InventoryBridge
+	billing     bridge.BillingBridge
+	sub         *nats.Subscription
+	stopCh      chan struct{}
+	msgCh       chan *nats.Msg
+	workerCount int
+	wg          sync.WaitGroup
+	stopOnce    sync.Once
+}
+
+// ConsumerOption configures OrderFulfillmentConsumer.
+type ConsumerOption func(*OrderFulfillmentConsumer)
+
+// WithWorkerCount sets the number of concurrent worker goroutines.
+func WithWorkerCount(workers int) ConsumerOption {
+	return func(c *OrderFulfillmentConsumer) {
+		if workers > 0 {
+			c.workerCount = workers
+		}
+	}
 }
 
 // NewOrderFulfillmentConsumer creates a new worker for order fulfillment.
@@ -47,19 +64,28 @@ func NewOrderFulfillmentConsumer(
 	nc *nats.Conn,
 	invBridge bridge.InventoryBridge,
 	billBridge bridge.BillingBridge,
+	opts ...ConsumerOption,
 ) (*OrderFulfillmentConsumer, error) {
 	js, err := nc.JetStream()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get jetstream context: %w", err)
 	}
 
-	return &OrderFulfillmentConsumer{
-		nc:        nc,
-		js:        js,
-		inventory: invBridge,
-		billing:   billBridge,
-		stopCh:    make(chan struct{}),
-	}, nil
+	c := &OrderFulfillmentConsumer{
+		nc:          nc,
+		js:          js,
+		inventory:   invBridge,
+		billing:     billBridge,
+		stopCh:      make(chan struct{}),
+		msgCh:       make(chan *nats.Msg, maxAckPending),
+		workerCount: 16,
+	}
+
+	for _, opt := range opts {
+		opt(c)
+	}
+
+	return c, nil
 }
 
 const (
@@ -139,24 +165,39 @@ func (c *OrderFulfillmentConsumer) ensureConsumerPolicy() error {
 	return nil
 }
 
-// Start initiates the JetStream push subscription.
+// Start initiates the JetStream push subscription and concurrent worker pool.
 func (c *OrderFulfillmentConsumer) Start(ctx context.Context) error {
 	if err := c.ensureConsumerPolicy(); err != nil {
 		return err
 	}
+
+	// Spawn concurrent worker pool
+	for i := 0; i < c.workerCount; i++ {
+		c.wg.Add(1)
+		go func() {
+			defer c.wg.Done()
+			for {
+				select {
+				case <-c.stopCh:
+					return
+				case msg, ok := <-c.msgCh:
+					if !ok {
+						return
+					}
+					c.processMessage(msg)
+				}
+			}
+		}()
+	}
+
 	sub, err := c.js.Subscribe(
 		OrderCreatedSubject,
 		func(msg *nats.Msg) {
-			if err := c.HandleMessage(context.Background(), msg); err != nil {
-				if settleFailure(msg) {
-					logger.Error("[OrderFulfillmentConsumer] message dropped after max attempts", zap.Error(err), zap.Int("max_attempts", MaxDeliverAttempts))
-				} else {
-					logger.Warn("[OrderFulfillmentConsumer] message processing failed, will retry", zap.Error(err))
-				}
-				return
-			}
-			if err := msg.Ack(); err != nil {
-				logger.Error("[OrderFulfillmentConsumer] failed to ack message", zap.Error(err))
+			select {
+			case <-c.stopCh:
+				// Dropping or naking messages when stopping
+				_ = msg.Nak()
+			case c.msgCh <- msg:
 			}
 		},
 		nats.Durable(DurableConsumerName),
@@ -166,6 +207,7 @@ func (c *OrderFulfillmentConsumer) Start(ctx context.Context) error {
 		nats.MaxAckPending(maxAckPending),
 	)
 	if err != nil {
+		c.Stop()
 		return fmt.Errorf("failed to subscribe to %s: %w", OrderCreatedSubject, err)
 	}
 
@@ -173,13 +215,31 @@ func (c *OrderFulfillmentConsumer) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop unbinds the consumer subscription.
-func (c *OrderFulfillmentConsumer) Stop() error {
-	close(c.stopCh)
-	if c.sub != nil {
-		return c.sub.Unsubscribe()
+func (c *OrderFulfillmentConsumer) processMessage(msg *nats.Msg) {
+	if err := c.HandleMessage(context.Background(), msg); err != nil {
+		if settleFailure(msg) {
+			logger.Error("[OrderFulfillmentConsumer] message dropped after max attempts", zap.Error(err), zap.Int("max_attempts", MaxDeliverAttempts))
+		} else {
+			logger.Warn("[OrderFulfillmentConsumer] message processing failed, will retry", zap.Error(err))
+		}
+		return
 	}
-	return nil
+	if err := msg.Ack(); err != nil {
+		logger.Error("[OrderFulfillmentConsumer] failed to ack message", zap.Error(err))
+	}
+}
+
+// Stop unbinds the consumer subscription and gracefully shuts down all workers.
+func (c *OrderFulfillmentConsumer) Stop() error {
+	var unsubErr error
+	c.stopOnce.Do(func() {
+		close(c.stopCh)
+		if c.sub != nil {
+			unsubErr = c.sub.Unsubscribe()
+		}
+		c.wg.Wait()
+	})
+	return unsubErr
 }
 
 // HandleMessage parses and executes stock deduction and invoice creation.
