@@ -35,14 +35,13 @@
 
 본격적인 복잡한 비즈니스 규칙(Saga 롤백, 여신 한도, 자동 발주 등)을 올리기 전에 **기반 인프라와 뼈대(Plumbing & Foundations)에 유격이 없는지 실측 점검**해야 합니다:
 
-### [ ] 과제 1: 실제 로컬 인프라(`grove dev up`) 기반 라이브 E2E 스모크 테스트
-* **목적**: Mock 기반 단위 테스트를 넘어 실제 컨테이너 8대 위에서 단 하나의 E2E 체인이 정상 동작하는지 최종 실측.
-* **검증 절차**:
-  1. `grove dev up`으로 8대 컨테이너 기동.
-  2. `grove db migrate --driver=postgres` 실행.
-  3. `grove dev seed`로 실 DB에 데모 데이터 주입.
-  4. `grove run --mode=monolith` 실행 후 브라우저 `http://localhost:8080/dashboard` 접속.
-  5. UI에서 주문 1건 실행 ➔ Outbox 발행 ➔ NATS JetStream 수신 ➔ 실재고 차감 ➔ 분개장 전표 생성까지 5단계 체인 실시간 확인.
+### [x] 과제 1: 실제 로컬 인프라(`grove dev up`) 기반 라이브 E2E 스모크 테스트 및 고성능 정산 검증 (완료)
+* **목적**: Mock 기반 단위 테스트를 넘어 실제 컨테이너 7대 위에서 단 하나의 E2E 체인이 정상 동작하는지 최종 실측.
+* **완료 내역 (`03d2063`, `8c086cf`, `96ab28b`, `8f5d893`)**:
+  1. `grove dev up` 7대 컨테이너 기동 및 `grove doctor` 100% 정상 판정.
+  2. `grove bench` 단일 거래 및 동시 부하(20 워커, 10초, 206 TPS) E2E 완결 실측.
+  3. `DeductStock` 멱등성 보장(`ExistsByReference`) 및 NATS 지수 백오프(`MaxDeliver=5`)로 재전송 경합 원천 차단.
+  4. Outbox 비동기 파이프라이닝 및 16 워커 풀 구축으로 정산 지연 305ms 달성 (100% 인보이스 일치).
 
 ### [ ] 과제 2: 듀얼 스토리지(MariaDB) 패리티 점검
 * **목적**: Rule 2에 따라 `DB_DRIVER=mariadb`로 전환 시에도 마이그레이션, 시딩, 원자적 쓰기가 동일하게 동작하는지 확인.

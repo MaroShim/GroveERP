@@ -88,3 +88,29 @@
 * **해결 트릭**:
   - Git 작업 및 Docker 관련 CLI 실행 시에는 반드시 `BypassSandbox: true` 플래그를 설정하여 사용자 승인을 거쳐 실행해야 합니다.
   - 반면, 일반 빌드(`go build`)와 로컬 단위 테스트(`go test`)는 표준 샌드박스 모드(`BypassSandbox: false`)에서 문제없이 완벽히 동작해야 합니다.
+
+---
+
+## 7. NATS JetStream Poison Pill과 무제한 재전송(Unbounded Redelivery) 지뢰밭
+
+* **상황**: 주문 정산 비동기 컨슈머(`OrderFulfillmentConsumer`)가 일시적/영구적 에러(잘못된 페이로드, DB 타임아웃 등)를 만났을 때.
+* **지뢰밭**:
+  - NATS Push Consumer 설정에 `MaxDeliver` 한도를 두지 않거나 기본값(`-1`, 무제한)으로 방치하면, 1건의 영구 실패 메시지가 `max_ack_pending` 윈도우를 차지한 채 무한히 재전송을 유발합니다.
+  - 이로 인해 이후에 들어온 수천 건의 정상 이벤트가 처리되지 못하고 큐 뒤편에 갇혀버리는 독약 메시지(Poison Pill) 병목이 발생합니다.
+* **해결 트릭**:
+  - `MaxDeliver(5)`로 최대 재시도 횟수를 명시하고, 재시도 시 즉시 재배달하지 않고 지수 백오프(`NakWithDelay`)를 적용합니다.
+  - 최대 시도 횟수를 초과한 메시지는 NATS에 즉시 종료(`msg.Term()`) 신호를 보내어 큐에서 축출해야 합니다.
+  - 이미 NATS 서버에 생성되어 있던 기존 Durable Consumer와의 설정 불일치(Config Mismatch)를 방지하기 위해, 컨슈머 시작 시 `ensureConsumerPolicy()`로 정책을 자동 화해(Reconcile)하십시오.
+
+---
+
+## 8. 이벤트 재전송 시 재고 선점 탈취(Reservation Theft) 지뢰밭
+
+* **상황**: 네트워크 순시 지연 등으로 동일한 `order.created` 이벤트가 NATS에서 중복 배달(Redelivery)되었을 때.
+* **지뢰밭**:
+  - `DeductStock`이 멱등(Idempotent)하지 않고 무조건 `reserved_quantity`를 차감하면, 이미 앞선 배달에서 자신의 선점 수량을 소진한 상태에서 **동일 주문이 다른 정상 주문의 선점 수량까지 갉아먹는(Theft)** 치명적인 정합성 왜곡이 발생합니다.
+  - 결국 뒤따라온 정상 주문은 자신의 선점 수량이 도난당해 `insufficient reserved stock to deduct` 에러를 뿜으며 정산이 영구 실패합니다.
+* **해결 트릭**:
+  - `DeductStock` 실행 시 반드시 분산 품목 락(`lock:inventory:item:*`)을 먼저 획득합니다.
+  - 락 보호 하에서 `inventory_transactions` 테이블에 동일 `order_id`에 대한 `OUTBOUND` 출고 이력이 이미 존재하는지(`ExistsByReference`)를 즉시 확인합니다.
+  - 이미 출고된 이력이 있다면 추가 차감 없이 성공(`Success: true`)을 즉시 반환하여 멱등성을 완벽히 보장하십시오.
