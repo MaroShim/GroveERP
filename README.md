@@ -194,6 +194,9 @@ Comprehensive architecture specifications, standards, and playbooks are availabl
 - [High Availability & Resilience](doc/HIGH_AVAILABILITY.md): 4-tier timeout hierarchy, graceful shutdown, and circuit breaking.
 - [Product Roadmap](ROADMAP.md): Multi-phase evolution from core backbone to enterprise multi-tenant ERP.
 - [High-Throughput Event Settlement Architecture](doc/EVENT_SETTLEMENT_TUNING.md): Outbox async pipelining, adaptive polling, and NATS fulfillment worker pool.
+- [Distributed Idempotency & Atomic Transactions](doc/IDEMPOTENCY_AND_TRANSACTIONS.md): 4-layer idempotency defense, `CreateWithOutbox`, and reservation theft prevention.
+- [Event Streaming & NATS JetStream Operations](doc/EVENT_STREAMING_NATS.md): Subject topology, durable consumer invariants, worker pools, and CLI diagnostics.
+- [Dual Database Parity & Multi-Engine SQL](doc/DUAL_DATABASE_PARITY.md): PostgreSQL/MariaDB runtime switching, sqlc multi-engine, and dialect nuances.
 - [Performance & Latency Benchmark](doc/BENCHMARK.md): End-to-end transactional latency measurements and benchmark reproduction guide.
 - [Troubleshooting Playbook](doc/TROUBLESHOOTING.md): Actionable remediation playbooks for common operational failures.
 
