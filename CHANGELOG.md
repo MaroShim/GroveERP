@@ -83,7 +83,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Multi-Call Binary Architecture Documentation (`doc/MULTI_CALL_BINARY_PATTERN.md`)**:
   - Authored comprehensive architectural guide and lessons learned on the single multi-call binary pattern vs multiple binary fragmentation.
 - **Official System Architecture Suite (`doc/`) & Open-Source Licensing (`README.md`, `LICENSE`)**:
-  - Authored official `README.md` and Apache 2.0 `LICENSE`.
+  - Authored official `README.md` and `LICENSE` (GNU General Public License v3.0).
   - Established 10-document system architecture suite in `doc/`: `ADR.md` (15 ADRs), `ARCHITECTURE.md`, `OPERATIONS.md`, `API_REFERENCE.md`, `DATA_DICTIONARY.md`, `SECURITY.md`, `HIGH_AVAILABILITY.md`, and `TROUBLESHOOTING.md`.
 
 ---

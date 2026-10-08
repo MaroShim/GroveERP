@@ -18,7 +18,7 @@
   - `grove doctor`: Go 1.22+ 런타임, Docker 데몬, Protobuf(`protoc`), Kitex, Buf 툴체인 및 9대 핵심 인프라 포트(`:8080`, `:5432`, `:3306`, `:6379`, `:4222`, `:8500`, `:8090`, `:16686`, `:4317`) 실시간 프로브.
   - 터미널 ANSI 컬러 리포트(`[OK]`, `[WARN]`, `[FAIL]`) 및 즉시 조치 가이드라인(`-> Fix: Run 'grove dev up'`) 제공.
 * **Step 4: 공식 패키징 & 멀티콜 단일 바이너리 아키텍처 문서화 (`153483a`, `0885fe4`)**:
-  - 공식 Apache 2.0 `LICENSE` 및 고품질 `README.md` 작성.
+  - 공식 `LICENSE` (GPL-3.0) 및 고품질 `README.md` 작성.
   - `doc/MULTI_CALL_BINARY_PATTERN.md`: 과거 `MS2`의 다중 바이너리 분리 실패 경험과 단일 멀티콜 바이너리 수렴 과정을 상세히 기록.
 
 ### ② Rule 13 고성능 엔지니어링 7대 원칙 안착

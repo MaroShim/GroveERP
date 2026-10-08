@@ -201,4 +201,4 @@ Comprehensive architecture specifications, standards, and playbooks are availabl
 
 ## License
 
-Grove is released under the [Apache License, Version 2.0](LICENSE).
+Grove is released under the [GNU General Public License v3.0](LICENSE) (GPL-3.0).

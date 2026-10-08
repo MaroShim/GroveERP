@@ -211,7 +211,7 @@
 - [x] **원클릭 데모 데이터 멱등 주입기**: `grove dev seed` 및 `grove db seed`
 - [x] **환경 자가진단 엔진**: `grove doctor` (9대 핵심 포트 및 툴체인 실시간 진단)
 - [x] **아키텍처 문서 및 엔지니어링 인계 노트 완비**:
-  - [x] `README.md` 및 Apache 2.0 `LICENSE`
+  - [x] `README.md` 및 `LICENSE` (GPL-3.0)
   - [x] `doc/MULTI_CALL_BINARY_PATTERN.md`
   - [x] `notes/` 4대 핸드북 (`ENGINEERING_CONTEXT.md`, `PITFALLS_AND_TRICKS.md`, `REFACTORING_AND_ROADMAP.md`, `README.md`)
   - [x] 레거시 `MS2` 명칭 표준화
