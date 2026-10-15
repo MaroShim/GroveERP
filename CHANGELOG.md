@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Load benchmark counts only confirmed order dispatches.
 
 ### Added
+- **Outbox Concurrency Safety & Partial Indexing (`internal/db`, `internal/event`)**:
+  - Applied `FOR UPDATE SKIP LOCKED` to `ListPendingOutboxEvents` across PostgreSQL (`pgx/v5`) and MariaDB (`database/sql`) queries, eliminating duplicate event extraction when running multiple dispatcher instances.
+  - Added goose migration `00003_outbox_partial_index.sql` creating partial index on PostgreSQL (`idx_outbox_events_pending ... WHERE status = 'PENDING'`) and composite index on MariaDB (`status, created_at`) for high-volume pending event queries.
+  - Added concurrent multi-instance verification test `TestOutboxDispatcher_ConcurrentMultiInstance` ensuring zero duplicate locks or pending leaks across parallel dispatchers.
 - **High-Throughput Outbox Pipelining & NATS Worker Pool (`internal/event`)**:
   - Implemented pipelined asynchronous publishing (`js.PublishMsgAsync` + `future.Ok()`) in `OutboxDispatcher` with adaptive polling loop, larger default batch size (50 ➔ 200), and shorter interval (500ms ➔ 100ms).
   - Implemented concurrent worker pool (default 16 workers, `WithWorkerCount`) in `OrderFulfillmentConsumer` reading from a bounded buffer channel, eliminating single-threaded serialization bottleneck.

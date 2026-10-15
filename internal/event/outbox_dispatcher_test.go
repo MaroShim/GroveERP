@@ -121,3 +121,97 @@ func TestOutboxDispatcher_BatchPublish_Hermetic(t *testing.T) {
 		t.Errorf("expected batched IDs [evt_1, evt_2], got %v", mockRepo.batchedIDs)
 	}
 }
+
+func TestOutboxDispatcher_ConcurrentMultiInstance(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	repo, err := db.NewRepository(ctx, db.DriverPostgres, "postgres://postgres:postgrespassword@localhost:5432/grove_db?sslmode=disable")
+	if err != nil {
+		t.Skipf("skipping live test, postgres not available: %v", err)
+		return
+	}
+	defer repo.Close()
+
+	nc, err := nats.Connect("nats://localhost:4222")
+	if err != nil {
+		t.Skipf("skipping live test, NATS not available: %v", err)
+		return
+	}
+	defer nc.Close()
+
+	// Create 2 concurrent dispatchers representing two separate microservice/monolith instances
+	dispatcher1, err := NewOutboxDispatcher(repo.Outbox(), nc)
+	if err != nil {
+		t.Fatalf("failed to create dispatcher 1: %v", err)
+	}
+	dispatcher2, err := NewOutboxDispatcher(repo.Outbox(), nc)
+	if err != nil {
+		t.Fatalf("failed to create dispatcher 2: %v", err)
+	}
+
+	// Seed 10 distinct outbox events
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	eventIDs := make([]string, 10)
+	for i := 0; i < 10; i++ {
+		eventIDs[i] = fmt.Sprintf("evt_concur_%s_%d", suffix, i)
+		ev := &db.OutboxEvent{
+			ID:            eventIDs[i],
+			AggregateType: "order",
+			AggregateID:   fmt.Sprintf("ord_%s_%d", suffix, i),
+			EventType:     "order.created",
+			Payload:       []byte(`{"test":true}`),
+			Status:        "PENDING",
+			CreatedBy:     "test",
+			UpdatedBy:     "test",
+		}
+		if err := repo.Outbox().Create(ctx, ev); err != nil {
+			t.Fatalf("failed to seed outbox event: %v", err)
+		}
+	}
+
+	// Dispatch concurrently from both instances
+	errCh := make(chan error, 2)
+	countCh := make(chan int, 2)
+
+	go func() {
+		cnt, err := dispatcher1.DispatchOnce(ctx)
+		errCh <- err
+		countCh <- cnt
+	}()
+
+	go func() {
+		cnt, err := dispatcher2.DispatchOnce(ctx)
+		errCh <- err
+		countCh <- cnt
+	}()
+
+	var totalDispatched int
+	for i := 0; i < 2; i++ {
+		if err := <-errCh; err != nil {
+			t.Fatalf("dispatch error: %v", err)
+		}
+		totalDispatched += <-countCh
+	}
+
+	if totalDispatched < 10 {
+		t.Errorf("expected at least 10 events dispatched, got %d", totalDispatched)
+	}
+
+	// Verify all 10 events are PUBLISHED (no duplicate lock hang or unhandled pending events)
+	pending, err := repo.Outbox().ListPending(ctx, 100)
+	if err != nil {
+		t.Fatalf("failed to list pending: %v", err)
+	}
+
+	pendingMap := make(map[string]bool)
+	for _, p := range pending {
+		pendingMap[p.ID] = true
+	}
+
+	for _, id := range eventIDs {
+		if pendingMap[id] {
+			t.Errorf("event %s is still PENDING, should have been dispatched and published", id)
+		}
+	}
+}

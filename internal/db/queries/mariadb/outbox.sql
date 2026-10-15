@@ -9,7 +9,8 @@ INSERT INTO outbox_events (
 SELECT * FROM outbox_events
 WHERE status = 'PENDING'
 ORDER BY created_at ASC
-LIMIT ?;
+LIMIT ?
+FOR UPDATE SKIP LOCKED;
 
 -- name: MarkOutboxEventPublished :exec
 UPDATE outbox_events

@@ -98,6 +98,7 @@ SELECT id, aggregate_type, aggregate_id, event_type, payload, status, retry_coun
 WHERE status = 'PENDING'
 ORDER BY created_at ASC
 LIMIT $1
+FOR UPDATE SKIP LOCKED
 `
 
 func (q *Queries) ListPendingOutboxEvents(ctx context.Context, limit int32) ([]OutboxEvent, error) {

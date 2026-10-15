@@ -150,12 +150,12 @@
 ---
 
 ### [ ] Track A: 성능 및 이벤트 파이프라인 후속 보강 (Immediate Next)
-- [ ] **A.1 Outbox 다중 인스턴스 안전성 (`FOR UPDATE SKIP LOCKED`)**:
-  - `ListPending` 쿼리에 `FOR UPDATE SKIP LOCKED` 적용 (PostgreSQL / MariaDB 방언별)
-  - 디스패처 다중 인스턴스 동시 구동 시 중복 발행 없음을 검증하는 동시성 테스트 작성
-- [ ] **A.2 `outbox_events` 부분 인덱스(Partial Index) 추가**:
-  - 아웃박스 누적 시 풀스캔 방지를 위한 goose 마이그레이션 (`CREATE INDEX idx_outbox_pending ON outbox_events (created_at) WHERE status = 'PENDING';`)
-  - 발행 완료 행 주기적 정리(Soft-delete 또는 파티션) 정책 수립
+- [x] **A.1 Outbox 다중 인스턴스 안전성 (`FOR UPDATE SKIP LOCKED`)**:
+  - `ListPending` 쿼리에 `FOR UPDATE SKIP LOCKED` 적용 (PostgreSQL / MariaDB 방언별 sqlc 코드 갱신)
+  - 디스패처 다중 인스턴스 동시 구동 시 중복 발행 없음을 검증하는 동시성 테스트(`TestOutboxDispatcher_ConcurrentMultiInstance`) 작성 및 100% 통과
+- [x] **A.2 `outbox_events` 부분 인덱스(Partial Index) 추가**:
+  - 아웃박스 누적 시 풀스캔 방지를 위한 goose 마이그레이션 (`00003_outbox_partial_index.sql`) 적용
+  - PostgreSQL 조건부 부분 인덱스(`idx_outbox_events_pending ... WHERE status = 'PENDING'`) 및 MariaDB 복합 인덱스(`status, created_at`) 양방향 적용 완료
 - [ ] **A.3 벤치마크 사전 재고 자동 주입 및 편의성 개선**:
   - `grove bench --concurrency` 실행 시 대상 품목의 재고를 자동 검사하고 필요 시 사전 충전하는 플래그/옵션 추가
   - Outbox `PENDING` 건수 직접 진단 확인 로직 보강

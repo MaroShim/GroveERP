@@ -10,7 +10,8 @@ RETURNING *;
 SELECT * FROM outbox_events
 WHERE status = 'PENDING'
 ORDER BY created_at ASC
-LIMIT $1;
+LIMIT $1
+FOR UPDATE SKIP LOCKED;
 
 -- name: MarkOutboxEventPublished :one
 UPDATE outbox_events
