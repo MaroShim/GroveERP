@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Fulfillment consumer redelivery is bounded: `MaxDeliver(5)`, exponential `NakWithDelay`, `Term` on exhaustion, `AckWait` 30s and `max_ack_pending` 256; existing durable consumers are reconciled at startup. Fixes a poison-pill backlog that blocked all newer events.
   - Load benchmark counts only confirmed order dispatches.
 
+### Changed
+- **Engineering Guidelines & Testing Pyramid (`GEMINI.md`)**:
+  - Formally codified Rule 12 into a 2-stage testing pyramid: Stage 1 development fast-feedback loop (`grove test --hermetic` / `make test-hermetic` running in ~170µs without Docker infrastructure) and Stage 2 pre-commit verification pipeline (`go build` ➔ `go test -v -race ./...` ➔ Conventional Commit).
+  - Mandated that all new ERP domain entities, business logic, and ledger invariants must be accompanied by corresponding test scenarios in `internal/hermetic/registry.go` and `internal/hermetic/harness.go`.
+  - Added `internal/hermetic` to directory convention and CLI workflow documentation.
+
 ### Added
 - **Hermetic In-Memory E2E Test Suite (`grove test --hermetic`, `internal/hermetic`)**:
   - Implemented completely isolated, thread-safe in-memory repository registry (`MemoryRegistry`) implementing `db.RepositoryRegistry` across all domain entities without requiring external Docker containers (Postgres, MariaDB, Valkey, NATS).

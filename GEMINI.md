@@ -103,11 +103,16 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, 
   2. **htmx**: 동적 화면 전환, 부분 DOM 교체, 모달, 비동기 폼 제출 및 실시간 상호작용은 htmx(`hx-get`, `hx-post`, `hx-swap`, `hx-target`)를 표준으로 사용합니다.
   3. **Node.js/NPM 빌드리스(Buildless)**: 별도의 프론트엔드 번들러(Webpack, Vite 등) 없이 CDN 또는 Go 바이너리(`//go:embed`) 내 정적 에셋으로 서빙하여, 단일 Go 바이너리 배포 철학을 온전히 유지합니다.
 
-### Rule 12. 검증 및 커밋 3단계 파이프라인 (Build ➔ Test ➔ Commit)
-- 모든 기능 추가, 리팩토링 및 수정 사항은 반드시 아래의 3단계를 순서대로 통과한 후 커밋합니다:
-  1. **빌드 (Build)**: `go build -buildvcs=false -o bin/grove ./cmd/grove` (컴파일 및 타입 무결성 검증)
-  2. **테스트 (Test)**: `go test -v -race ./...` (전체 패키지 100% PASS 및 데이터 레이스 0건 검증)
-  3. **커밋 (Commit)**: Conventional Commits 준수 및 이모지 배제
+### Rule 12. 2단계 테스트 피라미드 및 검증 파이프라인 (Hermetic Test ➔ Full Test ➔ Commit)
+- 모든 기능 추가, 리팩토링 및 ERP 도메인 로직 변경은 다음 2단계 테스트 피라미드를 거쳐 검증 및 커밋합니다:
+  1. **1단계: 개발 루프 초고속 밀폐 E2E 검증 (Hermetic In-Memory Test)**:
+     - 실행 명령: `grove test --hermetic` 또는 `make test-hermetic`
+     - 무인프라 초고속 검증: Docker, DB, NATS 등 외부 컨테이너 없이 순수 Go 인메모리 환경에서 1ms 미만(~170µs)에 6단계 트랜잭션 수직 슬라이스(카탈로그 ➔ 재고 선점 ➔ 주문/아웃박스 원자적 커밋 ➔ 비동기 스트리밍 ➔ 실원장 차감 및 송장 생성 ➔ 복식부기 대차평형)를 즉각 검증합니다.
+     - 도메인 확장 의무: 신규 ERP 도메인 모델, 비즈니스 규칙, 원장 분개가 추가될 때마다 `internal/hermetic/registry.go`와 `internal/hermetic/harness.go`에 해당 시나리오를 즉시 추가하여 회귀 방지 안전망을 유지합니다.
+  2. **2단계: 최종 커밋 전 3단계 무결성 검증 파이프라인 (Build ➔ Race Test ➔ Commit)**:
+     - 빌드 (Build): `go build -buildvcs=false -o bin/grove ./cmd/grove` (컴파일 및 타입 무결성 검증)
+     - 레이스 검증 (Test): `go test -v -race ./...` (전체 패키지 100% PASS 및 데이터 레이스 0건 검증)
+     - 커밋 (Commit): Conventional Commits 규격 준수 및 이모지 배제 (순수 문서 수정 외 필수 준수)
 
 ### Rule 13. 마이크로서비스 고성능 엔지니어링 7대 원칙 (High-Throughput Engineering)
 - 신규 마이크로서비스 개발 및 리팩토링 시 아래의 고성능 엔지니어링 원칙을 필수 준수합니다:
@@ -162,6 +167,7 @@ grove/
 │   │   └── migrations/   # goose DDL 마이그레이션 (//go:embed)
 │   ├── deploy/       # Nomad HCL 배포 엔진 & Docker Compose 로컬 제어기
 │   ├── event/        # NATS JetStream 이벤트 발행/소비 및 Outbox 디스패처
+│   ├── hermetic/     # 초고속 인메모리 밀폐 E2E 테스트 하네스 및 인메모리 Repository
 │   ├── id/           # 단조 증가 ULID 식별자 생성기 (B-Tree 최적화)
 │   ├── ipc/          # Linux shmipc-go 무복사 공유 메모리 & macOS UDS Fallback
 │   ├── logger/       # Uber Zap 고성능 구조화 로거
@@ -203,7 +209,11 @@ grove run --mode=microservice --service=gateway   # 분산 게이트웨이 실�
 grove run --mode=microservice --service=order     # 분산 주문 RPC 서버 실행
 grove run --mode=monolith --enable-tracer         # OpenTelemetry 분산 추적 활성화
 
-# 6. Nomad 클러스터 배포
+# 6. 초고속 밀폐 비즈니스 불변식 E2E 테스트 (외부 Docker 인프라 불필요, ~170µs)
+grove test --hermetic                      # CLI 내장 밀폐 테스트 실행
+make test-hermetic                         # Makefile 타깃 실행
+
+# 7. Nomad 클러스터 배포
 grove deploy --env=prod --mode=monolith --dry-run # 매니페스트 유효성 사전 검증
 grove deploy --env=prod --mode=monolith           # Nomad 클러스터 배포 실행
 grove deploy --env=prod --mode=microservice       # 분산 마이크로서비스 배포 실행
