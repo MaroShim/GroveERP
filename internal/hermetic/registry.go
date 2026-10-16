@@ -408,12 +408,25 @@ func (r *memoryBillingRepo) ListInvoices(ctx context.Context, limit int32) ([]*d
 }
 
 func (r *memoryBillingRepo) CreateJournal(ctx context.Context, entry *db.JournalEntry, lines []*db.JournalLine) error {
+	if err := db.ValidateJournalEntry(entry, lines); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	entry.CreatedAt = time.Now()
 	entry.UpdatedAt = time.Now()
+	copiedLines := make([]*db.JournalLine, len(lines))
+	entryLines := make([]db.JournalLine, len(lines))
+	for i, l := range lines {
+		lCopy := *l
+		lCopy.CreatedAt = time.Now()
+		lCopy.UpdatedAt = time.Now()
+		copiedLines[i] = &lCopy
+		entryLines[i] = lCopy
+	}
+	entry.Lines = entryLines
 	r.journals[entry.ID] = entry
-	r.lines[entry.ID] = lines
+	r.lines[entry.ID] = copiedLines
 	return nil
 }
 
@@ -424,7 +437,14 @@ func (r *memoryBillingRepo) GetJournal(ctx context.Context, id string) (*db.Jour
 	if !ok {
 		return nil, db.ErrNotFound
 	}
-	return j, nil
+	jCopy := *j
+	if lines, ok := r.lines[id]; ok {
+		jCopy.Lines = make([]db.JournalLine, len(lines))
+		for i, l := range lines {
+			jCopy.Lines[i] = *l
+		}
+	}
+	return &jCopy, nil
 }
 
 // --- In-Memory Outbox ---

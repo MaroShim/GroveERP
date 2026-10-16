@@ -15,15 +15,16 @@
 - [ ] macOS/개발 환경: 무중단 자동 UDS 폴백(`transport_fallback.go`) 지속 보장 및 경고 로그 간소화
 - [ ] `internal/ipc` 리눅스/다윈 크로스 컴파일 및 레이스 컨디션 검증 (`go test -race ./internal/ipc/...`)
 
-### [ ] 1.2 PocketBase 외부 의존 제거 및 Gateway 내장 Auth 통합
-- [ ] 메인 RDBMS(`internal/db/migrations`)에 `users` 및 `user_roles` 테이블 goose DDL 작성
-- [ ] `sqlc.yaml`에 `users` 쿼리 추가 및 pgx/mysql 코드 생성 (`grove db generate` or `sqlc generate`)
-- [ ] `gateway/middleware`: Argon2id 패스워드 해싱 및 비밀번호 검증 모듈 구현
-- [ ] `gateway/middleware`: 자체 JWT (HS256/RS256) 토큰 발급 및 서명 검증 미들웨어 구현
-- [ ] `gateway/handler`: `/api/auth/login`, `/api/auth/refresh`, `/api/auth/me` 엔드포인트 구현
-- [ ] `deploy/docker/docker-compose.yml`: `pocketbase` 서비스 정의 제거 (컨테이너 1개 감축)
-- [ ] `cmd/grove`: `grove dev` 관리 대상에서 `pocketbase` 컨테이너 제외
-- [ ] `gateway/middleware/auth_test.go`: 내장 인증 단위/통합 테스트 작성
+### [-] 1.2 PocketBase 외부 의존 제거 및 Gateway 내장 Auth 통합 (Postponed)
+> **보류 사유 (아키텍처 결정)**: GEMINI.md Rule 1(PocketBase 격리 IdP 원칙)에 따라 인증 레이어(계정/토큰)와 ERP 도메인 레이어(주문/원장)의 DB를 물리적으로 격리하여 관심사를 분리하고 보안 및 결합도를 낮추기 위해 현행 구조를 유지합니다.
+- [ ] (Postponed) 메인 RDBMS(`internal/db/migrations`)에 `users` 및 `user_roles` 테이블 goose DDL 작성
+- [ ] (Postponed) `sqlc.yaml`에 `users` 쿼리 추가 및 pgx/mysql 코드 생성 (`grove db generate` or `sqlc generate`)
+- [ ] (Postponed) `gateway/middleware`: Argon2id 패스워드 해싱 및 비밀번호 검증 모듈 구현
+- [ ] (Postponed) `gateway/middleware`: 자체 JWT (HS256/RS256) 토큰 발급 및 서명 검증 미들웨어 구현
+- [ ] (Postponed) `gateway/handler`: `/api/auth/login`, `/api/auth/refresh`, `/api/auth/me` 엔드포인트 구현
+- [ ] (Postponed) `deploy/docker/docker-compose.yml`: `pocketbase` 서비스 정의 제거 (컨테이너 1개 감축)
+- [ ] (Postponed) `cmd/grove`: `grove dev` 관리 대상에서 `pocketbase` 컨테이너 제외
+- [ ] (Postponed) `gateway/middleware/auth_test.go`: 내장 인증 단위/통합 테스트 작성
 
 ### [x] 1.3 로컬 Ingress 단순화 (Hertz Gateway 직접 수용)
 - [x] 로컬 개발 환경(`APP_ENV=local` / 기본 설정) 시 Hertz Gateway가 직접 `:8080` 포트 수용 및 Direct Ingress 엔드포인트 출력
@@ -44,12 +45,12 @@
 - [ ] 웹 대시보드(`gateway/web`): 주문 목록 테이블에 [주문 취소] 버튼 및 실시간 상태 변경(htmx) 연동
 - [ ] 주문 취소 및 보상 트랜잭션 E2E 테스트 작성
 
-### [ ] 2.2 회계 원장 절대적 불변성(WORM) 및 대차평균 엄격 강제
-- [ ] DDL 레벨 제약: `journal_entries` 및 `journal_lines` 테이블에 대한 `UPDATE`/`DELETE` 금지 트리거/룰 검토
-- [ ] Repository 계층: `BillingRepository` 인터페이스에서 `UpdateJournalEntry`, `DeleteJournalEntry` 제거 및 원천 차단
-- [ ] `services/billing`: `CreateJournalEntry` 진입 시 `DebitSum == CreditSum` 대차평균 일치 assertion 검증 엄격화 (불일치 시 `ErrUnbalancedJournalEntry` 반환)
-- [ ] 장부 수정 요구 시 오직 신규 '역분개 전표(Reversal Entry)' 발행을 통해서만 가능하도록 강제
-- [ ] 대차 불일치 전표 생성 시도시 차단되는 단위 테스트 작성 (`services/billing/...`)
+### [x] 2.2 회계 원장 절대적 불변성(WORM) 및 대차평균 엄격 강제 (완료)
+- [x] DDL 레벨 제약: `00004_immutable_ledger.sql` 작성으로 `journal_entries` 및 `journal_lines` 테이블에 대한 `UPDATE`/`DELETE` 금지 DB 트리거(PostgreSQL / MariaDB) 영구 적용
+- [x] Repository 계층: `BillingRepository` 인터페이스에서 전표 수정/삭제 메서드 원천 배제 및 `ValidateJournalEntry` SSOT 검증 모듈 추가
+- [x] `services/billing`: `CreateJournalEntry` 진입 시 `DebitSum == CreditSum == TotalAmount` 대차평균 일치 assertion 검증 엄격화 (불일치 시 `ErrUnbalancedJournalEntry`, 비정상 라인 시 `ErrInvalidJournalEntry` 반환)
+- [x] 장부 수정 요구 시 오직 신규 '역분개 전표(Reversal Entry)' 발행을 통해서만 가능하도록 `CreateReversalJournalEntry` 표준 API 구현
+- [x] 대차 불일치 차단, 음수/단일라인 차단, WORM DB 트리거 차단, 역분개 대차평형 단위/통합 테스트 작성 완료 (`services/billing`, `internal/db`)
 
 ### [x] 2.3 완전 무결 인메모리 E2E 하네스 (`grove test --hermetic`) (완료)
 - [x] `cmd/grove`: `grove test --hermetic` CLI 서브커맨드 추가

@@ -60,11 +60,19 @@ func TestRueidisCache_LiveLifecycle(t *testing.T) {
 		t.Fatalf("failed to delete cache key: %v", err)
 	}
 
-	// 4. Get after delete
+	// 4. Get after delete (poll deterministically for RESP3 CSC invalidation push notification)
 	var deleted testItem
-	foundAfterDel, err := c.Get(ctx, key, &deleted)
-	if err != nil {
-		t.Fatalf("unexpected error getting deleted key: %v", err)
+	var foundAfterDel bool
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		foundAfterDel, err = c.Get(ctx, key, &deleted)
+		if err != nil {
+			t.Fatalf("unexpected error getting deleted key: %v", err)
+		}
+		if !foundAfterDel {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	if foundAfterDel {
 		t.Errorf("expected key to be deleted, but found: %+v", deleted)

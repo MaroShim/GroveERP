@@ -669,18 +669,8 @@ func (r *pgBillingRepo) ListInvoices(ctx context.Context, limit int32) ([]*Invoi
 }
 
 func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, lines []*JournalLine) error {
-	if len(lines) == 0 {
-		return fmt.Errorf("journal entry must contain at least two lines")
-	}
-
-	// Law of Balancing (대차평균의 원리): Total Debits == Total Credits
-	var totalDebit, totalCredit int64
-	for _, l := range lines {
-		totalDebit += l.DebitAmount
-		totalCredit += l.CreditAmount
-	}
-	if totalDebit != totalCredit || totalDebit != entry.TotalAmount {
-		return ErrUnbalancedJournal
+	if err := ValidateJournalEntry(entry, lines); err != nil {
+		return err
 	}
 
 	tx, err := r.pool.Begin(ctx)

@@ -10,7 +10,42 @@ var (
 	ErrDuplicateKey      = errors.New("duplicate key violation")
 	ErrInsufficientStock = errors.New("insufficient inventory stock")
 	ErrUnbalancedJournal = errors.New("unbalanced journal entry: total debits must equal total credits")
+	ErrInvalidJournal    = errors.New("invalid journal entry: entry must be non-nil with positive amount and at least two valid lines")
 )
+
+// ValidateJournalEntry enforces the fundamental double-entry balancing laws (WORM invariants):
+// 1. Header is non-nil and TotalAmount > 0
+// 2. Minimum of 2 lines (at least one debit and one credit)
+// 3. Each line has a valid account code, non-negative amounts, and is strictly debit-only or credit-only
+// 4. Sum(Debits) == Sum(Credits) == TotalAmount
+func ValidateJournalEntry(entry *JournalEntry, lines []*JournalLine) error {
+	if entry == nil || entry.TotalAmount <= 0 {
+		return ErrInvalidJournal
+	}
+	if len(lines) < 2 {
+		return ErrInvalidJournal
+	}
+
+	var totalDebit, totalCredit int64
+	for _, l := range lines {
+		if l == nil || l.AccountCode == "" {
+			return ErrInvalidJournal
+		}
+		if l.DebitAmount < 0 || l.CreditAmount < 0 {
+			return ErrInvalidJournal
+		}
+		if (l.DebitAmount > 0 && l.CreditAmount > 0) || (l.DebitAmount == 0 && l.CreditAmount == 0) {
+			return ErrInvalidJournal
+		}
+		totalDebit += l.DebitAmount
+		totalCredit += l.CreditAmount
+	}
+
+	if totalDebit != totalCredit || totalDebit != entry.TotalAmount {
+		return ErrUnbalancedJournal
+	}
+	return nil
+}
 
 // ItemRepository defines operations for the items domain.
 type ItemRepository interface {
@@ -40,7 +75,11 @@ type InventoryTransactionRepository interface {
 	ExistsByReference(ctx context.Context, itemID, txType, referenceID string) (bool, error)
 }
 
-// BillingRepository defines operations for the invoices and double-entry ledger.
+// BillingRepository defines operations for invoices and double-entry accounting ledgers.
+// Architectural Guarantee (WORM - Write Once, Read Many):
+// Invoices and journal entries are strictly append-only. Modifying or deleting ledger records
+// (e.g. UpdateJournalEntry, DeleteJournalEntry) is strictly disallowed by design.
+// Any corrective action must be executed by creating an opposing Reversal Journal Entry.
 type BillingRepository interface {
 	CreateInvoice(ctx context.Context, invoice *Invoice) error
 	GetInvoice(ctx context.Context, id string) (*Invoice, error)

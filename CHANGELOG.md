@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added `internal/hermetic` to directory convention and CLI workflow documentation.
 
 ### Added
+- **Ledger Immutability (WORM) & Strict Balancing Laws (`services/billing`, `internal/db`)**:
+  - Implemented DB-level triggers in goose migration `00004_immutable_ledger.sql` for PostgreSQL and MariaDB, strictly rejecting all `UPDATE` and `DELETE` operations on `journal_entries` and `journal_lines` to ensure Write Once, Read Many (WORM) audit integrity.
+  - Added centralized `db.ValidateJournalEntry` SSOT validator enforcing double-entry invariants (`DebitSum == CreditSum == TotalAmount`, minimum 2 lines, non-negative amounts, purely debit or credit per line) across PostgreSQL, MariaDB, and in-memory Hermetic repositories.
+  - Implemented `CreateReversalJournalEntry` in `services/billing` providing the canonical mechanism for accounting corrections by swapping debit and credit amounts instead of modifying past entries.
+  - Added unit and integration tests verifying error rejection (`ErrUnbalancedJournalEntry`, `ErrInvalidJournalEntry`), net-zero balance on reversal entries, and database-level trigger blocking.
 - **Hermetic In-Memory E2E Test Suite (`grove test --hermetic`, `internal/hermetic`)**:
   - Implemented completely isolated, thread-safe in-memory repository registry (`MemoryRegistry`) implementing `db.RepositoryRegistry` across all domain entities without requiring external Docker containers (Postgres, MariaDB, Valkey, NATS).
   - Built automated E2E transaction lifecycle runner validating product lookup, stock reservation, atomic order/outbox creation, event dispatching, stock deduction, and double-entry balanced accounting ledger in microseconds (~163µs, < 1.0s target).

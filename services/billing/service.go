@@ -12,13 +12,19 @@ import (
 	billingv1 "grove/kitex_gen/billing/v1"
 )
 
+var (
+	ErrUnbalancedJournalEntry = db.ErrUnbalancedJournal
+	ErrInvalidJournalEntry    = db.ErrInvalidJournal
+)
+
 // Service implements BillingService for Kitex and gRPC.
 type Service struct {
 	billingv1.UnimplementedBillingServiceServer
 	repo     db.BillingRepository
 	mu       sync.RWMutex
 	invoices map[string]*billingv1.Invoice
-	byIK     map[string]string // IdempotencyKey -> invoice_id (fallback)
+	byIK     map[string]string            // IdempotencyKey -> invoice_id (fallback)
+	journals map[string]*db.JournalEntry  // JournalID -> JournalEntry (fallback)
 }
 
 // ServiceOption configures Billing domain service.
@@ -36,6 +42,7 @@ func NewService(opts ...ServiceOption) *Service {
 	s := &Service{
 		invoices: make(map[string]*billingv1.Invoice),
 		byIK:     make(map[string]string),
+		journals: make(map[string]*db.JournalEntry),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -242,5 +249,88 @@ func toProtoInvoiceFromDB(i *db.Invoice, customerID string) *billingv1.Invoice {
 		Status:     i.Status,
 		CreatedAt:  i.CreatedAt.Format(time.RFC3339),
 	}
+}
+
+// CreateJournalEntry records a double-entry accounting transaction, strictly enforcing balancing laws (WORM).
+func (s *Service) CreateJournalEntry(ctx context.Context, entry *db.JournalEntry, lines []*db.JournalLine) error {
+	if err := db.ValidateJournalEntry(entry, lines); err != nil {
+		return err
+	}
+	if s.repo != nil {
+		return s.repo.CreateJournal(ctx, entry, lines)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry.CreatedAt = time.Now()
+	entry.UpdatedAt = time.Now()
+	copiedLines := make([]db.JournalLine, len(lines))
+	for i, l := range lines {
+		lCopy := *l
+		lCopy.CreatedAt = time.Now()
+		lCopy.UpdatedAt = time.Now()
+		copiedLines[i] = lCopy
+	}
+	entry.Lines = copiedLines
+	s.journals[entry.ID] = entry
+	return nil
+}
+
+// GetJournalEntry fetches a journal entry and its debit/credit lines.
+func (s *Service) GetJournalEntry(ctx context.Context, id string) (*db.JournalEntry, error) {
+	if s.repo != nil {
+		return s.repo.GetJournal(ctx, id)
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	j, ok := s.journals[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	jCopy := *j
+	return &jCopy, nil
+}
+
+// CreateReversalJournalEntry creates a balanced reversal journal entry (WORM correction mechanism)
+// that swaps debit and credit amounts of the original entry lines.
+func (s *Service) CreateReversalJournalEntry(ctx context.Context, originalEntryID, description, createdBy string) (*db.JournalEntry, []*db.JournalLine, error) {
+	orig, err := s.GetJournalEntry(ctx, originalEntryID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("fetch original journal entry: %w", err)
+	}
+	if len(orig.Lines) == 0 {
+		return nil, nil, errors.New("original journal entry has no lines to reverse")
+	}
+
+	revEntry := &db.JournalEntry{
+		ID:          id.NewWithPrefix("je_"),
+		InvoiceID:   orig.InvoiceID,
+		Description: description,
+		TotalAmount: orig.TotalAmount,
+		CreatedBy:   createdBy,
+		UpdatedBy:   createdBy,
+	}
+
+	revLines := make([]*db.JournalLine, len(orig.Lines))
+	for i, line := range orig.Lines {
+		revLines[i] = &db.JournalLine{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: revEntry.ID,
+			AccountCode:    line.AccountCode,
+			AccountName:    line.AccountName,
+			// Swap debits and credits
+			DebitAmount:    line.CreditAmount,
+			CreditAmount:   line.DebitAmount,
+			CreatedBy:      createdBy,
+			UpdatedBy:      createdBy,
+		}
+	}
+
+	if err := s.CreateJournalEntry(ctx, revEntry, revLines); err != nil {
+		return nil, nil, fmt.Errorf("record reversal journal entry: %w", err)
+	}
+
+	return revEntry, revLines, nil
 }
 

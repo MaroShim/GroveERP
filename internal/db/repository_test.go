@@ -2,10 +2,13 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestRepositoriesE2E(t *testing.T) {
@@ -38,12 +41,12 @@ func TestRepositoriesE2E(t *testing.T) {
 			}
 			defer repo.Close()
 
-			runRepositoryTests(ctx, t, repo)
+			runRepositoryTests(ctx, t, repo, d.driver, d.dsn)
 		})
 	}
 }
 
-func runRepositoryTests(ctx context.Context, t *testing.T, repo RepositoryRegistry) {
+func runRepositoryTests(ctx context.Context, t *testing.T, repo RepositoryRegistry, driver string, dsn string) {
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 
 	// 1. Items Domain Test
@@ -336,6 +339,60 @@ func runRepositoryTests(ctx context.Context, t *testing.T, repo RepositoryRegist
 	}
 	if fetchedJournal.TotalAmount != 30000 || len(fetchedJournal.Lines) != 2 {
 		t.Errorf("expected journal with 2 lines totaling 30000, got %+v", fetchedJournal)
+	}
+
+	// 7. Ledger Immutability Verification (WORM: Triggers block UPDATE and DELETE)
+	switch driver {
+	case DriverPostgres:
+		conn, err := pgx.Connect(ctx, dsn)
+		if err == nil {
+			defer conn.Close(ctx)
+			// Attempt to update journal_entries description (must fail)
+			_, err = conn.Exec(ctx, "UPDATE journal_entries SET description = 'Tampered' WHERE id = $1", goodEntry.ID)
+			if err == nil {
+				t.Fatalf("expected PostgreSQL trigger to block UPDATE on journal_entries, but succeeded")
+			}
+			// Attempt to delete journal_entries (must fail)
+			_, err = conn.Exec(ctx, "DELETE FROM journal_entries WHERE id = $1", goodEntry.ID)
+			if err == nil {
+				t.Fatalf("expected PostgreSQL trigger to block DELETE on journal_entries, but succeeded")
+			}
+			// Attempt to update journal_lines debit_amount (must fail)
+			_, err = conn.Exec(ctx, "UPDATE journal_lines SET debit_amount = 99999 WHERE id = $1", goodLines[0].ID)
+			if err == nil {
+				t.Fatalf("expected PostgreSQL trigger to block UPDATE on journal_lines, but succeeded")
+			}
+			// Attempt to delete journal_lines (must fail)
+			_, err = conn.Exec(ctx, "DELETE FROM journal_lines WHERE id = $1", goodLines[0].ID)
+			if err == nil {
+				t.Fatalf("expected PostgreSQL trigger to block DELETE on journal_lines, but succeeded")
+			}
+		}
+	case DriverMariaDB:
+		dbConn, err := sql.Open("mysql", dsn)
+		if err == nil {
+			defer dbConn.Close()
+			// Attempt to update journal_entries description (must fail)
+			_, err = dbConn.ExecContext(ctx, "UPDATE journal_entries SET description = 'Tampered' WHERE id = ?", goodEntry.ID)
+			if err == nil {
+				t.Fatalf("expected MariaDB trigger to block UPDATE on journal_entries, but succeeded")
+			}
+			// Attempt to delete journal_entries (must fail)
+			_, err = dbConn.ExecContext(ctx, "DELETE FROM journal_entries WHERE id = ?", goodEntry.ID)
+			if err == nil {
+				t.Fatalf("expected MariaDB trigger to block DELETE on journal_entries, but succeeded")
+			}
+			// Attempt to update journal_lines debit_amount (must fail)
+			_, err = dbConn.ExecContext(ctx, "UPDATE journal_lines SET debit_amount = 99999 WHERE id = ?", goodLines[0].ID)
+			if err == nil {
+				t.Fatalf("expected MariaDB trigger to block UPDATE on journal_lines, but succeeded")
+			}
+			// Attempt to delete journal_lines (must fail)
+			_, err = dbConn.ExecContext(ctx, "DELETE FROM journal_lines WHERE id = ?", goodLines[0].ID)
+			if err == nil {
+				t.Fatalf("expected MariaDB trigger to block DELETE on journal_lines, but succeeded")
+			}
+		}
 	}
 }
 
