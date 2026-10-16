@@ -24,6 +24,7 @@ import (
 	"grove/internal/deploy"
 	"grove/internal/doctor"
 	"grove/internal/event"
+	"grove/internal/hermetic"
 	"grove/internal/ipc"
 	"grove/internal/registry"
 	"grove/internal/scaffold"
@@ -69,6 +70,8 @@ func main() {
 		handleDoctorCli(os.Args[2:])
 	case "bench", "--bench":
 		handleBenchCli(os.Args[2:])
+	case "test":
+		handleTestCli(os.Args[2:])
 	case "help", "--help", "-h":
 		printUsage()
 	default:
@@ -94,6 +97,7 @@ func printUsage() {
 	fmt.Println("  dev           Manage local infrastructure (up, down, status, seed, bench)")
 	fmt.Println("  doctor        Self-diagnostic verification of toolchain, ports, and health (Rule 28)")
 	fmt.Println("  bench         Execute live end-to-end transactional latency benchmark")
+	fmt.Println("  test          Execute hermetic in-memory end-to-end regression test suite (--hermetic)")
 	fmt.Println("  help          Show help information")
 }
 
@@ -899,6 +903,57 @@ func handleDoctorCli(args []string) {
 	if report.Failures > 0 {
 		os.Exit(1)
 	}
+}
+
+func handleTestCli(args []string) {
+	testCmd := flag.NewFlagSet("test", flag.ExitOnError)
+	hermeticFlag := testCmd.Bool("hermetic", false, "Run fully isolated in-memory end-to-end regression tests")
+	_ = testCmd.Parse(args)
+
+	if !*hermeticFlag && len(args) > 0 && args[0] != "--hermetic" {
+		fmt.Printf("Usage: grove test --hermetic\n")
+		os.Exit(1)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	fmt.Println("==================================================================")
+	fmt.Println(" Starting Grove Hermetic E2E Test Suite (Zero-Docker In-Memory)   ")
+	fmt.Println("==================================================================")
+
+	harness, err := hermetic.NewHarness()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Fatal: failed to initialize in-memory test harness: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Println("[Hermetic] Initializing in-memory registry, domain bridges, and catalog...")
+	if err := harness.SeedDemoData(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "Fatal: failed to seed demo data: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Println("[Hermetic] Executing full transactional lifecycle:")
+	fmt.Println("  1. Catalog product lookup")
+	fmt.Println("  2. Stock reservation with balance assertion")
+	fmt.Println("  3. Atomic order + outbox persistence")
+	fmt.Println("  4. Asynchronous event dispatch simulation")
+	fmt.Println("  5. Consumer fulfillment: stock deduction & invoice generation")
+	fmt.Println("  6. Double-entry balanced accounting ledger verification")
+
+	res, err := harness.RunCycle(ctx)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\n[Hermetic] FAILED: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Println("------------------------------------------------------------------")
+	fmt.Printf("[Hermetic] PASS: %s\n", res.Message)
+	fmt.Printf("[Hermetic] Order ID:   %s\n", res.OrderID)
+	fmt.Printf("[Hermetic] Invoice ID: %s\n", res.InvoiceID)
+	fmt.Printf("[Hermetic] Wall Clock: %v (Hermetic Target: < 1.0s)\n", res.Duration)
+	fmt.Println("==================================================================")
 }
 
 

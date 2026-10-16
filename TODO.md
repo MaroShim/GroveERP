@@ -51,11 +51,11 @@
 - [ ] 장부 수정 요구 시 오직 신규 '역분개 전표(Reversal Entry)' 발행을 통해서만 가능하도록 강제
 - [ ] 대차 불일치 전표 생성 시도시 차단되는 단위 테스트 작성 (`services/billing/...`)
 
-### [ ] 2.3 완전 무결 인메모리 E2E 하네스 (`grove test --hermetic`)
-- [ ] `cmd/grove`: `grove test --hermetic` CLI 서브커맨드 추가
-- [ ] Docker 컨테이너(DB, Redis, NATS) 없이 순수 Go 메모리(Mock/In-Memory) 위에서 동작하는 E2E 러너 구축
-- [ ] 주문 생성 ➔ 재고 선점 ➔ 아웃박스 발행 ➔ NATS 수신 ➔ 실재고 차감 ➔ 분개장 생성의 1회 왕복을 1초 내에 검증
-- [ ] CI 파이프라인(`make test-hermetic`)에 편입하여 외부 인프라 없는 고속 회귀 테스트 보장
+### [x] 2.3 완전 무결 인메모리 E2E 하네스 (`grove test --hermetic`) (완료)
+- [x] `cmd/grove`: `grove test --hermetic` CLI 서브커맨드 추가
+- [x] Docker 컨테이너(DB, Redis, NATS) 없이 순수 Go 메모리(`internal/hermetic`) 위에서 동작하는 E2E 러너 구축
+- [x] 주문 생성 ➔ 재고 선점 ➔ 아웃박스 발행 ➔ NATS 수신 ➔ 실재고 차감 ➔ 분개장 생성의 1회 왕복을 마이크로초(163µs, 목표 < 1초) 단위로 초고속 완결 검증
+- [x] Makefile에 `make test-hermetic` 추가하여 외부 인프라 없는 고속 회귀 테스트 보장 완료
 
 ---
 

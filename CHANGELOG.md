@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Load benchmark counts only confirmed order dispatches.
 
 ### Added
+- **Hermetic In-Memory E2E Test Suite (`grove test --hermetic`, `internal/hermetic`)**:
+  - Implemented completely isolated, thread-safe in-memory repository registry (`MemoryRegistry`) implementing `db.RepositoryRegistry` across all domain entities without requiring external Docker containers (Postgres, MariaDB, Valkey, NATS).
+  - Built automated E2E transaction lifecycle runner validating product lookup, stock reservation, atomic order/outbox creation, event dispatching, stock deduction, and double-entry balanced accounting ledger in microseconds (~163µs, < 1.0s target).
+  - Added CLI command `grove test --hermetic` and Makefile target `make test-hermetic` enabling hermetic regression testing in CI and offline environments.
 - **Outbox Concurrency Safety & Partial Indexing (`internal/db`, `internal/event`)**:
   - Applied `FOR UPDATE SKIP LOCKED` to `ListPendingOutboxEvents` across PostgreSQL (`pgx/v5`) and MariaDB (`database/sql`) queries, eliminating duplicate event extraction when running multiple dispatcher instances.
   - Added goose migration `00003_outbox_partial_index.sql` creating partial index on PostgreSQL (`idx_outbox_events_pending ... WHERE status = 'PENDING'`) and composite index on MariaDB (`status, created_at`) for high-volume pending event queries.

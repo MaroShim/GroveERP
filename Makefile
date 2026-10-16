@@ -54,3 +54,6 @@ tidy: ## Go 모듈 의존성 정리
 
 test: ## 단위 및 통합 테스트 실행
 	@go test -v -race ./...
+
+test-hermetic: build ## 외부 Docker 인프라 없는 초고속 인메모리 E2E 회귀 테스트 실행
+	@./bin/grove test --hermetic

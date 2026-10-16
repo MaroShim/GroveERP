@@ -1,0 +1,506 @@
+package hermetic
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"grove/internal/db"
+	"grove/internal/id"
+)
+
+// MemoryRegistry implements db.RepositoryRegistry entirely in Go memory.
+type MemoryRegistry struct {
+	items        *memoryItemRepo
+	inventories  *memoryInventoryRepo
+	invTx        *memoryInventoryTxRepo
+	orders       *memoryOrderRepo
+	billing      *memoryBillingRepo
+	outbox       *memoryOutboxRepo
+}
+
+// NewMemoryRegistry creates a fully isolated, thread-safe in-memory repository registry.
+func NewMemoryRegistry() *MemoryRegistry {
+	invTx := &memoryInventoryTxRepo{txs: make([]*db.InventoryTransaction, 0)}
+	inv := &memoryInventoryRepo{
+		data:   make(map[string]*db.Inventory),
+		txRepo: invTx,
+	}
+	outboxRepo := &memoryOutboxRepo{events: make([]*db.OutboxEvent, 0)}
+	return &MemoryRegistry{
+		items:       &memoryItemRepo{data: make(map[string]*db.Item)},
+		inventories: inv,
+		invTx:       invTx,
+		orders: &memoryOrderRepo{
+			orders:     make(map[string]*db.Order),
+			items:      make(map[string][]*db.OrderItem),
+			byIK:       make(map[string]*db.Order),
+			outboxRepo: outboxRepo,
+		},
+		billing: &memoryBillingRepo{
+			invoices: make(map[string]*db.Invoice),
+			byIK:     make(map[string]*db.Invoice),
+			journals: make(map[string]*db.JournalEntry),
+			lines:    make(map[string][]*db.JournalLine),
+		},
+		outbox: outboxRepo,
+	}
+}
+
+func (r *MemoryRegistry) Items() db.ItemRepository                                 { return r.items }
+func (r *MemoryRegistry) Inventories() db.InventoryRepository                     { return r.inventories }
+func (r *MemoryRegistry) InventoryTransactions() db.InventoryTransactionRepository { return r.invTx }
+func (r *MemoryRegistry) Orders() db.OrderRepository                               { return r.orders }
+func (r *MemoryRegistry) Billing() db.BillingRepository                             { return r.billing }
+func (r *MemoryRegistry) Outbox() db.OutboxRepository                               { return r.outbox }
+func (r *MemoryRegistry) Close() error                                              { return nil }
+
+// --- In-Memory Items ---
+
+type memoryItemRepo struct {
+	mu   sync.RWMutex
+	data map[string]*db.Item
+}
+
+func (r *memoryItemRepo) Get(ctx context.Context, id string) (*db.Item, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	it, ok := r.data[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return it, nil
+}
+
+func (r *memoryItemRepo) GetBySKU(ctx context.Context, sku string) (*db.Item, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, it := range r.data {
+		if it.SKU == sku {
+			return it, nil
+		}
+	}
+	return nil, db.ErrNotFound
+}
+
+func (r *memoryItemRepo) List(ctx context.Context, limit, offset int32) ([]*db.Item, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	res := make([]*db.Item, 0, len(r.data))
+	for _, it := range r.data {
+		res = append(res, it)
+	}
+	return res, nil
+}
+
+func (r *memoryItemRepo) Create(ctx context.Context, item *db.Item) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if item.ID == "" {
+		item.ID = id.NewWithPrefix("prod_")
+	}
+	r.data[item.ID] = item
+	return nil
+}
+
+func (r *memoryItemRepo) Update(ctx context.Context, id string, name string, price int64, updatedBy string) (*db.Item, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	it, ok := r.data[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	it.Name = name
+	it.Price = price
+	it.UpdatedBy = updatedBy
+	it.UpdatedAt = time.Now()
+	return it, nil
+}
+
+// --- In-Memory Inventory ---
+
+type memoryInventoryRepo struct {
+	mu     sync.RWMutex
+	data   map[string]*db.Inventory
+	txRepo *memoryInventoryTxRepo
+}
+
+func (r *memoryInventoryRepo) Get(ctx context.Context, itemID string) (*db.Inventory, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	inv, ok := r.data[itemID]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return inv, nil
+}
+
+func (r *memoryInventoryRepo) List(ctx context.Context, limit int32) ([]*db.Inventory, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	res := make([]*db.Inventory, 0, len(r.data))
+	for _, inv := range r.data {
+		res = append(res, inv)
+	}
+	return res, nil
+}
+
+func (r *memoryInventoryRepo) Create(ctx context.Context, inv *db.Inventory) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.data[inv.ItemID] = inv
+	return nil
+}
+
+func (r *memoryInventoryRepo) Reserve(ctx context.Context, itemID string, qty int32, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	inv, ok := r.data[itemID]
+	if !ok {
+		return db.ErrNotFound
+	}
+	if inv.Quantity-inv.ReservedQuantity < qty {
+		return db.ErrInsufficientStock
+	}
+	inv.ReservedQuantity += qty
+	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
+	inv.UpdatedBy = updatedBy
+	inv.UpdatedAt = time.Now()
+
+	_ = r.txRepo.Create(ctx, &db.InventoryTransaction{
+		ID:              id.NewWithPrefix("tx_"),
+		ItemID:          itemID,
+		TransactionType: "RESERVE",
+		Quantity:        qty,
+		BalanceAfter:    inv.AvailableQuantity,
+		CreatedBy:       updatedBy,
+	})
+	return nil
+}
+
+func (r *memoryInventoryRepo) Deduct(ctx context.Context, itemID string, qty int32, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	inv, ok := r.data[itemID]
+	if !ok {
+		return db.ErrNotFound
+	}
+	if inv.ReservedQuantity < qty {
+		return db.ErrInsufficientStock
+	}
+	inv.Quantity -= qty
+	inv.ReservedQuantity -= qty
+	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
+	inv.UpdatedBy = updatedBy
+	inv.UpdatedAt = time.Now()
+	return nil
+}
+
+func (r *memoryInventoryRepo) Release(ctx context.Context, itemID string, qty int32, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	inv, ok := r.data[itemID]
+	if !ok {
+		return db.ErrNotFound
+	}
+	if inv.ReservedQuantity < qty {
+		inv.ReservedQuantity = 0
+	} else {
+		inv.ReservedQuantity -= qty
+	}
+	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
+	inv.UpdatedBy = updatedBy
+	inv.UpdatedAt = time.Now()
+	return nil
+}
+
+// --- In-Memory Inventory Transactions ---
+
+type memoryInventoryTxRepo struct {
+	mu  sync.RWMutex
+	txs []*db.InventoryTransaction
+}
+
+func (r *memoryInventoryTxRepo) Create(ctx context.Context, tx *db.InventoryTransaction) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if tx.ID == "" {
+		tx.ID = id.NewWithPrefix("tx_")
+	}
+	tx.CreatedAt = time.Now()
+	r.txs = append(r.txs, tx)
+	return nil
+}
+
+func (r *memoryInventoryTxRepo) ListByItem(ctx context.Context, itemID string, limit int32) ([]*db.InventoryTransaction, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var res []*db.InventoryTransaction
+	for _, tx := range r.txs {
+		if tx.ItemID == itemID {
+			res = append(res, tx)
+		}
+	}
+	return res, nil
+}
+
+func (r *memoryInventoryTxRepo) ExistsByReference(ctx context.Context, itemID, txType, referenceID string) (bool, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, tx := range r.txs {
+		if tx.ItemID == itemID && tx.TransactionType == txType && tx.ReferenceID == referenceID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// --- In-Memory Orders ---
+
+type memoryOrderRepo struct {
+	mu         sync.RWMutex
+	orders     map[string]*db.Order
+	items      map[string][]*db.OrderItem
+	byIK       map[string]*db.Order
+	outboxRepo *memoryOutboxRepo
+}
+
+func (r *memoryOrderRepo) Create(ctx context.Context, order *db.Order, items []*db.OrderItem) error {
+	return r.CreateWithOutbox(ctx, order, items, nil)
+}
+
+func (r *memoryOrderRepo) CreateWithOutbox(ctx context.Context, order *db.Order, items []*db.OrderItem, outbox *db.OutboxEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if order.IdempotencyKey != "" {
+		if _, ok := r.byIK[order.IdempotencyKey]; ok {
+			return db.ErrDuplicateKey
+		}
+		r.byIK[order.IdempotencyKey] = order
+	}
+
+	order.CreatedAt = time.Now()
+	order.UpdatedAt = time.Now()
+	r.orders[order.ID] = order
+	r.items[order.ID] = items
+
+	if outbox != nil && r.outboxRepo != nil {
+		_ = r.outboxRepo.Create(ctx, outbox)
+	}
+	return nil
+}
+
+func (r *memoryOrderRepo) Get(ctx context.Context, id string) (*db.Order, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	ord, ok := r.orders[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return ord, nil
+}
+
+func (r *memoryOrderRepo) GetByIdempotencyKey(ctx context.Context, key string) (*db.Order, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	ord, ok := r.byIK[key]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return ord, nil
+}
+
+func (r *memoryOrderRepo) ListRecent(ctx context.Context, limit, offset int32) ([]*db.Order, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	res := make([]*db.Order, 0, len(r.orders))
+	for _, ord := range r.orders {
+		res = append(res, ord)
+	}
+	return res, nil
+}
+
+func (r *memoryOrderRepo) ListByCustomer(ctx context.Context, customerID string, limit, offset int32) ([]*db.Order, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var res []*db.Order
+	for _, ord := range r.orders {
+		if ord.CustomerID == customerID {
+			res = append(res, ord)
+		}
+	}
+	return res, nil
+}
+
+func (r *memoryOrderRepo) ListItems(ctx context.Context, orderID string) ([]*db.OrderItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.items[orderID], nil
+}
+
+func (r *memoryOrderRepo) UpdateStatus(ctx context.Context, id string, status string, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ord, ok := r.orders[id]
+	if !ok {
+		return db.ErrNotFound
+	}
+	ord.Status = status
+	ord.UpdatedBy = updatedBy
+	ord.UpdatedAt = time.Now()
+	return nil
+}
+
+// --- In-Memory Billing ---
+
+type memoryBillingRepo struct {
+	mu       sync.RWMutex
+	invoices map[string]*db.Invoice
+	byIK     map[string]*db.Invoice
+	journals map[string]*db.JournalEntry
+	lines    map[string][]*db.JournalLine
+}
+
+func (r *memoryBillingRepo) CreateInvoice(ctx context.Context, invoice *db.Invoice) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if invoice.IdempotencyKey != "" {
+		if _, ok := r.byIK[invoice.IdempotencyKey]; ok {
+			return db.ErrDuplicateKey
+		}
+		r.byIK[invoice.IdempotencyKey] = invoice
+	}
+	invoice.CreatedAt = time.Now()
+	invoice.UpdatedAt = time.Now()
+	r.invoices[invoice.ID] = invoice
+	return nil
+}
+
+func (r *memoryBillingRepo) GetInvoice(ctx context.Context, id string) (*db.Invoice, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	inv, ok := r.invoices[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return inv, nil
+}
+
+func (r *memoryBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*db.Invoice, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	inv, ok := r.byIK[key]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return inv, nil
+}
+
+func (r *memoryBillingRepo) ListInvoices(ctx context.Context, limit int32) ([]*db.Invoice, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	res := make([]*db.Invoice, 0, len(r.invoices))
+	for _, inv := range r.invoices {
+		res = append(res, inv)
+	}
+	return res, nil
+}
+
+func (r *memoryBillingRepo) CreateJournal(ctx context.Context, entry *db.JournalEntry, lines []*db.JournalLine) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry.CreatedAt = time.Now()
+	entry.UpdatedAt = time.Now()
+	r.journals[entry.ID] = entry
+	r.lines[entry.ID] = lines
+	return nil
+}
+
+func (r *memoryBillingRepo) GetJournal(ctx context.Context, id string) (*db.JournalEntry, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	j, ok := r.journals[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return j, nil
+}
+
+// --- In-Memory Outbox ---
+
+type memoryOutboxRepo struct {
+	mu     sync.RWMutex
+	events []*db.OutboxEvent
+}
+
+func (r *memoryOutboxRepo) Create(ctx context.Context, event *db.OutboxEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	event.CreatedAt = time.Now()
+	r.events = append(r.events, event)
+	return nil
+}
+
+func (r *memoryOutboxRepo) ListPending(ctx context.Context, limit int32) ([]*db.OutboxEvent, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var res []*db.OutboxEvent
+	for _, ev := range r.events {
+		if ev.Status == "PENDING" {
+			res = append(res, ev)
+			if int32(len(res)) >= limit {
+				break
+			}
+		}
+	}
+	return res, nil
+}
+
+func (r *memoryOutboxRepo) MarkPublished(ctx context.Context, id string, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ev := range r.events {
+		if ev.ID == id {
+			ev.Status = "PUBLISHED"
+			ev.UpdatedBy = updatedBy
+			ev.UpdatedAt = time.Now()
+			return nil
+		}
+	}
+	return db.ErrNotFound
+}
+
+func (r *memoryOutboxRepo) MarkPublishedBatch(ctx context.Context, ids []string, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	idSet := make(map[string]bool)
+	for _, id := range ids {
+		idSet[id] = true
+	}
+	for _, ev := range r.events {
+		if idSet[ev.ID] {
+			ev.Status = "PUBLISHED"
+			ev.UpdatedBy = updatedBy
+			ev.UpdatedAt = time.Now()
+		}
+	}
+	return nil
+}
+
+func (r *memoryOutboxRepo) IncrementRetry(ctx context.Context, id string, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ev := range r.events {
+		if ev.ID == id {
+			ev.RetryCount++
+			if ev.RetryCount >= 5 {
+				ev.Status = "FAILED"
+			}
+			ev.UpdatedBy = updatedBy
+			ev.UpdatedAt = time.Now()
+			return nil
+		}
+	}
+	return db.ErrNotFound
+}
