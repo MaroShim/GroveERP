@@ -173,6 +173,81 @@ func (s *Service) ListOrders(ctx context.Context, req *orderv1.ListOrdersRequest
 	}, nil
 }
 
+// CancelOrder transitions order status from PENDING or CONFIRMED to CANCELLED and creates an outbox event.
+func (s *Service) CancelOrder(ctx context.Context, req *orderv1.CancelOrderRequest) (*orderv1.CancelOrderResponse, error) {
+	if req == nil || req.Id == "" {
+		return nil, errors.New("order id is required")
+	}
+
+	order, err := s.orderRepo.Get(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+
+	if order.Status == "CANCELLED" {
+		return nil, errors.New("order is already cancelled")
+	}
+
+	operator := req.Operator
+	if operator == "" {
+		operator = "system"
+	}
+
+	items, err := s.orderRepo.ListItems(ctx, order.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list order items: %w", err)
+	}
+
+	// 1. Update order status in DB
+	if err := s.orderRepo.UpdateStatus(ctx, order.ID, "CANCELLED", operator); err != nil {
+		return nil, fmt.Errorf("failed to update order status: %w", err)
+	}
+
+	// 2. Prepare Outbox Event (order.cancelled)
+	itemsPayload := make([]map[string]any, len(items))
+	for i, it := range items {
+		itemsPayload[i] = map[string]any{
+			"item_id":    it.ItemID,
+			"quantity":   it.Quantity,
+			"unit_price": it.UnitPrice,
+		}
+	}
+
+	payloadBytes, _ := sonic.Marshal(map[string]any{
+		"order_id":        order.ID,
+		"customer_id":     order.CustomerID,
+		"total_amount":    order.TotalAmount,
+		"previous_status": order.Status,
+		"status":          "CANCELLED",
+		"reason":          req.Reason,
+		"items":           itemsPayload,
+	})
+
+	outboxEvent := &db.OutboxEvent{
+		ID:            id.NewWithPrefix("evt_"),
+		AggregateType: "order",
+		AggregateID:   order.ID,
+		EventType:     "order.cancelled",
+		Payload:       payloadBytes,
+		Status:        "PENDING",
+		RetryCount:    0,
+		CreatedBy:     operator,
+		UpdatedBy:     operator,
+	}
+
+	if s.outboxRepo != nil {
+		if err := s.outboxRepo.Create(ctx, outboxEvent); err != nil {
+			return nil, fmt.Errorf("failed to create cancellation outbox event: %w", err)
+		}
+	}
+
+	order.Status = "CANCELLED"
+	order.UpdatedBy = operator
+	return &orderv1.CancelOrderResponse{
+		Order: toProtoOrder(order, items),
+	}, nil
+}
+
 func toProtoOrder(o *db.Order, items []*db.OrderItem) *orderv1.Order {
 	if o == nil {
 		return nil

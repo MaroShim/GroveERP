@@ -241,6 +241,21 @@ func (r *pgInventoryRepo) Release(ctx context.Context, itemID string, qty int32,
 	return nil
 }
 
+func (r *pgInventoryRepo) Restore(ctx context.Context, itemID string, qty int32, updatedBy string) error {
+	_, err := r.queries.RestoreInventory(ctx, postgres.RestoreInventoryParams{
+		ItemID:    itemID,
+		Quantity:  qty,
+		UpdatedBy: updatedBy,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	return nil
+}
+
 func toDomainInventory(i postgres.Inventory) *Inventory {
 	return &Inventory{
 		ItemID:            i.ItemID,

@@ -160,3 +160,33 @@ func (q *Queries) ReserveInventory(ctx context.Context, arg ReserveInventoryPara
 	)
 	return i, err
 }
+
+const restoreInventory = `-- name: RestoreInventory :one
+UPDATE inventories
+SET quantity = quantity + $2,
+    updated_by = $3,
+    updated_at = CURRENT_TIMESTAMP
+WHERE item_id = $1
+RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+`
+
+type RestoreInventoryParams struct {
+	ItemID    string `json:"item_id"`
+	Quantity  int32  `json:"quantity"`
+	UpdatedBy string `json:"updated_by"`
+}
+
+func (q *Queries) RestoreInventory(ctx context.Context, arg RestoreInventoryParams) (Inventory, error) {
+	row := q.db.QueryRow(ctx, restoreInventory, arg.ItemID, arg.Quantity, arg.UpdatedBy)
+	var i Inventory
+	err := row.Scan(
+		&i.ItemID,
+		&i.Quantity,
+		&i.ReservedQuantity,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+	)
+	return i, err
+}

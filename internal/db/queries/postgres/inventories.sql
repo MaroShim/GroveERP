@@ -37,3 +37,11 @@ SET reserved_quantity = reserved_quantity - $2,
 WHERE item_id = $1
   AND reserved_quantity >= $2
 RETURNING *;
+
+-- name: RestoreInventory :one
+UPDATE inventories
+SET quantity = quantity + $2,
+    updated_by = $3,
+    updated_at = CURRENT_TIMESTAMP
+WHERE item_id = $1
+RETURNING *;

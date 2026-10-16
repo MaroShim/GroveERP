@@ -23,6 +23,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingUnary),
 	),
+	"ListInventory": kitex.NewMethodInfo(
+		listInventoryHandler,
+		newListInventoryArgs,
+		newListInventoryResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
 	"ReserveStock": kitex.NewMethodInfo(
 		reserveStockHandler,
 		newReserveStockArgs,
@@ -41,6 +48,13 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		releaseStockHandler,
 		newReleaseStockArgs,
 		newReleaseStockResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"RestoreStock": kitex.NewMethodInfo(
+		restoreStockHandler,
+		newRestoreStockArgs,
+		newRestoreStockResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingUnary),
 	),
@@ -218,6 +232,117 @@ func (p *GetInventoryResult) IsSetSuccess() bool {
 }
 
 func (p *GetInventoryResult) GetResult() interface{} {
+	return p.Success
+}
+
+func listInventoryHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.ListInventoryRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(inventoryv1.InventoryService).ListInventory(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *ListInventoryArgs:
+		success, err := handler.(inventoryv1.InventoryService).ListInventory(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*ListInventoryResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newListInventoryArgs() interface{} {
+	return &ListInventoryArgs{}
+}
+
+func newListInventoryResult() interface{} {
+	return &ListInventoryResult{}
+}
+
+type ListInventoryArgs struct {
+	Req *v1.ListInventoryRequest
+}
+
+func (p *ListInventoryArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *ListInventoryArgs) Unmarshal(in []byte) error {
+	msg := new(v1.ListInventoryRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var ListInventoryArgs_Req_DEFAULT *v1.ListInventoryRequest
+
+func (p *ListInventoryArgs) GetReq() *v1.ListInventoryRequest {
+	if !p.IsSetReq() {
+		return ListInventoryArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *ListInventoryArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *ListInventoryArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type ListInventoryResult struct {
+	Success *v1.ListInventoryResponse
+}
+
+var ListInventoryResult_Success_DEFAULT *v1.ListInventoryResponse
+
+func (p *ListInventoryResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *ListInventoryResult) Unmarshal(in []byte) error {
+	msg := new(v1.ListInventoryResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *ListInventoryResult) GetSuccess() *v1.ListInventoryResponse {
+	if !p.IsSetSuccess() {
+		return ListInventoryResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *ListInventoryResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.ListInventoryResponse)
+}
+
+func (p *ListInventoryResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ListInventoryResult) GetResult() interface{} {
 	return p.Success
 }
 
@@ -554,6 +679,117 @@ func (p *ReleaseStockResult) GetResult() interface{} {
 	return p.Success
 }
 
+func restoreStockHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.RestoreStockRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(inventoryv1.InventoryService).RestoreStock(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *RestoreStockArgs:
+		success, err := handler.(inventoryv1.InventoryService).RestoreStock(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*RestoreStockResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newRestoreStockArgs() interface{} {
+	return &RestoreStockArgs{}
+}
+
+func newRestoreStockResult() interface{} {
+	return &RestoreStockResult{}
+}
+
+type RestoreStockArgs struct {
+	Req *v1.RestoreStockRequest
+}
+
+func (p *RestoreStockArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *RestoreStockArgs) Unmarshal(in []byte) error {
+	msg := new(v1.RestoreStockRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var RestoreStockArgs_Req_DEFAULT *v1.RestoreStockRequest
+
+func (p *RestoreStockArgs) GetReq() *v1.RestoreStockRequest {
+	if !p.IsSetReq() {
+		return RestoreStockArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *RestoreStockArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *RestoreStockArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type RestoreStockResult struct {
+	Success *v1.RestoreStockResponse
+}
+
+var RestoreStockResult_Success_DEFAULT *v1.RestoreStockResponse
+
+func (p *RestoreStockResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *RestoreStockResult) Unmarshal(in []byte) error {
+	msg := new(v1.RestoreStockResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *RestoreStockResult) GetSuccess() *v1.RestoreStockResponse {
+	if !p.IsSetSuccess() {
+		return RestoreStockResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *RestoreStockResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.RestoreStockResponse)
+}
+
+func (p *RestoreStockResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *RestoreStockResult) GetResult() interface{} {
+	return p.Success
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -569,6 +805,16 @@ func (p *kClient) GetInventory(ctx context.Context, Req *v1.GetInventoryRequest)
 	_args.Req = Req
 	var _result GetInventoryResult
 	if err = p.c.Call(ctx, "GetInventory", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInventory(ctx context.Context, Req *v1.ListInventoryRequest) (r *v1.ListInventoryResponse, err error) {
+	var _args ListInventoryArgs
+	_args.Req = Req
+	var _result ListInventoryResult
+	if err = p.c.Call(ctx, "ListInventory", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil
@@ -599,6 +845,16 @@ func (p *kClient) ReleaseStock(ctx context.Context, Req *v1.ReleaseStockRequest)
 	_args.Req = Req
 	var _result ReleaseStockResult
 	if err = p.c.Call(ctx, "ReleaseStock", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RestoreStock(ctx context.Context, Req *v1.RestoreStockRequest) (r *v1.RestoreStockResponse, err error) {
+	var _args RestoreStockArgs
+	_args.Req = Req
+	var _result RestoreStockResult
+	if err = p.c.Call(ctx, "RestoreStock", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

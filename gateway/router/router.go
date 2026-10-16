@@ -51,6 +51,7 @@ func RegisterRoutesWithAuth(h *server.Hertz, b bridge.BridgeRegistry, jwtSecret 
 		h.POST("/dashboard/products", dashHandler.CreateProduct)
 		h.GET("/dashboard/orders", dashHandler.GetOrders)
 		h.POST("/dashboard/orders", dashHandler.CreateOrder)
+		h.POST("/dashboard/orders/:id/cancel", dashHandler.CancelOrder)
 		h.GET("/dashboard/inventory", dashHandler.GetInventory)
 		h.GET("/dashboard/ledger", dashHandler.GetLedger)
 
@@ -82,5 +83,6 @@ func RegisterRoutesWithAuth(h *server.Hertz, b bridge.BridgeRegistry, jwtSecret 
 		// Orders (Backbone First - POST requires Operator or Admin)
 		api.POST("/orders", middleware.RequireRole(auth.RoleOperator), orderHandler.CreateOrder)
 		api.GET("/orders/:id", orderHandler.GetOrder)
+		api.POST("/orders/:id/cancel", middleware.RequireRole(auth.RoleOperator), orderHandler.CancelOrder)
 	}
 }

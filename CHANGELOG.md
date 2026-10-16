@@ -20,6 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added `internal/hermetic` to directory convention and CLI workflow documentation.
 
 ### Added
+- **Saga Compensation Orchestrator & Order Cancellation (`services/order`, `services/inventory`, `services/billing`, `gateway`)**:
+  - Implemented end-to-end Saga compensation pipeline: order status transition (`PENDING` or `CONFIRMED` to `CANCELLED`), inventory restoration, accounting reversal posting, and `order.cancelled` outbox event publishing.
+  - Extended Protobuf SSOT contracts (`order.proto`, `inventory.proto`, `billing.proto`) with `CancelOrder`, `RestoreStock`, and `CreateReversal` stubs across Kitex Netpoll and gRPC.
+  - Added `RestoreInventory` SQL queries and `InventoryRepository.Restore` implementations across PostgreSQL (`pgx/v5`), MariaDB (`database/sql`), and in-memory Hermetic registry.
+  - Integrated compensation orchestration into Hertz API Gateway (`POST /api/orders/:id/cancel` and `POST /dashboard/orders/:id/cancel`) and web mission control dashboard with interactive htmx cancel button and `CANCELLED` badge styling.
+  - Extended Hermetic test harness (`internal/hermetic/harness.go`) with Step 7 validating full transactional lifecycle (catalog lookup -> reserve -> order -> outbox -> fulfillment -> ledger -> cancellation -> stock restoration -> reversal balancing) in ~216µs.
 - **Ledger Immutability (WORM) & Strict Balancing Laws (`services/billing`, `internal/db`)**:
   - Implemented DB-level triggers in goose migration `00004_immutable_ledger.sql` for PostgreSQL and MariaDB, strictly rejecting all `UPDATE` and `DELETE` operations on `journal_entries` and `journal_lines` to ensure Write Once, Read Many (WORM) audit integrity.
   - Added centralized `db.ValidateJournalEntry` SSOT validator enforcing double-entry invariants (`DebitSum == CreditSum == TotalAmount`, minimum 2 lines, non-negative amounts, purely debit or credit per line) across PostgreSQL, MariaDB, and in-memory Hermetic repositories.

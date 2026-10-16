@@ -941,6 +941,7 @@ func handleTestCli(args []string) {
 	fmt.Println("  4. Asynchronous event dispatch simulation")
 	fmt.Println("  5. Consumer fulfillment: stock deduction & invoice generation")
 	fmt.Println("  6. Double-entry balanced accounting ledger verification")
+	fmt.Println("  7. Distributed Saga compensation: order cancellation, stock restoration & ledger reversal")
 
 	res, err := harness.RunCycle(ctx)
 	if err != nil {

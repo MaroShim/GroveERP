@@ -214,6 +214,20 @@ func (r *memoryInventoryRepo) Release(ctx context.Context, itemID string, qty in
 	return nil
 }
 
+func (r *memoryInventoryRepo) Restore(ctx context.Context, itemID string, qty int32, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	inv, ok := r.data[itemID]
+	if !ok {
+		return db.ErrNotFound
+	}
+	inv.Quantity += qty
+	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
+	inv.UpdatedBy = updatedBy
+	inv.UpdatedAt = time.Now()
+	return nil
+}
+
 // --- In-Memory Inventory Transactions ---
 
 type memoryInventoryTxRepo struct {

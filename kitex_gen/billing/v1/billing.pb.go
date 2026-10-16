@@ -163,9 +163,12 @@ type ListInvoicesRequest struct {
 	Limit int32 `protobuf:"varint,1,opt,name=limit" json:"limit,omitempty"`
 }
 
-func (x *ListInvoicesRequest) Reset()                              { *x = ListInvoicesRequest{} }
-func (x *ListInvoicesRequest) Marshal(in []byte) ([]byte, error)  { return prutal.MarshalAppend(in, x) }
-func (x *ListInvoicesRequest) Unmarshal(in []byte) error          { return prutal.Unmarshal(in, x) }
+func (x *ListInvoicesRequest) Reset() { *x = ListInvoicesRequest{} }
+
+func (x *ListInvoicesRequest) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *ListInvoicesRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
 func (x *ListInvoicesRequest) GetLimit() int32 {
 	if x != nil {
 		return x.Limit
@@ -177,9 +180,12 @@ type ListInvoicesResponse struct {
 	Invoices []*Invoice `protobuf:"bytes,1,rep,name=invoices" json:"invoices,omitempty"`
 }
 
-func (x *ListInvoicesResponse) Reset()                              { *x = ListInvoicesResponse{} }
-func (x *ListInvoicesResponse) Marshal(in []byte) ([]byte, error)  { return prutal.MarshalAppend(in, x) }
-func (x *ListInvoicesResponse) Unmarshal(in []byte) error          { return prutal.Unmarshal(in, x) }
+func (x *ListInvoicesResponse) Reset() { *x = ListInvoicesResponse{} }
+
+func (x *ListInvoicesResponse) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *ListInvoicesResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
 func (x *ListInvoicesResponse) GetInvoices() []*Invoice {
 	if x != nil {
 		return x.Invoices
@@ -187,9 +193,87 @@ func (x *ListInvoicesResponse) GetInvoices() []*Invoice {
 	return nil
 }
 
+type CreateReversalRequest struct {
+	InvoiceId string `protobuf:"bytes,1,opt,name=invoice_id" json:"invoice_id,omitempty"`
+	OrderId   string `protobuf:"bytes,2,opt,name=order_id" json:"order_id,omitempty"`
+	Reason    string `protobuf:"bytes,3,opt,name=reason" json:"reason,omitempty"`
+	Operator  string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *CreateReversalRequest) Reset() { *x = CreateReversalRequest{} }
+
+func (x *CreateReversalRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *CreateReversalRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CreateReversalRequest) GetInvoiceId() string {
+	if x != nil {
+		return x.InvoiceId
+	}
+	return ""
+}
+
+func (x *CreateReversalRequest) GetOrderId() string {
+	if x != nil {
+		return x.OrderId
+	}
+	return ""
+}
+
+func (x *CreateReversalRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *CreateReversalRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type CreateReversalResponse struct {
+	Success           bool   `protobuf:"varint,1,opt,name=success" json:"success,omitempty"`
+	ReversalJournalId string `protobuf:"bytes,2,opt,name=reversal_journal_id" json:"reversal_journal_id,omitempty"`
+	ErrorMessage      string `protobuf:"bytes,3,opt,name=error_message" json:"error_message,omitempty"`
+}
+
+func (x *CreateReversalResponse) Reset() { *x = CreateReversalResponse{} }
+
+func (x *CreateReversalResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *CreateReversalResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CreateReversalResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *CreateReversalResponse) GetReversalJournalId() string {
+	if x != nil {
+		return x.ReversalJournalId
+	}
+	return ""
+}
+
+func (x *CreateReversalResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
 type BillingService interface {
 	CreateInvoice(ctx context.Context, req *CreateInvoiceRequest) (res *CreateInvoiceResponse, err error)
 	GetInvoice(ctx context.Context, req *GetInvoiceRequest) (res *GetInvoiceResponse, err error)
 	ListInvoices(ctx context.Context, req *ListInvoicesRequest) (res *ListInvoicesResponse, err error)
+	CreateReversal(ctx context.Context, req *CreateReversalRequest) (res *CreateReversalResponse, err error)
 }
-

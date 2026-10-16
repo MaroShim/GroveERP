@@ -59,9 +59,32 @@ message ReleaseStockResponse {
   string error_message = 3;
 }
 
+message ListInventoryRequest {
+  int32 limit = 1;
+}
+
+message ListInventoryResponse {
+  repeated Inventory items = 1;
+}
+
+message RestoreStockRequest {
+  string item_id = 1;
+  int32 quantity = 2;
+  string order_id = 3;
+  string operator = 4;
+}
+
+message RestoreStockResponse {
+  bool success = 1;
+  int32 remaining_quantity = 2;
+  string error_message = 3;
+}
+
 service InventoryService {
   rpc GetInventory(GetInventoryRequest) returns (GetInventoryResponse);
+  rpc ListInventory(ListInventoryRequest) returns (ListInventoryResponse);
   rpc ReserveStock(ReserveStockRequest) returns (ReserveStockResponse);
   rpc DeductStock(DeductStockRequest) returns (DeductStockResponse);
   rpc ReleaseStock(ReleaseStockRequest) returns (ReleaseStockResponse);
+  rpc RestoreStock(RestoreStockRequest) returns (RestoreStockResponse);
 }

@@ -313,8 +313,59 @@ func (x *ListOrdersResponse) GetTotal() int64 {
 	return 0
 }
 
+type CancelOrderRequest struct {
+	Id       string `protobuf:"bytes,1,opt,name=id" json:"id,omitempty"`
+	Reason   string `protobuf:"bytes,2,opt,name=reason" json:"reason,omitempty"`
+	Operator string `protobuf:"bytes,3,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *CancelOrderRequest) Reset() { *x = CancelOrderRequest{} }
+
+func (x *CancelOrderRequest) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *CancelOrderRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CancelOrderRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CancelOrderRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *CancelOrderRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type CancelOrderResponse struct {
+	Order *Order `protobuf:"bytes,1,opt,name=order" json:"order,omitempty"`
+}
+
+func (x *CancelOrderResponse) Reset() { *x = CancelOrderResponse{} }
+
+func (x *CancelOrderResponse) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *CancelOrderResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CancelOrderResponse) GetOrder() *Order {
+	if x != nil {
+		return x.Order
+	}
+	return nil
+}
+
 type OrderService interface {
 	CreateOrder(ctx context.Context, req *CreateOrderRequest) (res *CreateOrderResponse, err error)
 	GetOrder(ctx context.Context, req *GetOrderRequest) (res *GetOrderResponse, err error)
 	ListOrders(ctx context.Context, req *ListOrdersRequest) (res *ListOrdersResponse, err error)
+	CancelOrder(ctx context.Context, req *CancelOrderRequest) (res *CancelOrderResponse, err error)
 }

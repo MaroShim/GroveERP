@@ -32,7 +32,30 @@ message GetInvoiceResponse {
   Invoice invoice = 1;
 }
 
+message ListInvoicesRequest {
+  int32 limit = 1;
+}
+
+message ListInvoicesResponse {
+  repeated Invoice invoices = 1;
+}
+
+message CreateReversalRequest {
+  string invoice_id = 1;
+  string order_id = 2;
+  string reason = 3;
+  string operator = 4;
+}
+
+message CreateReversalResponse {
+  bool success = 1;
+  string reversal_journal_id = 2;
+  string error_message = 3;
+}
+
 service BillingService {
   rpc CreateInvoice(CreateInvoiceRequest) returns (CreateInvoiceResponse);
   rpc GetInvoice(GetInvoiceRequest) returns (GetInvoiceResponse);
+  rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse);
+  rpc CreateReversal(CreateReversalRequest) returns (CreateReversalResponse);
 }

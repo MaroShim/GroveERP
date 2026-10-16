@@ -30,6 +30,20 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingUnary),
 	),
+	"ListInvoices": kitex.NewMethodInfo(
+		listInvoicesHandler,
+		newListInvoicesArgs,
+		newListInvoicesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"CreateReversal": kitex.NewMethodInfo(
+		createReversalHandler,
+		newCreateReversalArgs,
+		newCreateReversalResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
 }
 
 var (
@@ -318,6 +332,228 @@ func (p *GetInvoiceResult) GetResult() interface{} {
 	return p.Success
 }
 
+func listInvoicesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.ListInvoicesRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(billingv1.BillingService).ListInvoices(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *ListInvoicesArgs:
+		success, err := handler.(billingv1.BillingService).ListInvoices(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*ListInvoicesResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newListInvoicesArgs() interface{} {
+	return &ListInvoicesArgs{}
+}
+
+func newListInvoicesResult() interface{} {
+	return &ListInvoicesResult{}
+}
+
+type ListInvoicesArgs struct {
+	Req *v1.ListInvoicesRequest
+}
+
+func (p *ListInvoicesArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *ListInvoicesArgs) Unmarshal(in []byte) error {
+	msg := new(v1.ListInvoicesRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var ListInvoicesArgs_Req_DEFAULT *v1.ListInvoicesRequest
+
+func (p *ListInvoicesArgs) GetReq() *v1.ListInvoicesRequest {
+	if !p.IsSetReq() {
+		return ListInvoicesArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *ListInvoicesArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *ListInvoicesArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type ListInvoicesResult struct {
+	Success *v1.ListInvoicesResponse
+}
+
+var ListInvoicesResult_Success_DEFAULT *v1.ListInvoicesResponse
+
+func (p *ListInvoicesResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *ListInvoicesResult) Unmarshal(in []byte) error {
+	msg := new(v1.ListInvoicesResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *ListInvoicesResult) GetSuccess() *v1.ListInvoicesResponse {
+	if !p.IsSetSuccess() {
+		return ListInvoicesResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *ListInvoicesResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.ListInvoicesResponse)
+}
+
+func (p *ListInvoicesResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ListInvoicesResult) GetResult() interface{} {
+	return p.Success
+}
+
+func createReversalHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.CreateReversalRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(billingv1.BillingService).CreateReversal(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *CreateReversalArgs:
+		success, err := handler.(billingv1.BillingService).CreateReversal(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*CreateReversalResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newCreateReversalArgs() interface{} {
+	return &CreateReversalArgs{}
+}
+
+func newCreateReversalResult() interface{} {
+	return &CreateReversalResult{}
+}
+
+type CreateReversalArgs struct {
+	Req *v1.CreateReversalRequest
+}
+
+func (p *CreateReversalArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *CreateReversalArgs) Unmarshal(in []byte) error {
+	msg := new(v1.CreateReversalRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var CreateReversalArgs_Req_DEFAULT *v1.CreateReversalRequest
+
+func (p *CreateReversalArgs) GetReq() *v1.CreateReversalRequest {
+	if !p.IsSetReq() {
+		return CreateReversalArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *CreateReversalArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CreateReversalArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type CreateReversalResult struct {
+	Success *v1.CreateReversalResponse
+}
+
+var CreateReversalResult_Success_DEFAULT *v1.CreateReversalResponse
+
+func (p *CreateReversalResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *CreateReversalResult) Unmarshal(in []byte) error {
+	msg := new(v1.CreateReversalResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *CreateReversalResult) GetSuccess() *v1.CreateReversalResponse {
+	if !p.IsSetSuccess() {
+		return CreateReversalResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *CreateReversalResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.CreateReversalResponse)
+}
+
+func (p *CreateReversalResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CreateReversalResult) GetResult() interface{} {
+	return p.Success
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -343,6 +579,26 @@ func (p *kClient) GetInvoice(ctx context.Context, Req *v1.GetInvoiceRequest) (r 
 	_args.Req = Req
 	var _result GetInvoiceResult
 	if err = p.c.Call(ctx, "GetInvoice", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListInvoices(ctx context.Context, Req *v1.ListInvoicesRequest) (r *v1.ListInvoicesResponse, err error) {
+	var _args ListInvoicesArgs
+	_args.Req = Req
+	var _result ListInvoicesResult
+	if err = p.c.Call(ctx, "ListInvoices", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateReversal(ctx context.Context, Req *v1.CreateReversalRequest) (r *v1.CreateReversalResponse, err error) {
+	var _args CreateReversalArgs
+	_args.Req = Req
+	var _result CreateReversalResult
+	if err = p.c.Call(ctx, "CreateReversal", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

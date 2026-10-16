@@ -100,7 +100,7 @@ func (s *Service) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoic
 		// Debit: 1100 Accounts Receivable (자산 증가)
 		// Credit: 4100 Product Sales Revenue (수익 발생)
 		journalEntry := &db.JournalEntry{
-			ID:          id.NewWithPrefix("je_"),
+			ID:          fmt.Sprintf("je_%s", invID),
 			InvoiceID:   invID,
 			Description: fmt.Sprintf("Sales invoice for Order %s", req.OrderId),
 			TotalAmount: req.Amount,
@@ -169,6 +169,46 @@ func (s *Service) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoic
 	if req.IdempotencyKey != "" {
 		s.byIK[req.IdempotencyKey] = invoice.Id
 	}
+
+	jeID := fmt.Sprintf("je_%s", invoice.Id)
+	jEntry := &db.JournalEntry{
+		ID:          jeID,
+		InvoiceID:   invoice.Id,
+		Description: fmt.Sprintf("Sales invoice for Order %s", req.OrderId),
+		TotalAmount: req.Amount,
+		CreatedBy:   "billing_svc",
+		UpdatedBy:   "billing_svc",
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	jLines := []db.JournalLine{
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "1100",
+			AccountName:    "Accounts Receivable (매출채권)",
+			DebitAmount:    req.Amount,
+			CreditAmount:   0,
+			CreatedBy:      "billing_svc",
+			UpdatedBy:      "billing_svc",
+			CreatedAt:      now,
+			UpdatedAt:      now,
+		},
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "4100",
+			AccountName:    "Product Sales Revenue (상품매출)",
+			DebitAmount:    0,
+			CreditAmount:   req.Amount,
+			CreatedBy:      "billing_svc",
+			UpdatedBy:      "billing_svc",
+			CreatedAt:      now,
+			UpdatedAt:      now,
+		},
+	}
+	jEntry.Lines = jLines
+	s.journals[jeID] = jEntry
 
 	return &billingv1.CreateInvoiceResponse{
 		Invoice: invoice,
@@ -332,5 +372,72 @@ func (s *Service) CreateReversalJournalEntry(ctx context.Context, originalEntryI
 	}
 
 	return revEntry, revLines, nil
+}
+
+// CreateReversal reverses the journal entry for an invoice (WORM compensation).
+func (s *Service) CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error) {
+	if req == nil || (req.InvoiceId == "" && req.OrderId == "") {
+		return nil, errors.New("invoice_id or order_id is required")
+	}
+
+	invoiceID := req.InvoiceId
+	if invoiceID == "" && req.OrderId != "" {
+		invKey := fmt.Sprintf("inv_auto_%s", req.OrderId)
+		if s.repo != nil {
+			inv, err := s.repo.GetInvoiceByIdempotencyKey(ctx, invKey)
+			if err == nil && inv != nil {
+				invoiceID = inv.ID
+			}
+		} else {
+			s.mu.RLock()
+			if id, ok := s.byIK[invKey]; ok {
+				invoiceID = id
+			}
+			s.mu.RUnlock()
+		}
+	}
+
+	if invoiceID == "" {
+		return &billingv1.CreateReversalResponse{
+			Success:      false,
+			ErrorMessage: "invoice not found for reversal",
+		}, nil
+	}
+
+	operator := req.Operator
+	if operator == "" {
+		operator = "system"
+	}
+
+	reason := req.Reason
+	if reason == "" {
+		reason = "order cancellation"
+	}
+
+	origJournalID := fmt.Sprintf("je_%s", invoiceID)
+	orig, err := s.GetJournalEntry(ctx, origJournalID)
+	if err != nil || orig == nil {
+		if s.repo != nil {
+			orig, _ = s.repo.GetJournal(ctx, origJournalID)
+		}
+	}
+
+	if orig == nil {
+		return &billingv1.CreateReversalResponse{
+			Success:      false,
+			ErrorMessage: "journal entry not found for invoice",
+		}, nil
+	}
+
+	revDesc := fmt.Sprintf("Reversal: %s (Orig: %s)", reason, orig.ID)
+	revEntry, _, err := s.CreateReversalJournalEntry(ctx, orig.ID, revDesc, operator)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create reversal journal entry: %w", err)
+	}
+
+	return &billingv1.CreateReversalResponse{
+		Success:           true,
+		ReversalJournalId: revEntry.ID,
+	}, nil
 }
 

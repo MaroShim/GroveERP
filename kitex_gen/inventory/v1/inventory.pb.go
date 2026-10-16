@@ -317,9 +317,12 @@ type ListInventoryRequest struct {
 	Limit int32 `protobuf:"varint,1,opt,name=limit" json:"limit,omitempty"`
 }
 
-func (x *ListInventoryRequest) Reset()                              { *x = ListInventoryRequest{} }
-func (x *ListInventoryRequest) Marshal(in []byte) ([]byte, error)  { return prutal.MarshalAppend(in, x) }
-func (x *ListInventoryRequest) Unmarshal(in []byte) error          { return prutal.Unmarshal(in, x) }
+func (x *ListInventoryRequest) Reset() { *x = ListInventoryRequest{} }
+
+func (x *ListInventoryRequest) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *ListInventoryRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
 func (x *ListInventoryRequest) GetLimit() int32 {
 	if x != nil {
 		return x.Limit
@@ -331,14 +334,93 @@ type ListInventoryResponse struct {
 	Items []*Inventory `protobuf:"bytes,1,rep,name=items" json:"items,omitempty"`
 }
 
-func (x *ListInventoryResponse) Reset()                              { *x = ListInventoryResponse{} }
-func (x *ListInventoryResponse) Marshal(in []byte) ([]byte, error)  { return prutal.MarshalAppend(in, x) }
-func (x *ListInventoryResponse) Unmarshal(in []byte) error          { return prutal.Unmarshal(in, x) }
+func (x *ListInventoryResponse) Reset() { *x = ListInventoryResponse{} }
+
+func (x *ListInventoryResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *ListInventoryResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
 func (x *ListInventoryResponse) GetItems() []*Inventory {
 	if x != nil {
 		return x.Items
 	}
 	return nil
+}
+
+type RestoreStockRequest struct {
+	ItemId   string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	Quantity int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
+	OrderId  string `protobuf:"bytes,3,opt,name=order_id" json:"order_id,omitempty"`
+	Operator string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *RestoreStockRequest) Reset() { *x = RestoreStockRequest{} }
+
+func (x *RestoreStockRequest) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *RestoreStockRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *RestoreStockRequest) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *RestoreStockRequest) GetQuantity() int32 {
+	if x != nil {
+		return x.Quantity
+	}
+	return 0
+}
+
+func (x *RestoreStockRequest) GetOrderId() string {
+	if x != nil {
+		return x.OrderId
+	}
+	return ""
+}
+
+func (x *RestoreStockRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type RestoreStockResponse struct {
+	Success           bool   `protobuf:"varint,1,opt,name=success" json:"success,omitempty"`
+	RemainingQuantity int32  `protobuf:"varint,2,opt,name=remaining_quantity" json:"remaining_quantity,omitempty"`
+	ErrorMessage      string `protobuf:"bytes,3,opt,name=error_message" json:"error_message,omitempty"`
+}
+
+func (x *RestoreStockResponse) Reset() { *x = RestoreStockResponse{} }
+
+func (x *RestoreStockResponse) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *RestoreStockResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *RestoreStockResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *RestoreStockResponse) GetRemainingQuantity() int32 {
+	if x != nil {
+		return x.RemainingQuantity
+	}
+	return 0
+}
+
+func (x *RestoreStockResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
 }
 
 type InventoryService interface {
@@ -347,5 +429,5 @@ type InventoryService interface {
 	ReserveStock(ctx context.Context, req *ReserveStockRequest) (res *ReserveStockResponse, err error)
 	DeductStock(ctx context.Context, req *DeductStockRequest) (res *DeductStockResponse, err error)
 	ReleaseStock(ctx context.Context, req *ReleaseStockRequest) (res *ReleaseStockResponse, err error)
+	RestoreStock(ctx context.Context, req *RestoreStockRequest) (res *RestoreStockResponse, err error)
 }
-

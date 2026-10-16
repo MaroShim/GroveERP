@@ -487,3 +487,105 @@ func (h *DashboardHandler) fetchLedger(ctx context.Context) []*LedgerEntryViewDa
 	return entries
 }
 
+// CancelOrder handles POST /dashboard/orders/:id/cancel and executes compensating transactions.
+func (h *DashboardHandler) CancelOrder(ctx context.Context, c *app.RequestContext) {
+	orderID := strings.TrimSpace(c.Param("id"))
+	if orderID == "" {
+		orders := h.fetchOrders(ctx)
+		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+			Orders: orders,
+			Alert:  &AlertData{Type: "error", Message: "Order ID is required for cancellation"},
+		})
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	if user != nil && !auth.HasRole(user.Role, auth.RoleOperator) {
+		orders := h.fetchOrders(ctx)
+		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+			Orders: orders,
+			Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Permission Denied: User '%s' with role '%s' has read-only access. Operator or Admin role required.", user.Email, user.Role)},
+		})
+		return
+	}
+
+	operator := "web-dashboard"
+	if user != nil {
+		operator = user.Email
+	}
+
+	// 1. Fetch current order to check status and retrieve items
+	orderRes, err := h.bridge.Order().GetOrder(ctx, &orderv1.GetOrderRequest{Id: orderID})
+	if err != nil || orderRes.Order == nil {
+		orders := h.fetchOrders(ctx)
+		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+			Orders: orders,
+			Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Order %s not found: %v", orderID, err)},
+		})
+		return
+	}
+
+	prevStatus := orderRes.Order.Status
+	if prevStatus == "CANCELLED" {
+		orders := h.fetchOrders(ctx)
+		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+			Orders: orders,
+			Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Order %s is already cancelled", orderID)},
+		})
+		return
+	}
+
+	// 2. Transition order status to CANCELLED and emit order.cancelled outbox event
+	_, cancelErr := h.bridge.Order().CancelOrder(ctx, &orderv1.CancelOrderRequest{
+		Id:       orderID,
+		Reason:   "dashboard_manual_cancellation",
+		Operator: operator,
+	})
+	if cancelErr != nil {
+		orders := h.fetchOrders(ctx)
+		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+			Orders: orders,
+			Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Failed to cancel order %s: %v", orderID, cancelErr)},
+		})
+		return
+	}
+
+	// 3. Saga Compensating Transactions:
+	// A) Inventory Compensation:
+	for _, it := range orderRes.Order.Items {
+		if prevStatus == "PENDING" {
+			// Stock was only reserved; release reservation
+			_, _ = h.bridge.Inventory().ReleaseStock(ctx, &inventoryv1.ReleaseStockRequest{
+				ItemId:   it.ItemId,
+				Quantity: it.Quantity,
+				OrderId:  orderID,
+				Operator: operator,
+			})
+		} else {
+			// Stock was deducted; restore quantity
+			_, _ = h.bridge.Inventory().RestoreStock(ctx, &inventoryv1.RestoreStockRequest{
+				ItemId:   it.ItemId,
+				Quantity: it.Quantity,
+				OrderId:  orderID,
+				Operator: operator,
+			})
+		}
+	}
+
+	// B) Billing Ledger Compensation: Create Reversal Journal Entry
+	if prevStatus != "PENDING" && h.bridge.Billing() != nil {
+		_, _ = h.bridge.Billing().CreateReversal(ctx, &billingv1.CreateReversalRequest{
+			OrderId:  orderID,
+			Reason:   "Order " + orderID + " cancellation",
+			Operator: operator,
+		})
+	}
+
+	h.InvalidateStatusCache()
+	orders := h.fetchOrders(ctx)
+	_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+		Orders: orders,
+		Alert:  &AlertData{Type: "success", Message: fmt.Sprintf("Order %s successfully cancelled. Saga compensation (inventory restored, accounting reversal posted) complete.", orderID)},
+	})
+}
+

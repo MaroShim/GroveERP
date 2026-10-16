@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -97,6 +98,12 @@ func (i *mockInventoryBridge) ListInventory(ctx context.Context, req *inventoryv
 	return &inventoryv1.ListInventoryResponse{Items: items}, nil
 }
 
+func (i *mockInventoryBridge) RestoreStock(ctx context.Context, req *inventoryv1.RestoreStockRequest) (*inventoryv1.RestoreStockResponse, error) {
+	if i.m.inventories != nil {
+		i.m.inventories[req.ItemId] += req.Quantity
+	}
+	return &inventoryv1.RestoreStockResponse{Success: true}, nil
+}
 
 type mockOrderBridge struct{ m *mockBridge }
 
@@ -140,6 +147,16 @@ func (o *mockOrderBridge) ListOrders(ctx context.Context, req *orderv1.ListOrder
 	}, nil
 }
 
+func (o *mockOrderBridge) CancelOrder(ctx context.Context, req *orderv1.CancelOrderRequest) (*orderv1.CancelOrderResponse, error) {
+	for _, ord := range o.m.orders {
+		if ord.Id == req.Id {
+			ord.Status = "CANCELLED"
+			return &orderv1.CancelOrderResponse{Order: ord}, nil
+		}
+	}
+	return nil, errors.New("order not found")
+}
+
 type mockBillingBridge struct{}
 
 func (b *mockBillingBridge) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoiceRequest) (*billingv1.CreateInvoiceResponse, error) {
@@ -152,6 +169,10 @@ func (b *mockBillingBridge) GetInvoice(ctx context.Context, req *billingv1.GetIn
 
 func (b *mockBillingBridge) ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error) {
 	return &billingv1.ListInvoicesResponse{}, nil
+}
+
+func (b *mockBillingBridge) CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error) {
+	return &billingv1.CreateReversalResponse{Success: true, ReversalJournalId: "je_rev_mock"}, nil
 }
 
 

@@ -13,6 +13,8 @@ import (
 type Client interface {
 	CreateInvoice(ctx context.Context, Req *v1.CreateInvoiceRequest, callOptions ...callopt.Option) (r *v1.CreateInvoiceResponse, err error)
 	GetInvoice(ctx context.Context, Req *v1.GetInvoiceRequest, callOptions ...callopt.Option) (r *v1.GetInvoiceResponse, err error)
+	ListInvoices(ctx context.Context, Req *v1.ListInvoicesRequest, callOptions ...callopt.Option) (r *v1.ListInvoicesResponse, err error)
+	CreateReversal(ctx context.Context, Req *v1.CreateReversalRequest, callOptions ...callopt.Option) (r *v1.CreateReversalResponse, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -52,4 +54,14 @@ func (p *kBillingServiceClient) CreateInvoice(ctx context.Context, Req *v1.Creat
 func (p *kBillingServiceClient) GetInvoice(ctx context.Context, Req *v1.GetInvoiceRequest, callOptions ...callopt.Option) (r *v1.GetInvoiceResponse, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.GetInvoice(ctx, Req)
+}
+
+func (p *kBillingServiceClient) ListInvoices(ctx context.Context, Req *v1.ListInvoicesRequest, callOptions ...callopt.Option) (r *v1.ListInvoicesResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInvoices(ctx, Req)
+}
+
+func (p *kBillingServiceClient) CreateReversal(ctx context.Context, Req *v1.CreateReversalRequest, callOptions ...callopt.Option) (r *v1.CreateReversalResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateReversal(ctx, Req)
 }

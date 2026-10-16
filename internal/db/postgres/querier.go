@@ -40,6 +40,7 @@ type Querier interface {
 	MarkOutboxEventPublished(ctx context.Context, arg MarkOutboxEventPublishedParams) (OutboxEvent, error)
 	ReleaseInventory(ctx context.Context, arg ReleaseInventoryParams) (Inventory, error)
 	ReserveInventory(ctx context.Context, arg ReserveInventoryParams) (Inventory, error)
+	RestoreInventory(ctx context.Context, arg RestoreInventoryParams) (Inventory, error)
 	UpdateItem(ctx context.Context, arg UpdateItemParams) (Item, error)
 	UpdateOrderStatus(ctx context.Context, arg UpdateOrderStatusParams) (Order, error)
 }

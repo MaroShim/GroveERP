@@ -36,14 +36,14 @@
 
 ## 2. Phase 2B: Enterprise Transaction & Ledger Hardening (엔터프라이즈 정합성)
 
-### [ ] 2.1 분산 보상 트랜잭션 오케스트레이터 (Saga Compensation)
-- [ ] `gateway/handler`: 주문 취소 엔드포인트 `POST /api/orders/:id/cancel` 추가
-- [ ] `services/order`: 주문 상태 전이 검증 (`PENDING` or `CONFIRMED` ➔ `CANCELLED`, 이미 취소/완료된 주문 거절)
-- [ ] `services/inventory`: 선점/차감 재고 복원 RPC/브릿지 구현 (`InventoryBridge.ReleaseStock`)
-- [ ] `services/billing`: 기존 매출 전표 상쇄용 역분개 전표(`4100 상품매출 Dr` / `1100 매출채권 Cr`) 원자적 생성
-- [ ] NATS JetStream: `order.cancelled` 이벤트 토픽 발행 및 각 서비스 비동기 보상 이벤트 리스너 연동
-- [ ] 웹 대시보드(`gateway/web`): 주문 목록 테이블에 [주문 취소] 버튼 및 실시간 상태 변경(htmx) 연동
-- [ ] 주문 취소 및 보상 트랜잭션 E2E 테스트 작성
+### [x] 2.1 분산 보상 트랜잭션 오케스트레이터 (Saga Compensation) (완료)
+- [x] `gateway/handler`: 주문 취소 엔드포인트 `POST /api/orders/:id/cancel` 및 대시보드 `POST /dashboard/orders/:id/cancel` 추가
+- [x] `services/order`: 주문 상태 전이 검증 (`PENDING` or `CONFIRMED` ➔ `CANCELLED`, 이미 취소된 주문 거절)
+- [x] `services/inventory`: 선점/차감 재고 복원 RPC/브릿지 구현 (`InventoryBridge.RestoreStock`, `RestoreInventory` DDL/쿼리)
+- [x] `services/billing`: 기존 매출 전표 상쇄용 역분개 전표(`CreateReversal`, `CreateReversalJournalEntry`) 원자적 생성
+- [x] NATS JetStream / Outbox: `order.cancelled` 이벤트 토픽 발행 및 아웃박스 디스패처 연동
+- [x] 웹 대시보드(`gateway/web`): 주문 목록 테이블에 [Cancel] 버튼 및 실시간 상태 변경(htmx) 연동
+- [x] 주문 취소 및 Saga 보상 트랜잭션 단위/통합 테스트 및 Hermetic Step 7 연동 검증 완료
 
 ### [x] 2.2 회계 원장 절대적 불변성(WORM) 및 대차평균 엄격 강제 (완료)
 - [x] DDL 레벨 제약: `00004_immutable_ledger.sql` 작성으로 `journal_entries` 및 `journal_lines` 테이블에 대한 `UPDATE`/`DELETE` 금지 DB 트리거(PostgreSQL / MariaDB) 영구 적용

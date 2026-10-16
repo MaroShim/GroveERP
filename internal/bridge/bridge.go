@@ -35,6 +35,7 @@ type InventoryBridge interface {
 	ReserveStock(ctx context.Context, req *inventoryv1.ReserveStockRequest) (*inventoryv1.ReserveStockResponse, error)
 	DeductStock(ctx context.Context, req *inventoryv1.DeductStockRequest) (*inventoryv1.DeductStockResponse, error)
 	ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStockRequest) (*inventoryv1.ReleaseStockResponse, error)
+	RestoreStock(ctx context.Context, req *inventoryv1.RestoreStockRequest) (*inventoryv1.RestoreStockResponse, error)
 }
 
 // OrderBridge abstracts in-memory vs Kitex RPC calls for order domain.
@@ -42,6 +43,7 @@ type OrderBridge interface {
 	CreateOrder(ctx context.Context, req *orderv1.CreateOrderRequest) (*orderv1.CreateOrderResponse, error)
 	GetOrder(ctx context.Context, req *orderv1.GetOrderRequest) (*orderv1.GetOrderResponse, error)
 	ListOrders(ctx context.Context, req *orderv1.ListOrdersRequest) (*orderv1.ListOrdersResponse, error)
+	CancelOrder(ctx context.Context, req *orderv1.CancelOrderRequest) (*orderv1.CancelOrderResponse, error)
 }
 
 // BillingBridge abstracts in-memory vs Kitex RPC calls for billing domain.
@@ -49,6 +51,7 @@ type BillingBridge interface {
 	CreateInvoice(ctx context.Context, req *billingv1.CreateInvoiceRequest) (*billingv1.CreateInvoiceResponse, error)
 	GetInvoice(ctx context.Context, req *billingv1.GetInvoiceRequest) (*billingv1.GetInvoiceResponse, error)
 	ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error)
+	CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error)
 }
 
 
@@ -193,6 +196,9 @@ func (b *localInventoryBridge) DeductStock(ctx context.Context, req *inventoryv1
 func (b *localInventoryBridge) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStockRequest) (*inventoryv1.ReleaseStockResponse, error) {
 	return b.svc.ReleaseStock(ctx, req)
 }
+func (b *localInventoryBridge) RestoreStock(ctx context.Context, req *inventoryv1.RestoreStockRequest) (*inventoryv1.RestoreStockResponse, error) {
+	return b.svc.RestoreStock(ctx, req)
+}
 
 type localOrderBridge struct{ svc orderv1.OrderService }
 
@@ -205,6 +211,9 @@ func (b *localOrderBridge) GetOrder(ctx context.Context, req *orderv1.GetOrderRe
 func (b *localOrderBridge) ListOrders(ctx context.Context, req *orderv1.ListOrdersRequest) (*orderv1.ListOrdersResponse, error) {
 	return b.svc.ListOrders(ctx, req)
 }
+func (b *localOrderBridge) CancelOrder(ctx context.Context, req *orderv1.CancelOrderRequest) (*orderv1.CancelOrderResponse, error) {
+	return b.svc.CancelOrder(ctx, req)
+}
 
 type localBillingBridge struct{ svc billingv1.BillingService }
 
@@ -216,6 +225,9 @@ func (b *localBillingBridge) GetInvoice(ctx context.Context, req *billingv1.GetI
 }
 func (b *localBillingBridge) ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error) {
 	return b.svc.ListInvoices(ctx, req)
+}
+func (b *localBillingBridge) CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error) {
+	return b.svc.CreateReversal(ctx, req)
 }
 
 
@@ -238,9 +250,8 @@ type remoteInventoryBridge struct{ cli inventoryservice.Client }
 func (b *remoteInventoryBridge) GetInventory(ctx context.Context, req *inventoryv1.GetInventoryRequest) (*inventoryv1.GetInventoryResponse, error) {
 	return b.cli.GetInventory(ctx, req)
 }
-// ListInventory is only supported in monolith mode; the Kitex RPC client stub is not yet generated.
-func (b *remoteInventoryBridge) ListInventory(_ context.Context, _ *inventoryv1.ListInventoryRequest) (*inventoryv1.ListInventoryResponse, error) {
-	return &inventoryv1.ListInventoryResponse{}, nil
+func (b *remoteInventoryBridge) ListInventory(ctx context.Context, req *inventoryv1.ListInventoryRequest) (*inventoryv1.ListInventoryResponse, error) {
+	return b.cli.ListInventory(ctx, req)
 }
 func (b *remoteInventoryBridge) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStockRequest) (*inventoryv1.ReserveStockResponse, error) {
 	return b.cli.ReserveStock(ctx, req)
@@ -250,6 +261,9 @@ func (b *remoteInventoryBridge) DeductStock(ctx context.Context, req *inventoryv
 }
 func (b *remoteInventoryBridge) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStockRequest) (*inventoryv1.ReleaseStockResponse, error) {
 	return b.cli.ReleaseStock(ctx, req)
+}
+func (b *remoteInventoryBridge) RestoreStock(ctx context.Context, req *inventoryv1.RestoreStockRequest) (*inventoryv1.RestoreStockResponse, error) {
+	return b.cli.RestoreStock(ctx, req)
 }
 
 type remoteOrderBridge struct{ cli orderservice.Client }
@@ -263,6 +277,9 @@ func (b *remoteOrderBridge) GetOrder(ctx context.Context, req *orderv1.GetOrderR
 func (b *remoteOrderBridge) ListOrders(ctx context.Context, req *orderv1.ListOrdersRequest) (*orderv1.ListOrdersResponse, error) {
 	return b.cli.ListOrders(ctx, req)
 }
+func (b *remoteOrderBridge) CancelOrder(ctx context.Context, req *orderv1.CancelOrderRequest) (*orderv1.CancelOrderResponse, error) {
+	return b.cli.CancelOrder(ctx, req)
+}
 
 type remoteBillingBridge struct{ cli billingservice.Client }
 
@@ -272,8 +289,10 @@ func (b *remoteBillingBridge) CreateInvoice(ctx context.Context, req *billingv1.
 func (b *remoteBillingBridge) GetInvoice(ctx context.Context, req *billingv1.GetInvoiceRequest) (*billingv1.GetInvoiceResponse, error) {
 	return b.cli.GetInvoice(ctx, req)
 }
-// ListInvoices is only supported in monolith mode; the Kitex RPC client stub is not yet generated.
-func (b *remoteBillingBridge) ListInvoices(_ context.Context, _ *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error) {
-	return &billingv1.ListInvoicesResponse{}, nil
+func (b *remoteBillingBridge) ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error) {
+	return b.cli.ListInvoices(ctx, req)
+}
+func (b *remoteBillingBridge) CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error) {
+	return b.cli.CreateReversal(ctx, req)
 }
 

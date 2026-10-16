@@ -125,3 +125,36 @@ func (h *OrderHandler) GetOrder(ctx context.Context, c *app.RequestContext) {
 
 	c.JSON(consts.StatusOK, res.Order)
 }
+
+type CancelOrderPayload struct {
+	Reason string `json:"reason"`
+}
+
+// CancelOrder handles POST /api/orders/:id/cancel (Saga compensation trigger).
+func (h *OrderHandler) CancelOrder(ctx context.Context, c *app.RequestContext) {
+	orderID := c.Param("id")
+	if orderID == "" {
+		c.Error(apperror.New(apperror.ErrInvalidInput, "order id is required", consts.StatusBadRequest))
+		return
+	}
+
+	var payload CancelOrderPayload
+	_ = c.BindAndValidate(&payload)
+	if payload.Reason == "" {
+		payload.Reason = "customer_request"
+	}
+
+	requestID := middleware.GetRequestID(ctx)
+
+	res, err := h.bridge.Order().CancelOrder(ctx, &orderv1.CancelOrderRequest{
+		Id:       orderID,
+		Reason:   payload.Reason,
+		Operator: "gateway:" + requestID,
+	})
+	if err != nil {
+		c.Error(apperror.Wrap(apperror.ErrInvalidInput, err.Error(), consts.StatusBadRequest, err))
+		return
+	}
+
+	c.JSON(consts.StatusOK, res.Order)
+}

@@ -194,7 +194,6 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 	// 6. Double-entry balancing assertion check
 	journal, err := h.Registry.Billing().GetJournal(ctx, fmt.Sprintf("je_%s", invRes.Invoice.Id))
 	if err != nil || journal == nil {
-		// Try listing if exact ID differs
 		journals := h.Registry.Billing().(*memoryBillingRepo).journals
 		for _, j := range journals {
 			if j.InvoiceID == invRes.Invoice.Id {
@@ -203,15 +202,81 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 			}
 		}
 	}
+	if journal == nil {
+		return nil, fmt.Errorf("step 6 failed: journal entry for invoice %s not found", invRes.Invoice.Id)
+	}
+
+	var totalDebit, totalCredit int64
+	for _, l := range journal.Lines {
+		totalDebit += l.DebitAmount
+		totalCredit += l.CreditAmount
+	}
+	if totalDebit != totalCredit || totalDebit != invRes.Invoice.Amount {
+		return nil, fmt.Errorf("step 6 failed: journal unbalanced (debit: %d, credit: %d, expected: %d)", totalDebit, totalCredit, invRes.Invoice.Amount)
+	}
+
+	// 7. Distributed Saga Compensation: Order Cancellation + Stock Restoration + Ledger Reversal
+	cancelRes, err := h.Bridge.Order().CancelOrder(ctx, &orderv1.CancelOrderRequest{
+		Id:       orderRes.Order.Id,
+		Reason:   "hermetic_test_cancellation",
+		Operator: "hermetic_runner",
+	})
+	if err != nil || cancelRes == nil || cancelRes.Order == nil {
+		return nil, fmt.Errorf("step 7 failed: cancel order error: %w", err)
+	}
+
+	cancelledOrder, err := h.Registry.Orders().Get(ctx, orderRes.Order.Id)
+	if err != nil || cancelledOrder.Status != "CANCELLED" {
+		return nil, fmt.Errorf("step 7 failed: order status not CANCELLED: %v", err)
+	}
+
+	restoreRes, err := h.Bridge.Inventory().RestoreStock(ctx, &inventoryv1.RestoreStockRequest{
+		ItemId:   catRes.Product.Id,
+		Quantity: 2,
+		OrderId:  orderRes.Order.Id,
+		Operator: "hermetic_runner",
+	})
+	if err != nil || !restoreRes.Success {
+		return nil, fmt.Errorf("step 7 failed: restore stock error: %w", err)
+	}
+
+	currInv, err := h.Registry.Inventories().Get(ctx, catRes.Product.Id)
+	if err != nil || currInv.Quantity != 1000 || currInv.AvailableQuantity != 1000 {
+		return nil, fmt.Errorf("step 7 failed: inventory stock not restored to 1000: %+v", currInv)
+	}
+
+	revRes, err := h.Bridge.Billing().CreateReversal(ctx, &billingv1.CreateReversalRequest{
+		OrderId:  orderRes.Order.Id,
+		Reason:   "Hermetic cancellation reversal",
+		Operator: "hermetic_runner",
+	})
+	if err != nil || revRes == nil || !revRes.Success {
+		return nil, fmt.Errorf("step 7 failed: reversal error: %w", err)
+	}
+
+	revJournal, err := h.Registry.Billing().GetJournal(ctx, revRes.ReversalJournalId)
+	if err != nil || revJournal == nil {
+		return nil, fmt.Errorf("step 7 failed: reversal journal entry %s not found: %w", revRes.ReversalJournalId, err)
+	}
+	var revDebit, revCredit int64
+	for _, l := range revJournal.Lines {
+		revDebit += l.DebitAmount
+		revCredit += l.CreditAmount
+	}
+	if revDebit != revCredit || revDebit != invRes.Invoice.Amount {
+		return nil, fmt.Errorf("step 7 failed: reversal journal unbalanced (debit: %d, credit: %d)", revDebit, revCredit)
+	}
 
 	duration := time.Since(t0)
 	res := &Result{
-		Duration:   duration,
-		OrderID:    orderRes.Order.Id,
-		InvoiceID:  invRes.Invoice.Id,
-		ItemsCount: len(orderRes.Order.Items),
-		Passed:     true,
-		Message:    fmt.Sprintf("Hermetic cycle completed in %v with 100%% balanced ledger", duration),
+		Duration:    duration,
+		OrderID:     orderRes.Order.Id,
+		InvoiceID:   invRes.Invoice.Id,
+		TotalDebit:  totalDebit,
+		TotalCredit: totalCredit,
+		ItemsCount:  len(orderRes.Order.Items),
+		Passed:      true,
+		Message:     fmt.Sprintf("Hermetic cycle (7-step E2E + Saga compensation) completed in %v with 100%% balanced ledger", duration),
 	}
 	return res, nil
 }

@@ -12,9 +12,11 @@ import (
 // Client is designed to provide IDL-compatible methods with call-option parameter for kitex framework.
 type Client interface {
 	GetInventory(ctx context.Context, Req *v1.GetInventoryRequest, callOptions ...callopt.Option) (r *v1.GetInventoryResponse, err error)
+	ListInventory(ctx context.Context, Req *v1.ListInventoryRequest, callOptions ...callopt.Option) (r *v1.ListInventoryResponse, err error)
 	ReserveStock(ctx context.Context, Req *v1.ReserveStockRequest, callOptions ...callopt.Option) (r *v1.ReserveStockResponse, err error)
 	DeductStock(ctx context.Context, Req *v1.DeductStockRequest, callOptions ...callopt.Option) (r *v1.DeductStockResponse, err error)
 	ReleaseStock(ctx context.Context, Req *v1.ReleaseStockRequest, callOptions ...callopt.Option) (r *v1.ReleaseStockResponse, err error)
+	RestoreStock(ctx context.Context, Req *v1.RestoreStockRequest, callOptions ...callopt.Option) (r *v1.RestoreStockResponse, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -51,6 +53,11 @@ func (p *kInventoryServiceClient) GetInventory(ctx context.Context, Req *v1.GetI
 	return p.kClient.GetInventory(ctx, Req)
 }
 
+func (p *kInventoryServiceClient) ListInventory(ctx context.Context, Req *v1.ListInventoryRequest, callOptions ...callopt.Option) (r *v1.ListInventoryResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListInventory(ctx, Req)
+}
+
 func (p *kInventoryServiceClient) ReserveStock(ctx context.Context, Req *v1.ReserveStockRequest, callOptions ...callopt.Option) (r *v1.ReserveStockResponse, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ReserveStock(ctx, Req)
@@ -64,4 +71,9 @@ func (p *kInventoryServiceClient) DeductStock(ctx context.Context, Req *v1.Deduc
 func (p *kInventoryServiceClient) ReleaseStock(ctx context.Context, Req *v1.ReleaseStockRequest, callOptions ...callopt.Option) (r *v1.ReleaseStockResponse, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ReleaseStock(ctx, Req)
+}
+
+func (p *kInventoryServiceClient) RestoreStock(ctx context.Context, Req *v1.RestoreStockRequest, callOptions ...callopt.Option) (r *v1.RestoreStockResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RestoreStock(ctx, Req)
 }

@@ -262,6 +262,25 @@ func (r *mariadbInventoryRepo) Release(ctx context.Context, itemID string, qty i
 	return nil
 }
 
+func (r *mariadbInventoryRepo) Restore(ctx context.Context, itemID string, qty int32, updatedBy string) error {
+	res, err := r.queries.RestoreInventory(ctx, mariadb.RestoreInventoryParams{
+		Quantity:  qty,
+		UpdatedBy: updatedBy,
+		ItemID:    itemID,
+	})
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func toDomainMariaInventory(i mariadb.Inventory) *Inventory {
 	return &Inventory{
 		ItemID:            i.ItemID,

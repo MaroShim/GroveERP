@@ -33,3 +33,10 @@ SET reserved_quantity = reserved_quantity - ?,
     updated_at = CURRENT_TIMESTAMP(6)
 WHERE item_id = ?
   AND reserved_quantity >= ?;
+
+-- name: RestoreInventory :execresult
+UPDATE inventories
+SET quantity = quantity + ?,
+    updated_by = ?,
+    updated_at = CURRENT_TIMESTAMP(6)
+WHERE item_id = ?;

@@ -258,6 +258,51 @@ func (s *Service) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStoc
 	}, nil
 }
 
+// RestoreStock replenishes stock when a fulfilled order is cancelled (Saga compensation).
+func (s *Service) RestoreStock(ctx context.Context, req *inventoryv1.RestoreStockRequest) (*inventoryv1.RestoreStockResponse, error) {
+	if req == nil || req.ItemId == "" || req.Quantity <= 0 {
+		return nil, errors.New("valid item_id and positive quantity are required")
+	}
+
+	if s.locker != nil {
+		unlock, err := s.locker.Acquire(ctx, cache.InventoryItemLockKey(req.ItemId), 3*time.Second)
+		if err != nil {
+			return nil, fmt.Errorf("failed to acquire inventory distributed lock: %w", err)
+		}
+		defer unlock()
+	}
+
+	operator := req.Operator
+	if operator == "" {
+		operator = "system"
+	}
+
+	if err := s.repo.Restore(ctx, req.ItemId, req.Quantity, operator); err != nil {
+		return nil, err
+	}
+
+	inv, err := s.repo.Get(ctx, req.ItemId)
+	if err != nil {
+		return nil, err
+	}
+
+	ref := req.OrderId
+	if ref == "" {
+		ref = operator
+	}
+	s.logTransaction(ctx, req.ItemId, db.TxTypeInbound, req.Quantity, inv.Quantity, operator, ref)
+
+	protoInv := toProtoInventory(inv)
+	if s.cache != nil {
+		_ = s.cache.Set(ctx, fmt.Sprintf("inventory:%s", req.ItemId), protoInv, 1*time.Minute)
+	}
+
+	return &inventoryv1.RestoreStockResponse{
+		Success:           true,
+		RemainingQuantity: inv.Quantity,
+	}, nil
+}
+
 func (s *Service) logTransaction(ctx context.Context, itemID, txType string, qty, balance int32, operator, referenceID string) {
 	if s.txRepo == nil {
 		return

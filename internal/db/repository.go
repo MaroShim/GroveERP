@@ -64,6 +64,7 @@ type InventoryRepository interface {
 	Reserve(ctx context.Context, itemID string, qty int32, updatedBy string) error
 	Deduct(ctx context.Context, itemID string, qty int32, updatedBy string) error
 	Release(ctx context.Context, itemID string, qty int32, updatedBy string) error
+	Restore(ctx context.Context, itemID string, qty int32, updatedBy string) error
 }
 
 // InventoryTransactionRepository defines operations for the immutable inventory transaction log.

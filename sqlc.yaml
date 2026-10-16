@@ -1,7 +1,10 @@
 version: "2"
 sql:
   - engine: "postgresql"
-    schema: "internal/db/migrations/postgres"
+    schema:
+      - "internal/db/migrations/postgres/00001_init_schema.sql"
+      - "internal/db/migrations/postgres/00002_ledger_and_transactions.sql"
+      - "internal/db/migrations/postgres/00003_outbox_partial_index.sql"
     queries: "internal/db/queries/postgres"
     gen:
       go:
@@ -14,7 +17,10 @@ sql:
         emit_exact_table_names: false
 
   - engine: "mysql"
-    schema: "internal/db/migrations/mariadb"
+    schema:
+      - "internal/db/migrations/mariadb/00001_init_schema.sql"
+      - "internal/db/migrations/mariadb/00002_ledger_and_transactions.sql"
+      - "internal/db/migrations/mariadb/00003_outbox_partial_index.sql"
     queries: "internal/db/queries/mariadb"
     gen:
       go:

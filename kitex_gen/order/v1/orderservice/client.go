@@ -14,6 +14,7 @@ type Client interface {
 	CreateOrder(ctx context.Context, Req *v1.CreateOrderRequest, callOptions ...callopt.Option) (r *v1.CreateOrderResponse, err error)
 	GetOrder(ctx context.Context, Req *v1.GetOrderRequest, callOptions ...callopt.Option) (r *v1.GetOrderResponse, err error)
 	ListOrders(ctx context.Context, Req *v1.ListOrdersRequest, callOptions ...callopt.Option) (r *v1.ListOrdersResponse, err error)
+	CancelOrder(ctx context.Context, Req *v1.CancelOrderRequest, callOptions ...callopt.Option) (r *v1.CancelOrderResponse, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -58,4 +59,9 @@ func (p *kOrderServiceClient) GetOrder(ctx context.Context, Req *v1.GetOrderRequ
 func (p *kOrderServiceClient) ListOrders(ctx context.Context, Req *v1.ListOrdersRequest, callOptions ...callopt.Option) (r *v1.ListOrdersResponse, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ListOrders(ctx, Req)
+}
+
+func (p *kOrderServiceClient) CancelOrder(ctx context.Context, Req *v1.CancelOrderRequest, callOptions ...callopt.Option) (r *v1.CancelOrderResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CancelOrder(ctx, Req)
 }

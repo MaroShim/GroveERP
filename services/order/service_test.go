@@ -123,7 +123,15 @@ func (m *mockOutboxRepo) Create(ctx context.Context, event *db.OutboxEvent) erro
 }
 
 func (m *mockOutboxRepo) ListPending(ctx context.Context, limit int32) ([]*db.OutboxEvent, error) {
-	return nil, nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var res []*db.OutboxEvent
+	for _, ev := range m.events {
+		if ev.Status == "PENDING" {
+			res = append(res, ev)
+		}
+	}
+	return res, nil
 }
 
 func (m *mockOutboxRepo) MarkPublished(ctx context.Context, id string, updatedBy string) error {
@@ -262,5 +270,90 @@ func TestListOrders_RecentAndCustomer(t *testing.T) {
 	}
 	if len(custRes.Orders) != 2 {
 		t.Errorf("expected 2 orders for cust_a, got %d", len(custRes.Orders))
+	}
+}
+
+func TestCancelOrder(t *testing.T) {
+	ctx := context.Background()
+	orderRepo := newMockOrderRepo()
+	outboxRepo := newMockOutboxRepo()
+	svc := NewService(orderRepo, outboxRepo)
+
+	// Setup order with item
+	order := &db.Order{
+		ID:          "ord_cancel_1",
+		CustomerID:  "cust_test",
+		TotalAmount: 50000,
+		Status:      "CONFIRMED",
+		CreatedAt:   time.Now(),
+		UpdatedAt:   time.Now(),
+	}
+	items := []*db.OrderItem{
+		{
+			ID:        "item_line_1",
+			OrderID:   order.ID,
+			ItemID:    "item_aeron",
+			Quantity:  1,
+			UnitPrice: 50000,
+		},
+	}
+	_ = orderRepo.Create(ctx, order, items)
+
+	// 1. Cancel existing confirmed order
+	cancelRes, err := svc.CancelOrder(ctx, &orderv1.CancelOrderRequest{
+		Id:       order.ID,
+		Reason:   "customer_request",
+		Operator: "test_operator",
+	})
+	if err != nil {
+		t.Fatalf("unexpected cancel error: %v", err)
+	}
+	if cancelRes.Order.Status != "CANCELLED" {
+		t.Errorf("expected status CANCELLED, got %s", cancelRes.Order.Status)
+	}
+
+	// Verify order status in repo
+	updated, err := orderRepo.Get(ctx, order.ID)
+	if err != nil {
+		t.Fatalf("failed to fetch updated order: %v", err)
+	}
+	if updated.Status != "CANCELLED" {
+		t.Errorf("expected repo status CANCELLED, got %s", updated.Status)
+	}
+
+	// Verify outbox event created
+	pendingEvents, err := outboxRepo.ListPending(ctx, 10)
+	if err != nil {
+		t.Fatalf("failed to list pending outbox: %v", err)
+	}
+	var cancelEvt *db.OutboxEvent
+	for _, ev := range pendingEvents {
+		if ev.AggregateID == order.ID && ev.EventType == "order.cancelled" {
+			cancelEvt = ev
+			break
+		}
+	}
+	if cancelEvt == nil {
+		t.Fatalf("expected order.cancelled outbox event for order %s", order.ID)
+	}
+
+	// 2. Already cancelled order returns error
+	_, err = svc.CancelOrder(ctx, &orderv1.CancelOrderRequest{
+		Id:       order.ID,
+		Reason:   "duplicate_cancellation",
+		Operator: "test_operator",
+	})
+	if err == nil {
+		t.Fatalf("expected error when cancelling already cancelled order, got nil")
+	}
+
+	// 3. Non-existent order returns error
+	_, err = svc.CancelOrder(ctx, &orderv1.CancelOrderRequest{
+		Id:       "ord_non_existent",
+		Reason:   "invalid",
+		Operator: "test_operator",
+	})
+	if err == nil {
+		t.Fatalf("expected error when cancelling non-existent order, got nil")
 	}
 }

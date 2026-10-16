@@ -85,6 +85,7 @@
                 <th>Total Amount</th>
                 <th>Status</th>
                 <th>Audit</th>
+                <th>Actions</th>
             </tr>
         </thead>
         <tbody>
@@ -98,12 +99,33 @@
                     {{end}}
                 </td>
                 <td style="color: var(--text-highlight); font-weight: 600;">₩{{.TotalAmount}}</td>
-                <td><span class="badge badge-success">{{.Status}}</span></td>
+                <td>
+                    {{if eq .Status "CANCELLED"}}
+                        <span class="badge badge-danger">CANCELLED</span>
+                    {{else if eq .Status "PENDING"}}
+                        <span class="badge badge-warn">PENDING</span>
+                    {{else}}
+                        <span class="badge badge-success">{{.Status}}</span>
+                    {{end}}
+                </td>
                 <td style="color: var(--text-dim); font-size: 11px;">Outbox Committed</td>
+                <td>
+                    {{if ne .Status "CANCELLED"}}
+                        <button class="btn" style="padding: 2px 8px; font-size: 11px; background-color: var(--text-danger); border-color: var(--text-danger);"
+                                hx-post="/dashboard/orders/{{.Id}}/cancel"
+                                hx-target="#order-table-wrapper"
+                                hx-swap="outerHTML"
+                                hx-confirm="Confirm cancellation & Saga compensation for order {{.Id}}?">
+                            Cancel
+                        </button>
+                    {{else}}
+                        <span style="color: var(--text-dim); font-size: 11px;">Compensated</span>
+                    {{end}}
+                </td>
             </tr>
             {{else}}
             <tr>
-                <td colspan="6" style="text-align: center; color: var(--text-dim); padding: 12px;">
+                <td colspan="7" style="text-align: center; color: var(--text-dim); padding: 12px;">
                     No orders placed yet. Submit an order below to test the 5-step backbone flow.
                 </td>
             </tr>
