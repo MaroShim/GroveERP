@@ -124,9 +124,14 @@ func handleRunCli(args []string) {
 
 	mode := strings.ToLower(strings.TrimSpace(*modeFlag))
 	driver := strings.ToLower(strings.TrimSpace(*driverFlag))
+	if envDriver := os.Getenv("DB_DRIVER"); envDriver != "" && *driverFlag == "postgres" {
+		driver = strings.ToLower(strings.TrimSpace(envDriver))
+	}
 	dsn := *dsnFlag
 	if dsn == "" {
-		if driver == db.DriverPostgres {
+		if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
+			dsn = envDSN
+		} else if driver == db.DriverPostgres {
 			dsn = defaultPostgresDSN
 		} else {
 			dsn = defaultMariaDBDSN
@@ -518,16 +523,23 @@ func handleDBCli(args []string) {
 		_ = migrateCmd.Parse(args[1:])
 
 		driver := strings.ToLower(strings.TrimSpace(*driverFlag))
+		if envDriver := os.Getenv("DB_DRIVER"); envDriver != "" && *driverFlag == "postgres" {
+			driver = strings.ToLower(strings.TrimSpace(envDriver))
+		}
 		dsn := *dsnFlag
 		if dsn == "" {
-			switch driver {
-			case db.DriverPostgres:
-				dsn = defaultPostgresDSN
-			case db.DriverMariaDB, db.DriverMySQL:
-				dsn = defaultMariaDBDSN
-			default:
-				fmt.Fprintf(os.Stderr, "Error: unsupported driver %q\n", driver)
-				os.Exit(1)
+			if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
+				dsn = envDSN
+			} else {
+				switch driver {
+				case db.DriverPostgres:
+					dsn = defaultPostgresDSN
+				case db.DriverMariaDB, db.DriverMySQL:
+					dsn = defaultMariaDBDSN
+				default:
+					fmt.Fprintf(os.Stderr, "Error: unsupported driver %q\n", driver)
+					os.Exit(1)
+				}
 			}
 		}
 
@@ -856,16 +868,23 @@ func handleSeedCli(args []string) {
 	_ = seedCmd.Parse(args)
 
 	driver := strings.ToLower(strings.TrimSpace(*driverFlag))
+	if envDriver := os.Getenv("DB_DRIVER"); envDriver != "" && *driverFlag == "postgres" {
+		driver = strings.ToLower(strings.TrimSpace(envDriver))
+	}
 	dsn := *dsnFlag
 	if dsn == "" {
-		switch driver {
-		case db.DriverPostgres:
-			dsn = defaultPostgresDSN
-		case db.DriverMariaDB, db.DriverMySQL:
-			dsn = defaultMariaDBDSN
-		default:
-			fmt.Fprintf(os.Stderr, "Error: unsupported driver %q\n", driver)
-			os.Exit(1)
+		if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
+			dsn = envDSN
+		} else {
+			switch driver {
+			case db.DriverPostgres:
+				dsn = defaultPostgresDSN
+			case db.DriverMariaDB, db.DriverMySQL:
+				dsn = defaultMariaDBDSN
+			default:
+				fmt.Fprintf(os.Stderr, "Error: unsupported driver %q\n", driver)
+				os.Exit(1)
+			}
 		}
 	}
 

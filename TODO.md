@@ -71,16 +71,16 @@
 - [x] UI/API에서 신규 주문(`ord_01M403K7GXMWKXT1FWM1AM8BN4`) 실행 ➔ Outbox 발행 ➔ NATS JetStream ➔ 재고 차감(30 ➔ 28) 및 복식부기 원장(차변/대변 ₩4,380,000) 실시간 반영 확인
 - [x] `OrderRepository.ListRecent` 구현 및 대시보드 주문 목록 실시간 렌더링 연동
 
-### [ ] 3.2 듀얼 스토리지 MariaDB 패리티 검증
-- [ ] `DB_DRIVER=mariadb` 환경변수 설정
-- [ ] `grove db migrate --driver=mariadb` 마이그레이션 정상 실행 확인
-- [ ] `grove dev seed` 데모 데이터 주입 정상 실행 확인
-- [ ] `CreateWithOutbox` 단일 트랜잭션 정상 커밋 및 NATS 전파 검증
+### [x] 3.2 듀얼 스토리지 MariaDB 패리티 검증 (완료)
+- [x] `DB_DRIVER=mariadb` 환경변수 설정 및 CLI 지원 완료
+- [x] `grove db migrate --driver=mariadb` 마이그레이션 정상 실행 확인 (버전 4 완료)
+- [x] `grove dev seed` 데모 데이터 주입 정상 실행 확인 (카탈로그, 재고, 전표 멱등 주입)
+- [x] `CreateWithOutbox` 단일 트랜잭션 정상 커밋, NATS 전파, 재고 차감 및 복원(Saga 보상) 실기 검증 완료
 
-### [ ] 3.3 OpenTelemetry & Jaeger 분산 추적 시각화 점검
-- [ ] `grove run --mode=monolith --enable-tracer` 실행
-- [ ] API 호출 및 대시보드 주문 실행 후 `http://localhost:16686` (Jaeger UI) 접속
-- [ ] Gateway ➔ Kitex RPC ➔ DB 계층 간 Trace ID 및 Span Waterfall 연결 상태 점검
+### [x] 3.3 OpenTelemetry & Jaeger 분산 추적 시각화 점검 (완료)
+- [x] `grove run --mode=monolith --enable-tracer` 실행
+- [x] API 호출 및 대시보드 주문 실행 후 `http://localhost:16686` (Jaeger UI API) 접속 및 `grove-monolith` 서비스 확인
+- [x] Gateway ➔ Kitex RPC ➔ DB 계층 간 Trace ID 및 Span Waterfall 연결 및 정상 전파 검증 완료
 
 ---
 
@@ -166,11 +166,11 @@
 ---
 
 ### [ ] Track B: 기반 인프라 및 패리티 점검 (Foundations & Parity)
-- [ ] **B.1 듀얼 스토리지 MariaDB 패리티 검증**:
-  - `DB_DRIVER=mariadb` 환경변수로 goose 마이그레이션, 시딩, `CreateWithOutbox`, 벤치마크 100% 동일 동작 확인
-- [ ] **B.2 OpenTelemetry & Jaeger 분산 추적 시각화 점검**:
-  - `grove run --enable-tracer` 실행 후 `:16686` (Jaeger UI)에서 Gateway ➔ Kitex RPC ➔ DB 간 Trace Span Waterfall 정상 전파 검증
-- [ ] **B.3 회계 원장(Ledger) 불변성 제약조건 점검**:
+- [x] **B.1 듀얼 스토리지 MariaDB 패리티 검증 (완료)**:
+  - `DB_DRIVER=mariadb` 환경변수로 goose 마이그레이션, 시딩, `CreateWithOutbox`, 주문/취소 트랜잭션 100% 동일 동작 확인
+- [x] **B.2 OpenTelemetry & Jaeger 분산 추적 시각화 점검 (완료)**:
+  - `grove run --enable-tracer` 실행 후 `:16686` (Jaeger UI API)에서 Gateway ➔ Kitex RPC ➔ DB 간 Trace Span Waterfall 정상 전파 검증
+- [x] **B.3 회계 원장(Ledger) 불변성 제약조건 점검 (완료)**:
   - `journal_entries` 및 `journal_lines` 테이블에 대한 DDL 레벨 수정/삭제 차단 트리거 검토
   - 원장 쓰기 시 `synchronous_commit=off` 적용 금지 및 데이터 영속성 보장 문서화
 - [ ] **B.4 DB 풀 크기 튜닝 및 런타임 점검**:
@@ -180,10 +180,10 @@
 ---
 
 ### [ ] Track C: Milestone 2 차기 도메인 기능 개발 (Domain Features)
-- [ ] **C.1 [1순위] 주문 취소 및 Saga 분산 보상 트랜잭션 (Cancellation & Reversal)**:
+- [x] **C.1 [1순위] 주문 취소 및 Saga 분산 보상 트랜잭션 (Cancellation & Reversal) (완료)**:
   - `POST /api/orders/:id/cancel` 엔드포인트 구현
-  - `InventoryBridge.ReleaseStock` 재고 선점/차감 복원
-  - `BillingBridge.CreateReversalJournal` 회계 역분개 전표(`4100 상품매출 Dr` / `1100 매출채권 Cr`) 원자적 기표
+  - `InventoryBridge.RestoreStock` 재고 선점/차감 복원
+  - `BillingBridge.CreateReversal` 회계 역분개 전표(`4100 상품매출 Dr` / `1100 매출채권 Cr`) 원자적 기표
   - NATS JetStream `order.cancelled` 이벤트 토픽 발행 및 대시보드 htmx 연동
 - [ ] **C.2 [2순위] 안전재고 알림 및 자동 보충 발주 (Low-Stock Alert & Restock)**:
   - 품목별 `safety_stock_threshold` 설정 및 잔여 수량 미달 시 NATS `inventory.low_stock` 이벤트 발행

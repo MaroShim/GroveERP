@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added `internal/hermetic` to directory convention and CLI workflow documentation.
 
 ### Added
+- **Dual Storage MariaDB Parity & OpenTelemetry Tracing (`cmd/grove`, `gateway`, `services/billing`)**:
+  - Validated 100% feature parity on MariaDB (`DB_DRIVER=mariadb`): goose migrations (v4 applied), idempotent seeder, live order dispatch, NATS JetStream event-driven fulfillment, stock deduction, and Saga compensation restoration.
+  - Added 12-factor environment variable support (`DB_DRIVER`, `DB_DSN`) across `grove run`, `grove db`, `grove dev seed`, and web mission control dashboard.
+  - Improved `CancelOrder` compensation resolution to dynamically inspect invoice fulfillment status and accurately invoke `RestoreStock` on deducted inventory.
+  - Enabled OpenTelemetry distributed tracing (`--enable-tracer`) with OTLP export to Jaeger (`:16686`), verifying end-to-end trace span collection across HTTP endpoints.
 - **Saga Compensation Orchestrator & Order Cancellation (`services/order`, `services/inventory`, `services/billing`, `gateway`)**:
   - Implemented end-to-end Saga compensation pipeline: order status transition (`PENDING` or `CONFIRMED` to `CANCELLED`), inventory restoration, accounting reversal posting, and `order.cancelled` outbox event publishing.
   - Extended Protobuf SSOT contracts (`order.proto`, `inventory.proto`, `billing.proto`) with `CancelOrder`, `RestoreStock`, and `CreateReversal` stubs across Kitex Netpoll and gRPC.

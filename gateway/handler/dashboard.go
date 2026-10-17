@@ -389,6 +389,9 @@ func (h *DashboardHandler) collectStatus(ctx context.Context) StatusViewData {
 
 	driver := strings.ToUpper(os.Getenv("GROVE_DB_DRIVER"))
 	if driver == "" {
+		driver = strings.ToUpper(os.Getenv("DB_DRIVER"))
+	}
+	if driver == "" {
 		driver = "POSTGRESQL"
 	}
 
@@ -550,20 +553,28 @@ func (h *DashboardHandler) CancelOrder(ctx context.Context, c *app.RequestContex
 		return
 	}
 
+	// Check if invoice was already issued for this order (meaning stock was deducted by fulfillment)
+	isFulfilled := prevStatus == "CONFIRMED"
+	if !isFulfilled && h.bridge.Billing() != nil {
+		if invRes, err := h.bridge.Billing().GetInvoice(ctx, &billingv1.GetInvoiceRequest{Id: fmt.Sprintf("inv_auto_%s", orderID)}); err == nil && invRes != nil && invRes.Invoice != nil {
+			isFulfilled = true
+		}
+	}
+
 	// 3. Saga Compensating Transactions:
 	// A) Inventory Compensation:
 	for _, it := range orderRes.Order.Items {
-		if prevStatus == "PENDING" {
-			// Stock was only reserved; release reservation
-			_, _ = h.bridge.Inventory().ReleaseStock(ctx, &inventoryv1.ReleaseStockRequest{
+		if isFulfilled {
+			// Stock was deducted; restore quantity
+			_, _ = h.bridge.Inventory().RestoreStock(ctx, &inventoryv1.RestoreStockRequest{
 				ItemId:   it.ItemId,
 				Quantity: it.Quantity,
 				OrderId:  orderID,
 				Operator: operator,
 			})
 		} else {
-			// Stock was deducted; restore quantity
-			_, _ = h.bridge.Inventory().RestoreStock(ctx, &inventoryv1.RestoreStockRequest{
+			// Stock was only reserved; release reservation
+			_, _ = h.bridge.Inventory().ReleaseStock(ctx, &inventoryv1.ReleaseStockRequest{
 				ItemId:   it.ItemId,
 				Quantity: it.Quantity,
 				OrderId:  orderID,
@@ -573,7 +584,7 @@ func (h *DashboardHandler) CancelOrder(ctx context.Context, c *app.RequestContex
 	}
 
 	// B) Billing Ledger Compensation: Create Reversal Journal Entry
-	if prevStatus != "PENDING" && h.bridge.Billing() != nil {
+	if isFulfilled && h.bridge.Billing() != nil {
 		_, _ = h.bridge.Billing().CreateReversal(ctx, &billingv1.CreateReversalRequest{
 			OrderId:  orderID,
 			Reason:   "Order " + orderID + " cancellation",

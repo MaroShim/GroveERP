@@ -223,6 +223,13 @@ func (s *Service) GetInvoice(ctx context.Context, req *billingv1.GetInvoiceReque
 	if s.repo != nil {
 		dbInv, err := s.repo.GetInvoice(ctx, req.Id)
 		if err != nil {
+			if errors.Is(err, db.ErrNotFound) {
+				if byIK, ikErr := s.repo.GetInvoiceByIdempotencyKey(ctx, req.Id); ikErr == nil && byIK != nil {
+					return &billingv1.GetInvoiceResponse{
+						Invoice: toProtoInvoiceFromDB(byIK, ""),
+					}, nil
+				}
+			}
 			return nil, err
 		}
 		return &billingv1.GetInvoiceResponse{
@@ -235,7 +242,11 @@ func (s *Service) GetInvoice(ctx context.Context, req *billingv1.GetInvoiceReque
 
 	invoice, ok := s.invoices[req.Id]
 	if !ok {
-		return nil, errors.New("invoice not found")
+		if invID, found := s.byIK[req.Id]; found {
+			invoice = s.invoices[invID]
+		} else {
+			return nil, errors.New("invoice not found")
+		}
 	}
 
 	return &billingv1.GetInvoiceResponse{
