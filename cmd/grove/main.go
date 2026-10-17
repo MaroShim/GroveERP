@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bytedance/sonic"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/nats-io/nats.go"
 
@@ -72,6 +73,8 @@ func main() {
 		handleBenchCli(os.Args[2:])
 	case "test":
 		handleTestCli(os.Args[2:])
+	case "events":
+		handleEventsCli(os.Args[2:])
 	case "help", "--help", "-h":
 		printUsage()
 	default:
@@ -98,6 +101,7 @@ func printUsage() {
 	fmt.Println("  doctor        Self-diagnostic verification of toolchain, ports, and health (Rule 28)")
 	fmt.Println("  bench         Execute live end-to-end transactional latency benchmark")
 	fmt.Println("  test          Execute hermetic in-memory end-to-end regression test suite (--hermetic)")
+	fmt.Println("  events dlq    Manage NATS JetStream Dead Letter Queue (list, show, replay, purge)")
 	fmt.Println("  help          Show help information")
 }
 
@@ -208,7 +212,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	}
 	fmt.Println("[Grove] Hybrid Bridge initialized (mode=monolith, in-memory=0ms)")
 
-	// 4. Start NATS JetStream Outbox Dispatcher & Fulfillment Consumer (Rule 7, Rule 8)
+	// 4. Start NATS JetStream Outbox Dispatcher, DLQ Auto-Replayer & Fulfillment Consumer (Rule 7, Rule 8)
 	nc, err := nats.Connect(natsURL)
 	if err == nil {
 		dispatcher, dErr := event.NewOutboxDispatcher(repo.Outbox(), nc)
@@ -218,7 +222,18 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 			defer dispatcher.Stop()
 		}
 
-		consumer, cErr := event.NewOrderFulfillmentConsumer(nc, b.Inventory(), b.Billing())
+		var consumerOpts []event.ConsumerOption
+		if js, jsErr := nc.JetStream(); jsErr == nil {
+			if dlq, dlqErr := event.EnsureDLQManager(js); dlqErr == nil {
+				consumerOpts = append(consumerOpts, event.WithDLQManager(dlq))
+				autoReplayer := event.NewAutoReplayer(dlq, 30*time.Second)
+				autoReplayer.Start(ctx)
+				fmt.Printf("[Grove] NATS JetStream DLQ & Delayed Auto-Replayer active (stream=%s)\n", event.DefaultDLQStreamName)
+				defer autoReplayer.Stop()
+			}
+		}
+
+		consumer, cErr := event.NewOrderFulfillmentConsumer(nc, b.Inventory(), b.Billing(), consumerOpts...)
 		if cErr == nil {
 			_ = consumer.Start(ctx)
 			fmt.Printf("[Grove] NATS Order Fulfillment Consumer active (%s)\n", event.OrderCreatedSubject)
@@ -961,6 +976,7 @@ func handleTestCli(args []string) {
 	fmt.Println("  5. Consumer fulfillment: stock deduction & invoice generation")
 	fmt.Println("  6. Double-entry balanced accounting ledger verification")
 	fmt.Println("  7. Distributed Saga compensation: order cancellation, stock restoration & ledger reversal")
+	fmt.Println("  8. Dead Letter Queue (DLQ) isolation & delayed auto-replay")
 
 	res, err := harness.RunCycle(ctx)
 	if err != nil {
@@ -974,6 +990,109 @@ func handleTestCli(args []string) {
 	fmt.Printf("[Hermetic] Invoice ID: %s\n", res.InvoiceID)
 	fmt.Printf("[Hermetic] Wall Clock: %v (Hermetic Target: < 1.0s)\n", res.Duration)
 	fmt.Println("==================================================================")
+}
+
+func handleEventsCli(args []string) {
+	if len(args) < 1 {
+		fmt.Println("Usage: grove events <subcommand>")
+		fmt.Println("Subcommands:")
+		fmt.Println("  dlq list              List dead-lettered messages in GROVE_EVENTS_DLQ")
+		fmt.Println("  dlq show <id>         Inspect a specific dead-lettered message")
+		fmt.Println("  dlq replay <id>       Replay a message to its original subject")
+		fmt.Println("  dlq purge             Purge all records in DLQ")
+		os.Exit(1)
+	}
+
+	natsURL := os.Getenv("NATS_URL")
+	if natsURL == "" {
+		natsURL = defaultNatsURL
+	}
+
+	nc, err := nats.Connect(natsURL)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: failed to connect to NATS at %s: %v\n", natsURL, err)
+		os.Exit(1)
+	}
+	defer nc.Close()
+
+	js, err := nc.JetStream()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: failed to get JetStream context: %v\n", err)
+		os.Exit(1)
+	}
+
+	dlq, err := event.EnsureDLQManager(js)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: failed to initialize DLQ manager: %v\n", err)
+		os.Exit(1)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	switch args[0] {
+	case "dlq":
+		if len(args) < 2 {
+			fmt.Println("Usage: grove events dlq <list|show|replay|purge>")
+			os.Exit(1)
+		}
+		switch args[1] {
+		case "list":
+			records, err := dlq.List(ctx)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error listing DLQ: %v\n", err)
+				os.Exit(1)
+			}
+			if len(records) == 0 {
+				fmt.Println("No records in Dead Letter Queue (Queue is clean).")
+				return
+			}
+			fmt.Printf("%-24s | %-14s | %-10s | %-10s | %-28s | %s\n", "ID", "STATUS", "TYPE", "RETRIES", "ORIGINAL SUBJECT", "ERROR")
+			fmt.Println(strings.Repeat("-", 110))
+			for _, r := range records {
+				errMsg := r.ErrorMessage
+				if len(errMsg) > 30 {
+					errMsg = errMsg[:27] + "..."
+				}
+				fmt.Printf("%-24s | %-14s | %-10s | %-10s | %-28s | %s\n",
+					r.ID, r.Status, r.ErrorType, fmt.Sprintf("%d/%d", r.AutoReplayCount, r.MaxAutoReplays), r.OriginalSubject, errMsg)
+			}
+		case "show":
+			if len(args) < 3 {
+				fmt.Println("Usage: grove events dlq show <id>")
+				os.Exit(1)
+			}
+			rec, err := dlq.Get(ctx, args[2])
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+				os.Exit(1)
+			}
+			data, _ := sonic.MarshalIndent(rec, "", "  ")
+			fmt.Println(string(data))
+		case "replay":
+			if len(args) < 3 {
+				fmt.Println("Usage: grove events dlq replay <id>")
+				os.Exit(1)
+			}
+			if err := dlq.Replay(ctx, args[2]); err != nil {
+				fmt.Fprintf(os.Stderr, "Error replaying message: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("Successfully replayed message %s\n", args[2])
+		case "purge":
+			if err := dlq.Purge(ctx); err != nil {
+				fmt.Fprintf(os.Stderr, "Error purging DLQ: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Println("Successfully purged all DLQ records.")
+		default:
+			fmt.Fprintf(os.Stderr, "Unknown dlq subcommand: %s\n", args[1])
+			os.Exit(1)
+		}
+	default:
+		fmt.Fprintf(os.Stderr, "Unknown events subcommand: %s\n", args[0])
+		os.Exit(1)
+	}
 }
 
 

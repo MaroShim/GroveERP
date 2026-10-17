@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,6 +45,7 @@ type OrderFulfillmentConsumer struct {
 	stopCh      chan struct{}
 	msgCh       chan *nats.Msg
 	workerCount int
+	dlq         DLQManager
 	wg          sync.WaitGroup
 	stopOnce    sync.Once
 }
@@ -56,6 +59,13 @@ func WithWorkerCount(workers int) ConsumerOption {
 		if workers > 0 {
 			c.workerCount = workers
 		}
+	}
+}
+
+// WithDLQManager configures Dead Letter Queue management for isolating exhausted messages.
+func WithDLQManager(dlq DLQManager) ConsumerOption {
+	return func(c *OrderFulfillmentConsumer) {
+		c.dlq = dlq
 	}
 }
 
@@ -117,14 +127,38 @@ func retryDelay(attempt uint64) time.Duration {
 	return d
 }
 
-// settleFailure terminates a message that exhausted its attempts, otherwise
-// schedules a delayed redelivery. It reports whether the message was terminated.
-func settleFailure(msg *nats.Msg) (terminated bool) {
-	var delivered uint64 = 1
-	if md, err := msg.Metadata(); err == nil {
-		delivered = md.NumDelivered
+// extractDeliverAttempts gets the delivery count from JetStream metadata, with a fallback
+// for test environments where msg.Sub is not bound to a live connection.
+func extractDeliverAttempts(msg *nats.Msg) uint64 {
+	if md, err := msg.Metadata(); err == nil && md != nil {
+		return md.NumDelivered
 	}
+	if strings.HasPrefix(msg.Reply, "$JS.ACK.") {
+		parts := strings.Split(msg.Reply, ".")
+		if len(parts) >= 9 {
+			if n, err := strconv.ParseUint(parts[4], 10, 64); err == nil {
+				return n
+			}
+		}
+	}
+	return 1
+}
+
+// settleFailure terminates a message that exhausted its attempts, otherwise
+// schedules a delayed redelivery. If DLQManager is configured, it isolates the message
+// before terminating it from the main stream.
+func (c *OrderFulfillmentConsumer) settleFailure(msg *nats.Msg, procErr error) (terminated bool) {
+	delivered := extractDeliverAttempts(msg)
 	if delivered >= MaxDeliverAttempts {
+		if c.dlq != nil {
+			var traceID string
+			if msg.Header != nil {
+				traceID = msg.Header.Get("X-Request-ID")
+			}
+			if _, err := c.dlq.Isolate(context.Background(), msg.Subject, msg.Data, procErr, delivered, traceID); err != nil {
+				logger.Error("[OrderFulfillmentConsumer] failed to isolate message to DLQ", zap.Error(err))
+			}
+		}
 		if err := msg.Term(); err != nil {
 			logger.Error("[OrderFulfillmentConsumer] failed to terminate exhausted message", zap.Error(err))
 		}
@@ -134,6 +168,12 @@ func settleFailure(msg *nats.Msg) (terminated bool) {
 		logger.Error("[OrderFulfillmentConsumer] failed to nak message", zap.Error(err))
 	}
 	return false
+}
+
+// settleFailureStandalone is a helper for legacy tests without a consumer instance.
+func settleFailure(msg *nats.Msg) (terminated bool) {
+	c := &OrderFulfillmentConsumer{}
+	return c.settleFailure(msg, nil)
 }
 
 // ensureConsumerPolicy updates a pre-existing durable consumer created before
@@ -217,8 +257,8 @@ func (c *OrderFulfillmentConsumer) Start(ctx context.Context) error {
 
 func (c *OrderFulfillmentConsumer) processMessage(msg *nats.Msg) {
 	if err := c.HandleMessage(context.Background(), msg); err != nil {
-		if settleFailure(msg) {
-			logger.Error("[OrderFulfillmentConsumer] message dropped after max attempts", zap.Error(err), zap.Int("max_attempts", MaxDeliverAttempts))
+		if c.settleFailure(msg, err) {
+			logger.Error("[OrderFulfillmentConsumer] message isolated after max attempts", zap.Error(err), zap.Int("max_attempts", MaxDeliverAttempts))
 		} else {
 			logger.Warn("[OrderFulfillmentConsumer] message processing failed, will retry", zap.Error(err))
 		}

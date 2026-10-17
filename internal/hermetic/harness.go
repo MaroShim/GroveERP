@@ -8,6 +8,7 @@ import (
 	"github.com/bytedance/sonic"
 	"grove/internal/bridge"
 	"grove/internal/db"
+	"grove/internal/event"
 	"grove/internal/id"
 	billingv1 "grove/kitex_gen/billing/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
@@ -267,6 +268,36 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		return nil, fmt.Errorf("step 7 failed: reversal journal unbalanced (debit: %d, credit: %d)", revDebit, revCredit)
 	}
 
+	// 8. Dead Letter Queue (DLQ) & Delayed Auto-Replay Verification
+	dlqPayload := []byte(fmt.Sprintf(`{"order_id":"%s_dlq_test","customer_id":"cust_dlq"}`, orderRes.Order.Id))
+	dlqRec, err := h.Registry.DLQ().Isolate(
+		ctx,
+		"grove.events.order.created",
+		dlqPayload,
+		fmt.Errorf("temporary connection refused"),
+		5,
+		"req_hermetic_dlq",
+	)
+	if err != nil || dlqRec == nil {
+		return nil, fmt.Errorf("step 8 failed: failed to isolate message to DLQ: %w", err)
+	}
+	if dlqRec.Status != event.DLQStatusPendingRetry || dlqRec.ErrorType != event.ErrorTypeTransient {
+		return nil, fmt.Errorf("step 8 failed: invalid DLQ record status/type: %+v", dlqRec)
+	}
+
+	// Fast-forward next retry schedule to immediately eligible
+	dlqRec.NextRetryAt = time.Now().Add(-1 * time.Second)
+	replayer := event.NewAutoReplayer(h.Registry.DLQ(), 10*time.Millisecond)
+	replayedCount := replayer.ProcessPending(ctx)
+	if replayedCount != 1 {
+		return nil, fmt.Errorf("step 8 failed: expected 1 replayed DLQ record, got %d", replayedCount)
+	}
+
+	updatedRec, err := h.Registry.DLQ().Get(ctx, dlqRec.ID)
+	if err != nil || updatedRec.Status != event.DLQStatusReplayed {
+		return nil, fmt.Errorf("step 8 failed: expected DLQ record status REPLAYED, got %+v", updatedRec)
+	}
+
 	duration := time.Since(t0)
 	res := &Result{
 		Duration:    duration,
@@ -276,7 +307,7 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		TotalCredit: totalCredit,
 		ItemsCount:  len(orderRes.Order.Items),
 		Passed:      true,
-		Message:     fmt.Sprintf("Hermetic cycle (7-step E2E + Saga compensation) completed in %v with 100%% balanced ledger", duration),
+		Message:     fmt.Sprintf("Hermetic cycle (8-step E2E + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
 	}
 	return res, nil
 }

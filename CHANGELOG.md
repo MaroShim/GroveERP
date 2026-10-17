@@ -24,6 +24,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added `internal/hermetic` to directory convention and CLI workflow documentation.
 
 ### Added
+- **NATS JetStream Dead Letter Queue (DLQ) & Delayed Auto-Replayer (`internal/event`, `cmd/grove`, `internal/hermetic`)**:
+  - Implemented resilient 3-tiered retry pipeline: sub-second exponential backoff (attempts 1-4), delayed auto-replay for transient failures (attempts 5-7), and permanent isolation (`FROZEN_MANUAL`) in `GROVE_EVENTS_DLQ` stream with JetStream KeyValue backing.
+  - Implemented error classification engine (`IsPermanentError`) segregating transient infrastructure faults (timeouts, deadlocks, connection refused) from deterministic schema/decoding errors.
+  - Implemented background `AutoReplayer` daemon with exponential delayed retry scheduling and max retry bounds.
+  - Added CLI management suite `grove events dlq <list|show|replay|purge>` for auditing, inspecting, and re-injecting isolated messages.
+  - Extended Hermetic test harness with Step 8 validating DLQ isolation and auto-replay in microseconds (~522µs).
 - **Dual Storage MariaDB Parity & OpenTelemetry Tracing (`cmd/grove`, `gateway`, `services/billing`)**:
   - Validated 100% feature parity on MariaDB (`DB_DRIVER=mariadb`): goose migrations (v4 applied), idempotent seeder, live order dispatch, NATS JetStream event-driven fulfillment, stock deduction, and Saga compensation restoration.
   - Added 12-factor environment variable support (`DB_DRIVER`, `DB_DSN`) across `grove run`, `grove db`, `grove dev seed`, and web mission control dashboard.

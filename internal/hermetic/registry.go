@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"grove/internal/db"
+	"grove/internal/event"
 	"grove/internal/id"
 )
 
@@ -17,6 +18,7 @@ type MemoryRegistry struct {
 	orders       *memoryOrderRepo
 	billing      *memoryBillingRepo
 	outbox       *memoryOutboxRepo
+	dlq          *event.MemoryDLQManager
 }
 
 // NewMemoryRegistry creates a fully isolated, thread-safe in-memory repository registry.
@@ -44,6 +46,7 @@ func NewMemoryRegistry() *MemoryRegistry {
 			lines:    make(map[string][]*db.JournalLine),
 		},
 		outbox: outboxRepo,
+		dlq:    event.NewMemoryDLQManager(),
 	}
 }
 
@@ -53,6 +56,7 @@ func (r *MemoryRegistry) InventoryTransactions() db.InventoryTransactionReposito
 func (r *MemoryRegistry) Orders() db.OrderRepository                               { return r.orders }
 func (r *MemoryRegistry) Billing() db.BillingRepository                             { return r.billing }
 func (r *MemoryRegistry) Outbox() db.OutboxRepository                               { return r.outbox }
+func (r *MemoryRegistry) DLQ() *event.MemoryDLQManager                             { return r.dlq }
 func (r *MemoryRegistry) Close() error                                              { return nil }
 
 // --- In-Memory Items ---
