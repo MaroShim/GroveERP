@@ -339,6 +339,44 @@ const OpenAPISpecJSON = `{
           "404": { "description": "Order not found" }
         }
       }
+    },
+    "/api/orders/{id}/cancel": {
+      "post": {
+        "tags": ["Order"],
+        "summary": "Cancel Order and Trigger Saga Compensation",
+        "description": "Cancels an active order, emits order.cancelled outbox event, and initiates distributed Saga compensation (restores deducted inventory and records accounting reversal journal entry).",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Order ID to cancel" }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": { "type": "string", "example": "customer_cancellation_request" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Order successfully cancelled and Saga compensation initiated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Order" }
+              }
+            }
+          },
+          "400": { "description": "Bad Request (e.g. order already cancelled or invalid input)" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (Requires Operator or Admin role)" },
+          "404": { "description": "Order not found" }
+        }
+      }
     }
   },
   "components": {
@@ -369,7 +407,7 @@ const OpenAPISpecJSON = `{
           "id": { "type": "string", "example": "ord_1001" },
           "customer_id": { "type": "string", "example": "cust_corp_42" },
           "total_amount": { "type": "integer", "example": 178000 },
-          "status": { "type": "string", "example": "PENDING" },
+          "status": { "type": "string", "enum": ["PENDING", "CONFIRMED", "CANCELLED"], "example": "CONFIRMED" },
           "idempotency_key": { "type": "string" },
           "items": {
             "type": "array",
@@ -383,7 +421,8 @@ const OpenAPISpecJSON = `{
               }
             }
           },
-          "created_at": { "type": "string" }
+          "created_at": { "type": "string" },
+          "updated_at": { "type": "string" }
         }
       }
     }

@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Load benchmark counts only confirmed order dispatches.
 
 ### Changed
+- **OpenAPI 3.0 Specification & Swagger UI (`gateway/handler/swagger.go`, `gateway/swagger_test.go`)**:
+  - Added `POST /api/orders/{id}/cancel` Saga compensation endpoint to OpenAPI 3.0 specification with `BearerAuth` security requirement, path parameters, cancellation reason payload, and HTTP 200/400/401/403/404 responses.
+  - Updated `schemas.Order` with status enum values (`PENDING`, `CONFIRMED`, `CANCELLED`) and `updated_at` timestamp.
+  - Updated Swagger integration tests to assert the presence of `/api/orders/{id}/cancel`.
 - **Engineering Guidelines & Testing Pyramid (`GEMINI.md`)**:
   - Formally codified Rule 12 into a 2-stage testing pyramid: Stage 1 development fast-feedback loop (`grove test --hermetic` / `make test-hermetic` running in ~170µs without Docker infrastructure) and Stage 2 pre-commit verification pipeline (`go build` ➔ `go test -v -race ./...` ➔ Conventional Commit).
   - Mandated that all new ERP domain entities, business logic, and ledger invariants must be accompanied by corresponding test scenarios in `internal/hermetic/registry.go` and `internal/hermetic/harness.go`.

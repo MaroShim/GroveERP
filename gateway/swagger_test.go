@@ -79,6 +79,7 @@ func TestSwaggerUIAndOpenAPISpec(t *testing.T) {
 		"/api/products/{id}",
 		"/api/orders",
 		"/api/orders/{id}",
+		"/api/orders/{id}/cancel",
 	}
 
 	for _, p := range requiredPaths {
