@@ -29,7 +29,8 @@ const OpenAPISpecJSON = `{
     { "name": "Health", "description": "Platform liveness and readiness health checks" },
     { "name": "Auth", "description": "PocketBase IdP authentication and JWT token issuance" },
     { "name": "Product", "description": "Product catalog management via Kitex Netpoll RPC" },
-    { "name": "Order", "description": "End-to-end 5-step backbone order processing flow" }
+    { "name": "Order", "description": "End-to-end 5-step backbone order processing flow" },
+    { "name": "Events", "description": "Dead Letter Queue (DLQ) inspection, retry control, and pipeline audit" }
   ],
   "paths": {
     "/livez": {
@@ -377,6 +378,88 @@ const OpenAPISpecJSON = `{
           "404": { "description": "Order not found" }
         }
       }
+    },
+    "/api/events/dlq": {
+      "get": {
+        "tags": ["Events"],
+        "summary": "List Dead Letter Queue Records",
+        "description": "Retrieves all dead-lettered event records currently isolated in JetStream KV storage.",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "List of Dead Letter Queue records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/DeadLetterRecord" }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" }
+        }
+      },
+      "delete": {
+        "tags": ["Events"],
+        "summary": "Purge Dead Letter Queue Records",
+        "description": "Purges all records from the Dead Letter Queue. Requires Admin role.",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Successfully purged all records" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (Requires Admin role)" }
+        }
+      }
+    },
+    "/api/events/dlq/{id}": {
+      "get": {
+        "tags": ["Events"],
+        "summary": "Get Dead Letter Record Details",
+        "description": "Returns full details and payload of a specific dead-lettered message.",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "DLQ Record ID" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dead Letter Record details",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DeadLetterRecord" }
+              }
+            }
+          },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Record not found" }
+        }
+      }
+    },
+    "/api/events/dlq/{id}/replay": {
+      "post": {
+        "tags": ["Events"],
+        "summary": "Replay Dead Letter Record",
+        "description": "Re-injects the dead-lettered event payload back into its original NATS subject for immediate retry. Requires Operator or Admin role.",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "DLQ Record ID to replay" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Message successfully replayed",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DeadLetterRecord" }
+              }
+            }
+          },
+          "400": { "description": "Bad Request" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Forbidden (Requires Operator or Admin role)" },
+          "404": { "description": "Record not found" },
+          "500": { "description": "Replay failed" }
+        }
+      }
     }
   },
   "components": {
@@ -389,6 +472,23 @@ const OpenAPISpecJSON = `{
       }
     },
     "schemas": {
+      "DeadLetterRecord": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "dlq_01M54S6..." },
+          "original_subject": { "type": "string", "example": "grove.events.order.created" },
+          "error_message": { "type": "string", "example": "connection refused" },
+          "error_type": { "type": "string", "enum": ["transient", "permanent"], "example": "transient" },
+          "deliver_attempts": { "type": "integer", "example": 5 },
+          "auto_replay_count": { "type": "integer", "example": 1 },
+          "max_auto_replays": { "type": "integer", "example": 3 },
+          "next_retry_at": { "type": "string" },
+          "status": { "type": "string", "enum": ["PENDING_RETRY", "FROZEN_MANUAL", "REPLAYED"], "example": "PENDING_RETRY" },
+          "failed_at": { "type": "string" },
+          "updated_at": { "type": "string" },
+          "trace_id": { "type": "string", "example": "req_01M..." }
+        }
+      },
       "Product": {
         "type": "object",
         "properties": {

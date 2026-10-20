@@ -108,6 +108,22 @@
             </div>
         </div>
     </div>
+
+    <!-- Dead Letter Queue (DLQ) & Auto-Replay Safety Net Panel -->
+    <div class="box-frame" style="grid-column: 1 / -1;">
+        <div class="box-title">
+            <span>[DLQ.06] Dead Letter Queue &amp; Smart Auto-Replay Safety Net</span>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <span class="badge badge-accent">Stream: GROVE_EVENTS_DLQ</span>
+                <span style="font-size: 11px; font-weight: normal; color: var(--box-title-fg);">Auto-Refresh: 5s</span>
+            </div>
+        </div>
+        <div class="box-body" hx-get="/dashboard/events/dlq" hx-trigger="every 5s" hx-target="#dlq-table-wrapper" hx-swap="outerHTML">
+            <div id="dlq-list-container">
+                {{template "dlq_table" .DLQData}}
+            </div>
+        </div>
+    </div>
 </div>
 {{end}}
 

@@ -220,6 +220,86 @@
 {{end}}
 
 
+{{define "dlq_badge"}}
+<div id="dlq-badge-wrapper" hx-get="/dashboard/events/dlq/badge" hx-trigger="every 5s" hx-swap="outerHTML" style="display: inline-flex; align-items: center;">
+    {{if gt .Count 0}}
+        <span class="badge" style="background-color: var(--text-danger); color: #ffffff; font-weight: bold; border: 1px solid #ffffff;" title="{{.Count}} messages isolated in Dead Letter Queue">[DLQ: {{.Count}} ALERT]</span>
+    {{else}}
+        <span class="badge badge-success" title="Dead Letter Queue clean (0 messages)">[DLQ: 0 CLEAN]</span>
+    {{end}}
+</div>
+{{end}}
+
+{{define "dlq_table"}}
+<div id="dlq-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+        <span style="font-size: 11px; color: var(--text-dim);">
+            Stream: <code>GROVE_EVENTS_DLQ</code> | KV: <code>grove_dlq_records</code> | Auto-Replay Interval: 30s
+        </span>
+        {{if .Records}}
+            <button class="btn" hx-post="/dashboard/events/dlq/purge" hx-target="#dlq-table-wrapper" hx-swap="outerHTML" hx-confirm="Purge all Dead Letter Queue records?" style="padding: 3px 8px; font-size: 10px; background-color: transparent; border-color: var(--text-danger); color: var(--text-danger);">Purge All</button>
+        {{end}}
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>DLQ ID</th>
+                <th>Status</th>
+                <th>Type</th>
+                <th>Auto Retries</th>
+                <th>Target Subject</th>
+                <th>Error Message</th>
+                <th>Failed At</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Records}}
+            <tr>
+                <td><code>{{.ID}}</code></td>
+                <td>
+                    {{if eq .Status "PENDING_RETRY"}}
+                        <span class="badge" style="background-color: rgba(220, 220, 170, 0.2); color: var(--text-highlight); border: 1px solid var(--text-highlight);">PENDING_RETRY</span>
+                    {{else if eq .Status "FROZEN_MANUAL"}}
+                        <span class="badge" style="background-color: rgba(241, 76, 76, 0.2); color: var(--text-danger); border: 1px solid var(--text-danger);">FROZEN_MANUAL</span>
+                    {{else}}
+                        <span class="badge badge-success">{{.Status}}</span>
+                    {{end}}
+                </td>
+                <td>
+                    <span style="font-size: 11px; {{if eq .ErrorType "permanent"}}color: var(--text-danger); font-weight: bold;{{else}}color: var(--text-dim);{{end}}">
+                        {{.ErrorType}}
+                    </span>
+                </td>
+                <td style="font-size: 11px;">
+                    {{.AutoReplayCount}}/{{.MaxAutoReplays}}
+                    {{if ne .NextRetry "-"}}<span style="color: var(--text-dim); font-size: 10px;"> (Next: {{.NextRetry}})</span>{{end}}
+                </td>
+                <td><code>{{.OriginalSubject}}</code></td>
+                <td style="color: var(--text-danger); font-size: 11px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{.ErrorMessage}}">
+                    {{.ErrorMessage}}
+                </td>
+                <td style="color: var(--text-dim); font-size: 11px;">{{.FailedAt}}</td>
+                <td>
+                    <button class="btn" hx-post="/dashboard/events/dlq/{{.ID}}/replay" hx-target="#dlq-table-wrapper" hx-swap="outerHTML" style="padding: 2px 8px; font-size: 10px; background-color: var(--btn-accent-bg); border-color: var(--btn-border);">Replay</button>
+                </td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="8" style="text-align: center; color: var(--text-dim); padding: 14px;">
+                    No dead-lettered messages. Dead Letter Queue is clean and all pipelines are healthy.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+
 {{define "auth-bar"}}
 <div id="auth-bar-inner" style="display: flex; align-items: center; gap: 6px;">
     {{if .User}}

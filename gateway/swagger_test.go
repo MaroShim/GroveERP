@@ -80,6 +80,9 @@ func TestSwaggerUIAndOpenAPISpec(t *testing.T) {
 		"/api/orders",
 		"/api/orders/{id}",
 		"/api/orders/{id}/cancel",
+		"/api/events/dlq",
+		"/api/events/dlq/{id}",
+		"/api/events/dlq/{id}/replay",
 	}
 
 	for _, p := range requiredPaths {
@@ -99,5 +102,8 @@ func TestSwaggerUIAndOpenAPISpec(t *testing.T) {
 	}
 	if _, ok := spec.Components.Schemas["Order"]; !ok {
 		t.Errorf("missing Order schema in components")
+	}
+	if _, ok := spec.Components.Schemas["DeadLetterRecord"]; !ok {
+		t.Errorf("missing DeadLetterRecord schema in components")
 	}
 }

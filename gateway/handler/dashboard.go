@@ -19,6 +19,7 @@ import (
 	"grove/gateway/middleware"
 	"grove/gateway/web"
 	"grove/internal/bridge"
+	"grove/internal/event"
 	"grove/internal/ipc"
 	billingv1 "grove/kitex_gen/billing/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
@@ -38,9 +39,17 @@ func WithStatusTTL(ttl time.Duration) DashboardOption {
 	}
 }
 
+// WithDashboardDLQManager configures the Dead Letter Queue manager for dashboard monitoring.
+func WithDashboardDLQManager(dlq event.DLQManager) DashboardOption {
+	return func(h *DashboardHandler) {
+		h.dlq = dlq
+	}
+}
+
 type DashboardHandler struct {
 	bridge      bridge.BridgeRegistry
 	templates   *template.Template
+	dlq         event.DLQManager
 	statusMu    sync.RWMutex
 	statusCache StatusViewData
 	cacheExpiry time.Time
@@ -55,6 +64,7 @@ func NewDashboardHandler(b bridge.BridgeRegistry, opts ...DashboardOption) (*Das
 	h := &DashboardHandler{
 		bridge:    b,
 		templates: tmpl,
+		dlq:       event.NewMemoryDLQManager(),
 		statusTTL: 3 * time.Second, // default 3s sliding window TTL to eliminate 5s polling DB load
 	}
 	for _, opt := range opts {
@@ -108,6 +118,28 @@ type LedgerTableViewData struct {
 	Alert   *AlertData
 }
 
+type DLQRecordViewData struct {
+	ID              string
+	OriginalSubject string
+	ErrorMessage    string
+	ErrorType       string
+	DeliverAttempts uint64
+	AutoReplayCount int
+	MaxAutoReplays  int
+	NextRetry       string
+	Status          string
+	FailedAt        string
+}
+
+type DLQTableViewData struct {
+	Records []*DLQRecordViewData
+	Alert   *AlertData
+}
+
+type DLQBadgeViewData struct {
+	Count int
+}
+
 type DashboardFullViewData struct {
 	Mode          string
 	Status        StatusViewData
@@ -115,6 +147,8 @@ type DashboardFullViewData struct {
 	OrderData     OrderTableViewData
 	InventoryData InventoryTableViewData
 	LedgerData    LedgerTableViewData
+	DLQData       DLQTableViewData
+	DLQBadge      DLQBadgeViewData
 	User          *auth.UserClaims
 }
 
@@ -125,6 +159,7 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 	orders := h.fetchOrders(ctx)
 	inventory := h.fetchInventory(ctx)
 	ledger := h.fetchLedger(ctx)
+	dlqRecords, dlqCount := h.fetchDLQRecords(ctx)
 	user := middleware.GetCurrentUser(ctx)
 
 	data := DashboardFullViewData{
@@ -141,6 +176,12 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 		},
 		LedgerData: LedgerTableViewData{
 			Entries: ledger,
+		},
+		DLQData: DLQTableViewData{
+			Records: dlqRecords,
+		},
+		DLQBadge: DLQBadgeViewData{
+			Count: dlqCount,
 		},
 		User: user,
 	}
@@ -599,4 +640,100 @@ func (h *DashboardHandler) CancelOrder(ctx context.Context, c *app.RequestContex
 		Alert:  &AlertData{Type: "success", Message: fmt.Sprintf("Order %s successfully cancelled. Saga compensation (inventory restored, accounting reversal posted) complete.", orderID)},
 	})
 }
+
+func (h *DashboardHandler) fetchDLQRecords(ctx context.Context) ([]*DLQRecordViewData, int) {
+	if h.dlq == nil {
+		return []*DLQRecordViewData{}, 0
+	}
+	records, err := h.dlq.List(ctx)
+	if err != nil {
+		return []*DLQRecordViewData{}, 0
+	}
+	activeCount := 0
+	views := make([]*DLQRecordViewData, 0, len(records))
+	for _, r := range records {
+		if r.Status != event.DLQStatusReplayed {
+			activeCount++
+		}
+		nextRetryStr := "-"
+		if !r.NextRetryAt.IsZero() {
+			nextRetryStr = r.NextRetryAt.Format("15:04:05")
+		}
+		views = append(views, &DLQRecordViewData{
+			ID:              r.ID,
+			OriginalSubject: r.OriginalSubject,
+			ErrorMessage:    r.ErrorMessage,
+			ErrorType:       r.ErrorType,
+			DeliverAttempts: r.DeliverAttempts,
+			AutoReplayCount: r.AutoReplayCount,
+			MaxAutoReplays:  r.MaxAutoReplays,
+			NextRetry:       nextRetryStr,
+			Status:          r.Status,
+			FailedAt:        r.FailedAt.Format("2006-01-02 15:04:05"),
+		})
+	}
+	return views, activeCount
+}
+
+// GetDLQTable renders the dynamic HTML table of DLQ messages.
+func (h *DashboardHandler) GetDLQTable(ctx context.Context, c *app.RequestContext) {
+	records, _ := h.fetchDLQRecords(ctx)
+	_ = web.Render(c, h.templates, "dlq_table", DLQTableViewData{
+		Records: records,
+	})
+}
+
+// GetDLQBadge renders the top-banner DLQ status badge for 5s polling.
+func (h *DashboardHandler) GetDLQBadge(ctx context.Context, c *app.RequestContext) {
+	_, count := h.fetchDLQRecords(ctx)
+	_ = web.Render(c, h.templates, "dlq_badge", DLQBadgeViewData{
+		Count: count,
+	})
+}
+
+// ReplayDLQ handles POST /dashboard/events/dlq/:id/replay from the web UI.
+func (h *DashboardHandler) ReplayDLQ(ctx context.Context, c *app.RequestContext) {
+	id := c.Param("id")
+	if id == "" {
+		records, _ := h.fetchDLQRecords(ctx)
+		_ = web.Render(c, h.templates, "dlq_table", DLQTableViewData{
+			Records: records,
+			Alert:   &AlertData{Type: "error", Message: "Missing DLQ record ID"},
+		})
+		return
+	}
+
+	if err := h.dlq.Replay(ctx, id); err != nil {
+		records, _ := h.fetchDLQRecords(ctx)
+		_ = web.Render(c, h.templates, "dlq_table", DLQTableViewData{
+			Records: records,
+			Alert:   &AlertData{Type: "error", Message: fmt.Sprintf("Failed to replay DLQ record %s: %v", id, err)},
+		})
+		return
+	}
+
+	records, _ := h.fetchDLQRecords(ctx)
+	_ = web.Render(c, h.templates, "dlq_table", DLQTableViewData{
+		Records: records,
+		Alert:   &AlertData{Type: "success", Message: fmt.Sprintf("Successfully replayed message %s back to original subject", id)},
+	})
+}
+
+// PurgeDLQ handles POST /dashboard/events/dlq/purge from the web UI.
+func (h *DashboardHandler) PurgeDLQ(ctx context.Context, c *app.RequestContext) {
+	if err := h.dlq.Purge(ctx); err != nil {
+		records, _ := h.fetchDLQRecords(ctx)
+		_ = web.Render(c, h.templates, "dlq_table", DLQTableViewData{
+			Records: records,
+			Alert:   &AlertData{Type: "error", Message: fmt.Sprintf("Failed to purge DLQ: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "dlq_table", DLQTableViewData{
+		Records: []*DLQRecordViewData{},
+		Alert:   &AlertData{Type: "success", Message: "Successfully purged all DLQ records"},
+	})
+}
+
 

@@ -317,6 +317,7 @@
             <span class="badge badge-accent">Mode: {{.Mode}}</span>
             <span class="badge badge-success">Arch: Hybrid Bridge (0ms/RPC)</span>
             <span class="badge badge-warn">Build: Pure HTML + htmx</span>
+            {{template "dlq_badge" .DLQBadge}}
             <span id="poll-indicator" class="htmx-indicator" style="color: var(--text-highlight); font-size: 11px;">[SYNCING...]</span>
             <div id="auth-bar" style="display: flex; align-items: center;">
                 {{template "auth-bar" .}}

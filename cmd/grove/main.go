@@ -213,6 +213,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	fmt.Println("[Grove] Hybrid Bridge initialized (mode=monolith, in-memory=0ms)")
 
 	// 4. Start NATS JetStream Outbox Dispatcher, DLQ Auto-Replayer & Fulfillment Consumer (Rule 7, Rule 8)
+	var dlqManager event.DLQManager
 	nc, err := nats.Connect(natsURL)
 	if err == nil {
 		dispatcher, dErr := event.NewOutboxDispatcher(repo.Outbox(), nc)
@@ -225,6 +226,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 		var consumerOpts []event.ConsumerOption
 		if js, jsErr := nc.JetStream(); jsErr == nil {
 			if dlq, dlqErr := event.EnsureDLQManager(js); dlqErr == nil {
+				dlqManager = dlq
 				consumerOpts = append(consumerOpts, event.WithDLQManager(dlq))
 				autoReplayer := event.NewAutoReplayer(dlq, 30*time.Second)
 				autoReplayer.Start(ctx)
@@ -253,7 +255,9 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	// 6. Start Hertz API Gateway
 	addr := ":" + port
 	h := server.Default(server.WithHostPorts(addr))
-	router.RegisterRoutes(h, b)
+	router.RegisterRoutesWithConfig(h, b, router.RouterConfig{
+		DLQManager: dlqManager,
+	})
 
 	fmt.Printf("[Grove] Hertz API Gateway listening on http://localhost:%s (Direct Ingress)\n", port)
 	fmt.Println("[Grove] Endpoints:")
@@ -262,6 +266,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	fmt.Println("  - Swagger:   GET  /swagger")
 	fmt.Println("  - Catalog:   GET  /api/products, POST /api/products, GET /api/products/:id")
 	fmt.Println("  - Orders:    POST /api/orders, GET /api/orders/:id")
+	fmt.Println("  - DLQ API:   GET  /api/events/dlq, POST /api/events/dlq/:id/replay")
 	fmt.Println("------------------------------------------------------------------")
 
 	go func() {

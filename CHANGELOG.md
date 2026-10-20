@@ -24,6 +24,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added `internal/hermetic` to directory convention and CLI workflow documentation.
 
 ### Added
+- **Dead Letter Queue (DLQ) REST API & Mission Control Dashboard UI (`gateway`, `cmd/grove`)**:
+  - Implemented secure REST API endpoints (`GET /api/events/dlq`, `GET /api/events/dlq/:id`, `POST /api/events/dlq/:id/replay`, `DELETE /api/events/dlq`) with role-based access control (Operator role for replay, Admin role for purge).
+  - Registered DLQ endpoints and schemas (`DeadLetterRecord`) in OpenAPI 3.0 specification (`/swagger`) and Swagger UI.
+  - Implemented interactive Web Mission Control Dashboard panel `[DLQ.06]` with real-time 5s polling, status badge indicators (`PENDING_RETRY`, `FROZEN_MANUAL`, `REPLAYED`), error message inspection, and htmx actions for instant replay and purge.
+  - Added live header DLQ status badge (`[DLQ: N ALERT]` / `[DLQ: 0 CLEAN]`) with 5s polling across all dashboard pages.
+  - Fixed prefix exemption logic in `gateway/middleware/auth.go` to require exact match for root path (`/`), preventing inadvertent auth bypass on `/api` routes.
+  - Added full unit and E2E test coverage in `gateway/dlq_test.go` and `gateway/swagger_test.go`.
 - **NATS JetStream Dead Letter Queue (DLQ) & Delayed Auto-Replayer (`internal/event`, `cmd/grove`, `internal/hermetic`)**:
   - Implemented resilient 3-tiered retry pipeline: sub-second exponential backoff (attempts 1-4), delayed auto-replay for transient failures (attempts 5-7), and permanent isolation (`FROZEN_MANUAL`) in `GROVE_EVENTS_DLQ` stream with JetStream KeyValue backing.
   - Implemented error classification engine (`IsPermanentError`) segregating transient infrastructure faults (timeouts, deadlocks, connection refused) from deterministic schema/decoding errors.

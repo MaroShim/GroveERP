@@ -42,6 +42,13 @@ func AuthMiddleware(secret string, exemptPrefixes ...string) app.HandlerFunc {
 
 		// Check exempt paths if no valid token
 		for _, prefix := range exemptPrefixes {
+			if prefix == "/" {
+				if path == "/" {
+					c.Next(ctx)
+					return
+				}
+				continue
+			}
 			if strings.HasPrefix(path, prefix) {
 				c.Next(ctx)
 				return
