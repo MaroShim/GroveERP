@@ -24,6 +24,11 @@
    - **도메인 확장 전 필수 점검 과제들**: 실제 로컬 인프라(`grove dev up`) 기반 E2E 스모크 테스트, MariaDB 패리티, Jaeger APM 추적 확인
    - **차기 도메인 기능 후보 (Milestone 2)**: Saga 주문 취소 및 회계 역분개, 안전재고 알림/자동 입고, 비동기 알림 워커(email-worker 부활), 거래처 여신 한도 통제
 
+4. **[`PLAN_RUEIDIS_CSC_LOCALITY.md`](PLAN_RUEIDIS_CSC_LOCALITY.md)**
+   - **데이터 지역성(Data Locality) 극대화 설계**: Read Replica 수평 증설에 앞서 네트워크 I/O(1ms)를 원천 제거하는 L1 In-Process Heap 메모리 캐싱(100ns, 100만 QPS) 아키텍처
+   - **Valkey RESP3 Invalidation 프로토콜**: 분산 인스턴스 간 Stale Data를 sub-millisecond 내 원자적 무효화하는 메커니즘
+   - **Singleflight & Bounded Memory**: 무효화 폭풍(Cache Stampede) 방지 및 메모리 보호 로드맵
+
 ---
 
 ## 다른 기계에서 작업을 시작하는 AI 에이전트 필독 가이드
