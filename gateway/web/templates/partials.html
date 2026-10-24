@@ -17,6 +17,14 @@
         <div class="metric-val" style="color: var(--text-success);">ONLINE</div>
     </div>
     <div class="metric-card">
+        <div class="metric-label">L1 CSC Locality</div>
+        <div class="metric-val" style="color: var(--text-success);" title="{{.CacheL1Hits}} requests served with Zero-Network from Go Heap RAM">{{.CacheHitRatio}}</div>
+    </div>
+    <div class="metric-card">
+        <div class="metric-label">Zero-Network Hits</div>
+        <div class="metric-val" style="color: var(--text-accent);">{{.CacheL1Hits}}</div>
+    </div>
+    <div class="metric-card">
         <div class="metric-label">NATS JetStream</div>
         <div class="metric-val" style="color: var(--text-accent);">ACTIVE</div>
     </div>

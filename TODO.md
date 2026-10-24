@@ -107,10 +107,12 @@
 
 ## 5. Phase 4: Production Scale & Traffic Surge Hardening (트래픽 폭증 및 대규모 확장)
 
-### [ ] 5.1 RDBMS 조회 분산 및 Read Replica 라우팅
-- [ ] `DatabaseConfig`에 `ReadReplicaURLs` 목록 및 라운드로빈 커넥션 풀 지원 추가
-- [ ] Repository 조회(`Find`, `List`) 쿼리를 Read Replica로 분기하고 쓰기(`Create`, `Update`)는 Master로 분리 라우팅
-- [ ] Rueidis Client-Side Caching (CSC) L1 캐시 무효화 이벤트 브로드캐스트 검증 (100,000+ QPS 확보)
+### [x] 5.1 RDBMS 조회 분산 및 Read Replica 라우팅 & Rueidis CSC 데이터 로컬리티
+- [x] `RepositoryConfig`에 `ReadReplicaDSNs` 목록 및 라운드로빈 커넥션 풀 지원 추가 (`internal/db/factory.go`)
+- [x] Repository 조회(`Get`, `List`) 쿼리를 Read Replica로 분기하고 쓰기(`Create`, `Update`, `Outbox`)는 Master로 분리 라우팅 (`internal/db/repo_postgres.go`, `internal/db/repo_mariadb.go`)
+- [x] Rueidis Client-Side Caching (CSC) L1 인메모리 로컬리티 & RESP3 Invalidation 브로드캐스트 엔진 구현 (`internal/cache/cache.go`, `services/product`, `services/inventory`)
+- [x] Singleflight 캐시 스탬피드(Cache Stampede) 방지 엔진 결합 (`GetOrCompute`)
+- [x] 미션 컨트롤 웹 대시보드 L1 CSC 로컬리티 히트율 및 Zero-Network 메트릭 카드 연동 (`gateway/web/templates/partials.html`, `gateway/handler/dashboard.go`)
 
 ### [ ] 5.2 초고속 핫딜 재고 선점 엔진 (Valkey Lua Atomic `DECRBY`)
 - [ ] 한정판/특가 상품 등 단일 품목 경합 시 분산 락(Spin-lock/대기) 병목 해소를 위한 Redis Lua 스크립트 작성

@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bytedance/sonic"
+	"github.com/redis/rueidis"
+	"grove/internal/cache"
 	"grove/internal/db"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
-	"github.com/redis/rueidis"
 )
 
 type mockInventoryRepo struct {
@@ -140,6 +142,24 @@ func (m *mockInvCache) Delete(ctx context.Context, key string) error {
 	defer m.mu.Unlock()
 	delete(m.data, key)
 	return nil
+}
+
+func (m *mockInvCache) GetOrCompute(ctx context.Context, key string, dest any, ttl time.Duration, computeFn func(ctx context.Context) (any, error)) error {
+	found, err := m.Get(ctx, key, dest)
+	if err == nil && found {
+		return nil
+	}
+	res, err := computeFn(ctx)
+	if err != nil {
+		return err
+	}
+	_ = m.Set(ctx, key, res, ttl)
+	bytes, _ := sonic.Marshal(res)
+	return sonic.Unmarshal(bytes, dest)
+}
+
+func (m *mockInvCache) Stats() cache.Metrics {
+	return cache.Metrics{}
 }
 
 func (m *mockInvCache) RawClient() rueidis.Client { return nil }

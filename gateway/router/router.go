@@ -10,6 +10,7 @@ import (
 	"grove/gateway/handler"
 	"grove/gateway/middleware"
 	"grove/internal/bridge"
+	"grove/internal/cache"
 	"grove/internal/event"
 	"grove/services/auth"
 )
@@ -20,6 +21,7 @@ const DefaultDevJWTSecret = "grove-secret-jwt-key-for-auth-32b"
 type RouterConfig struct {
 	JWTSecret  string
 	DLQManager event.DLQManager
+	Cache      cache.Cache
 }
 
 // RegisterRoutes sets up all middlewares and routes on the Hertz engine.
@@ -67,7 +69,10 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 	h.GET("/swagger/doc.json", swaggerHandler.ServeOpenAPISpec)
 
 	// Web Dashboard (Rule 11: Pure HTML + htmx)
-	if dashHandler, err := handler.NewDashboardHandler(b, handler.WithDashboardDLQManager(cfg.DLQManager)); err == nil {
+	if dashHandler, err := handler.NewDashboardHandler(b,
+		handler.WithDashboardDLQManager(cfg.DLQManager),
+		handler.WithDashboardCache(cfg.Cache),
+	); err == nil {
 		h.GET("/", func(_ context.Context, c *app.RequestContext) {
 			c.Redirect(http.StatusFound, []byte("/dashboard"))
 		})

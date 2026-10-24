@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -14,9 +15,43 @@ import (
 	"grove/internal/db/mariadb"
 )
 
+type mariadbRouter struct {
+	masterDB      *sql.DB
+	replicaDBs    []*sql.DB
+	masterQueries *mariadb.Queries
+	replicaIndex  uint64
+}
+
+func newMariaDBRouter(masterDB *sql.DB, replicaDBs []*sql.DB) *mariadbRouter {
+	return &mariadbRouter{
+		masterDB:      masterDB,
+		replicaDBs:    replicaDBs,
+		masterQueries: mariadb.New(masterDB),
+	}
+}
+
+func (r *mariadbRouter) readDB() *sql.DB {
+	if len(r.replicaDBs) == 0 {
+		return r.masterDB
+	}
+	idx := atomic.AddUint64(&r.replicaIndex, 1) % uint64(len(r.replicaDBs))
+	db := r.replicaDBs[idx]
+	if db != nil {
+		return db
+	}
+	return r.masterDB
+}
+
+func (r *mariadbRouter) readQueries() *mariadb.Queries {
+	db := r.readDB()
+	if db == r.masterDB {
+		return r.masterQueries
+	}
+	return mariadb.New(db)
+}
+
 type mariadbRegistry struct {
-	db          *sql.DB
-	queries     *mariadb.Queries
+	router      *mariadbRouter
 	items       *mariadbItemRepo
 	inventories *mariadbInventoryRepo
 	invTx       *mariadbInventoryTxRepo
@@ -26,16 +61,19 @@ type mariadbRegistry struct {
 }
 
 func NewMariaDBRegistry(db *sql.DB) RepositoryRegistry {
-	q := mariadb.New(db)
+	return NewMariaDBRegistryWithReplica(db, nil)
+}
+
+func NewMariaDBRegistryWithReplica(db *sql.DB, replicas []*sql.DB) RepositoryRegistry {
+	router := newMariaDBRouter(db, replicas)
 	return &mariadbRegistry{
-		db:          db,
-		queries:     q,
-		items:       &mariadbItemRepo{db: db, queries: q},
-		inventories: &mariadbInventoryRepo{db: db, queries: q},
-		invTx:       &mariadbInventoryTxRepo{db: db, queries: q},
-		orders:      &mariadbOrderRepo{db: db, queries: q},
-		billing:     &mariadbBillingRepo{db: db, queries: q},
-		outbox:      &mariadbOutboxRepo{db: db, queries: q},
+		router:      router,
+		items:       &mariadbItemRepo{router: router},
+		inventories: &mariadbInventoryRepo{router: router},
+		invTx:       &mariadbInventoryTxRepo{router: router},
+		orders:      &mariadbOrderRepo{router: router},
+		billing:     &mariadbBillingRepo{router: router},
+		outbox:      &mariadbOutboxRepo{router: router},
 	}
 }
 
@@ -46,18 +84,28 @@ func (r *mariadbRegistry) Orders() OrderRepository                              
 func (r *mariadbRegistry) Billing() BillingRepository                               { return r.billing }
 func (r *mariadbRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *mariadbRegistry) Close() error {
-	return r.db.Close()
+	var firstErr error
+	if err := r.router.masterDB.Close(); err != nil {
+		firstErr = err
+	}
+	for _, rep := range r.router.replicaDBs {
+		if rep != nil {
+			if err := rep.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
 }
 
 // --- Items ---
 
 type mariadbItemRepo struct {
-	db      *sql.DB
-	queries *mariadb.Queries
+	router *mariadbRouter
 }
 
 func (r *mariadbItemRepo) Get(ctx context.Context, id string) (*Item, error) {
-	row, err := r.queries.GetItem(ctx, id)
+	row, err := r.router.readQueries().GetItem(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -68,7 +116,7 @@ func (r *mariadbItemRepo) Get(ctx context.Context, id string) (*Item, error) {
 }
 
 func (r *mariadbItemRepo) GetBySKU(ctx context.Context, sku string) (*Item, error) {
-	row, err := r.queries.GetItemBySKU(ctx, sku)
+	row, err := r.router.readQueries().GetItemBySKU(ctx, sku)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -79,7 +127,7 @@ func (r *mariadbItemRepo) GetBySKU(ctx context.Context, sku string) (*Item, erro
 }
 
 func (r *mariadbItemRepo) List(ctx context.Context, limit, offset int32) ([]*Item, error) {
-	rows, err := r.queries.ListItems(ctx, mariadb.ListItemsParams{Limit: limit, Offset: offset})
+	rows, err := r.router.readQueries().ListItems(ctx, mariadb.ListItemsParams{Limit: limit, Offset: offset})
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +139,7 @@ func (r *mariadbItemRepo) List(ctx context.Context, limit, offset int32) ([]*Ite
 }
 
 func (r *mariadbItemRepo) Create(ctx context.Context, item *Item) error {
-	err := r.queries.CreateItem(ctx, mariadb.CreateItemParams{
+	err := r.router.masterQueries.CreateItem(ctx, mariadb.CreateItemParams{
 		ID:        item.ID,
 		Sku:       item.SKU,
 		Name:      item.Name,
@@ -115,7 +163,7 @@ func (r *mariadbItemRepo) Create(ctx context.Context, item *Item) error {
 }
 
 func (r *mariadbItemRepo) Update(ctx context.Context, id string, name string, price int64, updatedBy string) (*Item, error) {
-	err := r.queries.UpdateItem(ctx, mariadb.UpdateItemParams{
+	err := r.router.masterQueries.UpdateItem(ctx, mariadb.UpdateItemParams{
 		Name:      name,
 		Price:     price,
 		UpdatedBy: updatedBy,
@@ -143,12 +191,11 @@ func toDomainMariaItem(i mariadb.Item) *Item {
 // --- Inventories ---
 
 type mariadbInventoryRepo struct {
-	db      *sql.DB
-	queries *mariadb.Queries
+	router *mariadbRouter
 }
 
 func (r *mariadbInventoryRepo) Get(ctx context.Context, itemID string) (*Inventory, error) {
-	row, err := r.queries.GetInventory(ctx, itemID)
+	row, err := r.router.readQueries().GetInventory(ctx, itemID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -160,10 +207,11 @@ func (r *mariadbInventoryRepo) Get(ctx context.Context, itemID string) (*Invento
 
 // List returns up to limit inventory rows ordered by item_id for dashboard display.
 func (r *mariadbInventoryRepo) List(ctx context.Context, limit int32) ([]*Inventory, error) {
-	if r.db == nil {
+	db := r.router.readDB()
+	if db == nil {
 		return nil, nil
 	}
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := db.QueryContext(ctx,
 		`SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
 		 FROM inventories ORDER BY item_id LIMIT ?`, limit)
 	if err != nil {
@@ -184,7 +232,7 @@ func (r *mariadbInventoryRepo) List(ctx context.Context, limit int32) ([]*Invent
 }
 
 func (r *mariadbInventoryRepo) Create(ctx context.Context, inv *Inventory) error {
-	err := r.queries.CreateInventory(ctx, mariadb.CreateInventoryParams{
+	err := r.router.masterQueries.CreateInventory(ctx, mariadb.CreateInventoryParams{
 		ItemID:           inv.ItemID,
 		Quantity:         inv.Quantity,
 		ReservedQuantity: inv.ReservedQuantity,
@@ -202,7 +250,7 @@ func (r *mariadbInventoryRepo) Create(ctx context.Context, inv *Inventory) error
 }
 
 func (r *mariadbInventoryRepo) Reserve(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	res, err := r.queries.ReserveInventory(ctx, mariadb.ReserveInventoryParams{
+	res, err := r.router.masterQueries.ReserveInventory(ctx, mariadb.ReserveInventoryParams{
 		ReservedQuantity: qty,
 		UpdatedBy:        updatedBy,
 		ItemID:           itemID,
@@ -222,7 +270,7 @@ func (r *mariadbInventoryRepo) Reserve(ctx context.Context, itemID string, qty i
 }
 
 func (r *mariadbInventoryRepo) Deduct(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	res, err := r.queries.DeductInventory(ctx, mariadb.DeductInventoryParams{
+	res, err := r.router.masterQueries.DeductInventory(ctx, mariadb.DeductInventoryParams{
 		Quantity:         qty,
 		ReservedQuantity: qty,
 		UpdatedBy:        updatedBy,
@@ -243,7 +291,7 @@ func (r *mariadbInventoryRepo) Deduct(ctx context.Context, itemID string, qty in
 }
 
 func (r *mariadbInventoryRepo) Release(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	res, err := r.queries.ReleaseInventory(ctx, mariadb.ReleaseInventoryParams{
+	res, err := r.router.masterQueries.ReleaseInventory(ctx, mariadb.ReleaseInventoryParams{
 		ReservedQuantity: qty,
 		UpdatedBy:        updatedBy,
 		ItemID:           itemID,
@@ -263,7 +311,7 @@ func (r *mariadbInventoryRepo) Release(ctx context.Context, itemID string, qty i
 }
 
 func (r *mariadbInventoryRepo) Restore(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	res, err := r.queries.RestoreInventory(ctx, mariadb.RestoreInventoryParams{
+	res, err := r.router.masterQueries.RestoreInventory(ctx, mariadb.RestoreInventoryParams{
 		Quantity:  qty,
 		UpdatedBy: updatedBy,
 		ItemID:    itemID,
@@ -297,8 +345,7 @@ func toDomainMariaInventory(i mariadb.Inventory) *Inventory {
 // --- Orders ---
 
 type mariadbOrderRepo struct {
-	db      *sql.DB
-	queries *mariadb.Queries
+	router *mariadbRouter
 }
 
 func (r *mariadbOrderRepo) Create(ctx context.Context, order *Order, items []*OrderItem) error {
@@ -306,13 +353,13 @@ func (r *mariadbOrderRepo) Create(ctx context.Context, order *Order, items []*Or
 }
 
 func (r *mariadbOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items []*OrderItem, outbox *OutboxEvent) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := r.router.masterDB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
-	qtx := r.queries.WithTx(tx)
+	qtx := r.router.masterQueries.WithTx(tx)
 
 	var ik sql.NullString
 	if order.IdempotencyKey != "" {
@@ -384,7 +431,7 @@ func (r *mariadbOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, i
 }
 
 func (r *mariadbOrderRepo) Get(ctx context.Context, id string) (*Order, error) {
-	row, err := r.queries.GetOrder(ctx, id)
+	row, err := r.router.readQueries().GetOrder(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -395,7 +442,7 @@ func (r *mariadbOrderRepo) Get(ctx context.Context, id string) (*Order, error) {
 }
 
 func (r *mariadbOrderRepo) GetByIdempotencyKey(ctx context.Context, key string) (*Order, error) {
-	row, err := r.queries.GetOrderByIdempotencyKey(ctx, sql.NullString{String: key, Valid: true})
+	row, err := r.router.readQueries().GetOrderByIdempotencyKey(ctx, sql.NullString{String: key, Valid: true})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -407,7 +454,7 @@ func (r *mariadbOrderRepo) GetByIdempotencyKey(ctx context.Context, key string) 
 
 func (r *mariadbOrderRepo) ListRecent(ctx context.Context, limit, offset int32) ([]*Order, error) {
 	query := `SELECT id, customer_id, total_amount, status, created_at, created_by, updated_at, updated_by FROM orders ORDER BY created_at DESC LIMIT ? OFFSET ?`
-	rows, err := r.db.QueryContext(ctx, query, limit, offset)
+	rows, err := r.router.readDB().QueryContext(ctx, query, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -425,7 +472,7 @@ func (r *mariadbOrderRepo) ListRecent(ctx context.Context, limit, offset int32) 
 }
 
 func (r *mariadbOrderRepo) ListByCustomer(ctx context.Context, customerID string, limit, offset int32) ([]*Order, error) {
-	rows, err := r.queries.ListOrdersByCustomer(ctx, mariadb.ListOrdersByCustomerParams{
+	rows, err := r.router.readQueries().ListOrdersByCustomer(ctx, mariadb.ListOrdersByCustomerParams{
 		CustomerID: customerID,
 		Limit:      limit,
 		Offset:     offset,
@@ -441,7 +488,7 @@ func (r *mariadbOrderRepo) ListByCustomer(ctx context.Context, customerID string
 }
 
 func (r *mariadbOrderRepo) ListItems(ctx context.Context, orderID string) ([]*OrderItem, error) {
-	rows, err := r.queries.ListOrderItems(ctx, orderID)
+	rows, err := r.router.readQueries().ListOrderItems(ctx, orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -453,7 +500,7 @@ func (r *mariadbOrderRepo) ListItems(ctx context.Context, orderID string) ([]*Or
 }
 
 func (r *mariadbOrderRepo) UpdateStatus(ctx context.Context, id string, status string, updatedBy string) error {
-	return r.queries.UpdateOrderStatus(ctx, mariadb.UpdateOrderStatusParams{
+	return r.router.masterQueries.UpdateOrderStatus(ctx, mariadb.UpdateOrderStatusParams{
 		Status:    status,
 		UpdatedBy: updatedBy,
 		ID:        id,
@@ -491,12 +538,11 @@ func toDomainMariaOrderItem(oi mariadb.OrderItem) *OrderItem {
 // --- Outbox ---
 
 type mariadbOutboxRepo struct {
-	db      *sql.DB
-	queries *mariadb.Queries
+	router *mariadbRouter
 }
 
 func (r *mariadbOutboxRepo) Create(ctx context.Context, event *OutboxEvent) error {
-	err := r.queries.CreateOutboxEvent(ctx, mariadb.CreateOutboxEventParams{
+	err := r.router.masterQueries.CreateOutboxEvent(ctx, mariadb.CreateOutboxEventParams{
 		ID:            event.ID,
 		AggregateType: event.AggregateType,
 		AggregateID:   event.AggregateID,
@@ -518,7 +564,7 @@ func (r *mariadbOutboxRepo) Create(ctx context.Context, event *OutboxEvent) erro
 }
 
 func (r *mariadbOutboxRepo) ListPending(ctx context.Context, limit int32) ([]*OutboxEvent, error) {
-	rows, err := r.queries.ListPendingOutboxEvents(ctx, limit)
+	rows, err := r.router.masterQueries.ListPendingOutboxEvents(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -542,7 +588,7 @@ func (r *mariadbOutboxRepo) ListPending(ctx context.Context, limit int32) ([]*Ou
 }
 
 func (r *mariadbOutboxRepo) MarkPublished(ctx context.Context, id string, updatedBy string) error {
-	return r.queries.MarkOutboxEventPublished(ctx, mariadb.MarkOutboxEventPublishedParams{
+	return r.router.masterQueries.MarkOutboxEventPublished(ctx, mariadb.MarkOutboxEventPublishedParams{
 		UpdatedBy: updatedBy,
 		ID:        id,
 	})
@@ -560,12 +606,12 @@ func (r *mariadbOutboxRepo) MarkPublishedBatch(ctx context.Context, ids []string
 		args = append(args, id)
 	}
 	query := fmt.Sprintf("UPDATE outbox_events SET status = 'PUBLISHED', updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN (%s)", strings.Join(placeholders, ","))
-	_, err := r.db.ExecContext(ctx, query, args...)
+	_, err := r.router.masterDB.ExecContext(ctx, query, args...)
 	return err
 }
 
 func (r *mariadbOutboxRepo) IncrementRetry(ctx context.Context, id string, updatedBy string) error {
-	return r.queries.IncrementOutboxEventRetry(ctx, mariadb.IncrementOutboxEventRetryParams{
+	return r.router.masterQueries.IncrementOutboxEventRetry(ctx, mariadb.IncrementOutboxEventRetryParams{
 		UpdatedBy: updatedBy,
 		ID:        id,
 	})
@@ -574,12 +620,11 @@ func (r *mariadbOutboxRepo) IncrementRetry(ctx context.Context, id string, updat
 // --- Inventory Transactions ---
 
 type mariadbInventoryTxRepo struct {
-	db      *sql.DB
-	queries *mariadb.Queries
+	router *mariadbRouter
 }
 
 func (r *mariadbInventoryTxRepo) Create(ctx context.Context, tx *InventoryTransaction) error {
-	return r.queries.CreateInventoryTransaction(ctx, mariadb.CreateInventoryTransactionParams{
+	return r.router.masterQueries.CreateInventoryTransaction(ctx, mariadb.CreateInventoryTransactionParams{
 		ID:              tx.ID,
 		ItemID:          tx.ItemID,
 		TransactionType: tx.TransactionType,
@@ -592,7 +637,7 @@ func (r *mariadbInventoryTxRepo) Create(ctx context.Context, tx *InventoryTransa
 }
 
 func (r *mariadbInventoryTxRepo) ListByItem(ctx context.Context, itemID string, limit int32) ([]*InventoryTransaction, error) {
-	rows, err := r.queries.ListInventoryTransactionsByItem(ctx, mariadb.ListInventoryTransactionsByItemParams{
+	rows, err := r.router.readQueries().ListInventoryTransactionsByItem(ctx, mariadb.ListInventoryTransactionsByItemParams{
 		ItemID: itemID,
 		Limit:  limit,
 	})
@@ -618,7 +663,7 @@ func (r *mariadbInventoryTxRepo) ListByItem(ctx context.Context, itemID string, 
 }
 
 func (r *mariadbInventoryTxRepo) ExistsByReference(ctx context.Context, itemID, txType, referenceID string) (bool, error) {
-	return r.queries.ExistsInventoryTransactionByReference(ctx, mariadb.ExistsInventoryTransactionByReferenceParams{
+	return r.router.readQueries().ExistsInventoryTransactionByReference(ctx, mariadb.ExistsInventoryTransactionByReferenceParams{
 		ItemID:          itemID,
 		TransactionType: txType,
 		ReferenceID:     referenceID,
@@ -628,12 +673,11 @@ func (r *mariadbInventoryTxRepo) ExistsByReference(ctx context.Context, itemID, 
 // --- Billing & Journal Ledger ---
 
 type mariadbBillingRepo struct {
-	db      *sql.DB
-	queries *mariadb.Queries
+	router *mariadbRouter
 }
 
 func (r *mariadbBillingRepo) CreateInvoice(ctx context.Context, invoice *Invoice) error {
-	err := r.queries.CreateInvoice(ctx, mariadb.CreateInvoiceParams{
+	err := r.router.masterQueries.CreateInvoice(ctx, mariadb.CreateInvoiceParams{
 		ID:             invoice.ID,
 		OrderID:        invoice.OrderID,
 		IdempotencyKey: invoice.IdempotencyKey,
@@ -653,7 +697,7 @@ func (r *mariadbBillingRepo) CreateInvoice(ctx context.Context, invoice *Invoice
 }
 
 func (r *mariadbBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoice, error) {
-	row, err := r.queries.GetInvoice(ctx, id)
+	row, err := r.router.readQueries().GetInvoice(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -674,7 +718,7 @@ func (r *mariadbBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoic
 }
 
 func (r *mariadbBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error) {
-	row, err := r.queries.GetInvoiceByIdempotencyKey(ctx, key)
+	row, err := r.router.readQueries().GetInvoiceByIdempotencyKey(ctx, key)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -696,7 +740,7 @@ func (r *mariadbBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key
 
 // ListInvoices returns up to limit invoices ordered by created_at descending for dashboard display.
 func (r *mariadbBillingRepo) ListInvoices(ctx context.Context, limit int32) ([]*Invoice, error) {
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := r.router.readDB().QueryContext(ctx,
 		`SELECT id, order_id, idempotency_key, amount, status, created_at, created_by, updated_at, updated_by
 		 FROM invoices ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
@@ -721,13 +765,13 @@ func (r *mariadbBillingRepo) CreateJournal(ctx context.Context, entry *JournalEn
 		return err
 	}
 
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := r.router.masterDB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback()
 
-	qtx := r.queries.WithTx(tx)
+	qtx := r.router.masterQueries.WithTx(tx)
 
 	if err := qtx.CreateJournalEntry(ctx, mariadb.CreateJournalEntryParams{
 		ID:          entry.ID,
@@ -763,7 +807,7 @@ func (r *mariadbBillingRepo) CreateJournal(ctx context.Context, entry *JournalEn
 }
 
 func (r *mariadbBillingRepo) GetJournal(ctx context.Context, id string) (*JournalEntry, error) {
-	row, err := r.queries.GetJournalEntry(ctx, id)
+	row, err := r.router.readQueries().GetJournalEntry(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -771,7 +815,7 @@ func (r *mariadbBillingRepo) GetJournal(ctx context.Context, id string) (*Journa
 		return nil, err
 	}
 
-	lines, err := r.queries.ListJournalLinesByEntry(ctx, id)
+	lines, err := r.router.readQueries().ListJournalLinesByEntry(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -805,4 +849,5 @@ func (r *mariadbBillingRepo) GetJournal(ctx context.Context, id string) (*Journa
 
 	return entry, nil
 }
+
 

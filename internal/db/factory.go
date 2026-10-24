@@ -23,12 +23,27 @@ const (
 	DefaultMariaDBConnMaxLife  time.Duration = 1 * time.Hour
 )
 
+// RepositoryConfig configures database connection pools with optional Read Replica routing.
+type RepositoryConfig struct {
+	Driver          string
+	MasterDSN       string
+	ReadReplicaDSNs []string
+}
+
 // NewRepository creates a driver-specific RepositoryRegistry implementing the DIP interfaces.
 func NewRepository(ctx context.Context, driver string, dsn string) (RepositoryRegistry, error) {
-	norm := strings.ToLower(strings.TrimSpace(driver))
+	return NewRepositoryWithConfig(ctx, RepositoryConfig{
+		Driver:    driver,
+		MasterDSN: dsn,
+	})
+}
+
+// NewRepositoryWithConfig creates a driver-specific RepositoryRegistry with optional Read Replica routing.
+func NewRepositoryWithConfig(ctx context.Context, cfg RepositoryConfig) (RepositoryRegistry, error) {
+	norm := strings.ToLower(strings.TrimSpace(cfg.Driver))
 	switch norm {
 	case DriverPostgres:
-		poolConfig, err := pgxpool.ParseConfig(dsn)
+		poolConfig, err := pgxpool.ParseConfig(cfg.MasterDSN)
 		if err != nil {
 			return nil, fmt.Errorf("unable to parse postgres config: %w", err)
 		}
@@ -41,18 +56,39 @@ func NewRepository(ctx context.Context, driver string, dsn string) (RepositoryRe
 		ctxTimeout, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 
-		pool, err := pgxpool.NewWithConfig(ctxTimeout, poolConfig)
+		masterPool, err := pgxpool.NewWithConfig(ctxTimeout, poolConfig)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create postgres pool: %w", err)
 		}
-		if err := pool.Ping(ctxTimeout); err != nil {
-			pool.Close()
+		if err := masterPool.Ping(ctxTimeout); err != nil {
+			masterPool.Close()
 			return nil, fmt.Errorf("postgres ping failed: %w", err)
 		}
-		return NewPostgresRegistry(pool), nil
+
+		var replicaPools []*pgxpool.Pool
+		for _, rdsn := range cfg.ReadReplicaDSNs {
+			rdsn = strings.TrimSpace(rdsn)
+			if rdsn == "" {
+				continue
+			}
+			rConfig, rErr := pgxpool.ParseConfig(rdsn)
+			if rErr != nil {
+				continue
+			}
+			rConfig.MaxConns = DefaultPostgresMaxConns
+			rConfig.MinConns = DefaultPostgresMinConns
+			rPool, rErr := pgxpool.NewWithConfig(ctxTimeout, rConfig)
+			if rErr == nil && rPool.Ping(ctxTimeout) == nil {
+				replicaPools = append(replicaPools, rPool)
+			} else if rPool != nil {
+				rPool.Close()
+			}
+		}
+
+		return NewPostgresRegistryWithReplica(masterPool, replicaPools), nil
 
 	case DriverMariaDB, DriverMySQL:
-		db, err := sql.Open("mysql", dsn)
+		db, err := sql.Open("mysql", cfg.MasterDSN)
 		if err != nil {
 			return nil, fmt.Errorf("failed to open mariadb connection: %w", err)
 		}
@@ -68,9 +104,30 @@ func NewRepository(ctx context.Context, driver string, dsn string) (RepositoryRe
 			db.Close()
 			return nil, fmt.Errorf("mariadb ping failed: %w", err)
 		}
-		return NewMariaDBRegistry(db), nil
+
+		var replicaDBs []*sql.DB
+		for _, rdsn := range cfg.ReadReplicaDSNs {
+			rdsn = strings.TrimSpace(rdsn)
+			if rdsn == "" {
+				continue
+			}
+			rdb, rErr := sql.Open("mysql", rdsn)
+			if rErr != nil {
+				continue
+			}
+			rdb.SetMaxOpenConns(DefaultMariaDBMaxOpenConns)
+			rdb.SetMaxIdleConns(DefaultMariaDBMaxIdleConns)
+			rdb.SetConnMaxLifetime(DefaultMariaDBConnMaxLife)
+			if rdb.PingContext(ctxTimeout) == nil {
+				replicaDBs = append(replicaDBs, rdb)
+			} else {
+				_ = rdb.Close()
+			}
+		}
+
+		return NewMariaDBRegistryWithReplica(db, replicaDBs), nil
 
 	default:
-		return nil, fmt.Errorf("unsupported repository driver: %q (supported: postgres, mariadb, mysql)", driver)
+		return nil, fmt.Errorf("unsupported repository driver: %q (supported: postgres, mariadb, mysql)", cfg.Driver)
 	}
 }

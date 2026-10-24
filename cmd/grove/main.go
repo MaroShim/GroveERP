@@ -21,6 +21,7 @@ import (
 	"grove/gateway/router"
 	"grove/internal/benchmark"
 	"grove/internal/bridge"
+	"grove/internal/cache"
 	"grove/internal/db"
 	"grove/internal/deploy"
 	"grove/internal/doctor"
@@ -174,6 +175,27 @@ func handleRunCli(args []string) {
 	}
 }
 
+func initRepository(ctx context.Context, driver, dsn string) (db.RepositoryRegistry, error) {
+	replicaDSNsStr := os.Getenv("READ_REPLICA_DSNS")
+	if replicaDSNsStr == "" {
+		replicaDSNsStr = os.Getenv("READ_REPLICA_URLS")
+	}
+	var replicas []string
+	if replicaDSNsStr != "" {
+		for _, s := range strings.Split(replicaDSNsStr, ",") {
+			s = strings.TrimSpace(s)
+			if s != "" {
+				replicas = append(replicas, s)
+			}
+		}
+	}
+	return db.NewRepositoryWithConfig(ctx, db.RepositoryConfig{
+		Driver:          driver,
+		MasterDSN:       dsn,
+		ReadReplicaDSNs: replicas,
+	})
+}
+
 func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, serviceHost string, enableConsul bool) {
 	if port == "" {
 		port = "8080"
@@ -184,7 +206,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	fmt.Println("==================================================================")
 
 	// 1. Connect to SSOT Database
-	repo, err := db.NewRepository(ctx, driver, dsn)
+	repo, err := initRepository(ctx, driver, dsn)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Fatal: failed to connect to database (%s): %v\n", driver, err)
 		os.Exit(1)
@@ -192,9 +214,29 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	defer repo.Close()
 	fmt.Printf("[Grove] Database connected (driver=%s)\n", driver)
 
-	// 2. Instantiate Local Domain Services
-	productSvc := product.NewService(repo.Items())
-	inventorySvc := inventory.NewService(repo.Inventories(), inventory.WithTransactionRepo(repo.InventoryTransactions()))
+	// 2. Instantiate Cache & Local Domain Services
+	valkeyAddr := os.Getenv("VALKEY_URL")
+	if valkeyAddr == "" {
+		valkeyAddr = "127.0.0.1:6379"
+	}
+
+	var appCache cache.Cache
+	if c, cErr := cache.NewCache(cache.Config{
+		Addrs:       []string{valkeyAddr},
+		EnableCSC:   true,
+		L1MaxMemory: 64 * 1024 * 1024,
+	}); cErr == nil {
+		appCache = c
+		fmt.Printf("[Grove] Valkey L1 Client-Side Caching (CSC) active (%s)\n", valkeyAddr)
+		defer appCache.Close()
+	} else {
+		appCache = cache.NewMemoryCache()
+		fmt.Println("[Grove] Notice: Valkey not reachable, using in-memory L1 cache with Singleflight")
+		defer appCache.Close()
+	}
+
+	productSvc := product.NewService(repo.Items(), product.WithCache(appCache))
+	inventorySvc := inventory.NewService(repo.Inventories(), inventory.WithTransactionRepo(repo.InventoryTransactions()), inventory.WithCache(appCache))
 	orderSvc := order.NewService(repo.Orders(), repo.Outbox())
 	billingSvc := billing.NewService(billing.WithRepository(repo.Billing()))
 
@@ -257,6 +299,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	h := server.Default(server.WithHostPorts(addr))
 	router.RegisterRoutesWithConfig(h, b, router.RouterConfig{
 		DLQManager: dlqManager,
+		Cache:      appCache,
 	})
 
 	fmt.Printf("[Grove] Hertz API Gateway listening on http://localhost:%s (Direct Ingress)\n", port)
@@ -408,7 +451,7 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		h.Spin()
 
 	case "product":
-		repo, err := db.NewRepository(ctx, driver, dsn)
+		repo, err := initRepository(ctx, driver, dsn)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
 			os.Exit(1)
@@ -436,7 +479,7 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 
 	case "inventory":
-		repo, err := db.NewRepository(ctx, driver, dsn)
+		repo, err := initRepository(ctx, driver, dsn)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
 			os.Exit(1)
@@ -464,7 +507,7 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 
 	case "order":
-		repo, err := db.NewRepository(ctx, driver, dsn)
+		repo, err := initRepository(ctx, driver, dsn)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
 			os.Exit(1)
@@ -492,7 +535,7 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 
 	case "billing":
-		repo, err := db.NewRepository(ctx, driver, dsn)
+		repo, err := initRepository(ctx, driver, dsn)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
 			os.Exit(1)

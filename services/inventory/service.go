@@ -64,30 +64,31 @@ func (s *Service) GetInventory(ctx context.Context, req *inventoryv1.GetInventor
 
 	cacheKey := fmt.Sprintf("inventory:%s", req.ItemId)
 
-	// 1. L1 RAM Cache Lookup (0ms / 1μs via Rueidis CSC)
+	// 1. L1 RAM Cache Lookup with Singleflight Duplicate Suppression (0ms / Zero-Network)
 	if s.cache != nil {
-		var cachedInv inventoryv1.Inventory
-		found, err := s.cache.Get(ctx, cacheKey, &cachedInv)
-		if err == nil && found {
+		var protoInv inventoryv1.Inventory
+		err := s.cache.GetOrCompute(ctx, cacheKey, &protoInv, 1*time.Minute, func(c context.Context) (any, error) {
+			inv, err := s.repo.Get(c, req.ItemId)
+			if err != nil {
+				return nil, err
+			}
+			return toProtoInventory(inv), nil
+		})
+		if err == nil {
 			return &inventoryv1.GetInventoryResponse{
-				Inventory: &cachedInv,
+				Inventory: &protoInv,
 			}, nil
 		}
+		return nil, err
 	}
 
-	// 2. Database Fallback Lookup
+	// 2. Direct Database Fallback if Cache is nil
 	inv, err := s.repo.Get(ctx, req.ItemId)
 	if err != nil {
 		return nil, err
 	}
 
 	protoInv := toProtoInventory(inv)
-
-	// 3. Populate L1/L2 Cache with TTL
-	if s.cache != nil {
-		_ = s.cache.Set(ctx, cacheKey, protoInv, 1*time.Minute)
-	}
-
 	return &inventoryv1.GetInventoryResponse{
 		Inventory: protoInv,
 	}, nil

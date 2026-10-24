@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"sync/atomic"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -13,9 +15,43 @@ import (
 	"grove/internal/db/postgres"
 )
 
+type pgRouter struct {
+	masterPool    *pgxpool.Pool
+	replicaPools  []*pgxpool.Pool
+	masterQueries *postgres.Queries
+	replicaIndex  uint64
+}
+
+func newPGRouter(masterPool *pgxpool.Pool, replicaPools []*pgxpool.Pool) *pgRouter {
+	return &pgRouter{
+		masterPool:    masterPool,
+		replicaPools:  replicaPools,
+		masterQueries: postgres.New(masterPool),
+	}
+}
+
+func (r *pgRouter) readPool() *pgxpool.Pool {
+	if len(r.replicaPools) == 0 {
+		return r.masterPool
+	}
+	idx := atomic.AddUint64(&r.replicaIndex, 1) % uint64(len(r.replicaPools))
+	pool := r.replicaPools[idx]
+	if pool != nil {
+		return pool
+	}
+	return r.masterPool
+}
+
+func (r *pgRouter) readQueries() *postgres.Queries {
+	pool := r.readPool()
+	if pool == r.masterPool {
+		return r.masterQueries
+	}
+	return postgres.New(pool)
+}
+
 type postgresRegistry struct {
-	pool        *pgxpool.Pool
-	queries     *postgres.Queries
+	router      *pgRouter
 	items       *pgItemRepo
 	inventories *pgInventoryRepo
 	invTx       *pgInventoryTxRepo
@@ -25,16 +61,19 @@ type postgresRegistry struct {
 }
 
 func NewPostgresRegistry(pool *pgxpool.Pool) RepositoryRegistry {
-	q := postgres.New(pool)
+	return NewPostgresRegistryWithReplica(pool, nil)
+}
+
+func NewPostgresRegistryWithReplica(pool *pgxpool.Pool, replicas []*pgxpool.Pool) RepositoryRegistry {
+	router := newPGRouter(pool, replicas)
 	return &postgresRegistry{
-		pool:        pool,
-		queries:     q,
-		items:       &pgItemRepo{queries: q},
-		inventories: &pgInventoryRepo{pool: pool, queries: q},
-		invTx:       &pgInventoryTxRepo{queries: q},
-		orders:      &pgOrderRepo{pool: pool, queries: q},
-		billing:     &pgBillingRepo{pool: pool, queries: q},
-		outbox:      &pgOutboxRepo{pool: pool, queries: q},
+		router:      router,
+		items:       &pgItemRepo{router: router},
+		inventories: &pgInventoryRepo{router: router},
+		invTx:       &pgInventoryTxRepo{router: router},
+		orders:      &pgOrderRepo{router: router},
+		billing:     &pgBillingRepo{router: router},
+		outbox:      &pgOutboxRepo{router: router},
 	}
 }
 
@@ -45,18 +84,23 @@ func (r *postgresRegistry) Orders() OrderRepository                             
 func (r *postgresRegistry) Billing() BillingRepository                               { return r.billing }
 func (r *postgresRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *postgresRegistry) Close() error {
-	r.pool.Close()
+	r.router.masterPool.Close()
+	for _, rep := range r.router.replicaPools {
+		if rep != nil {
+			rep.Close()
+		}
+	}
 	return nil
 }
 
 // --- Items ---
 
 type pgItemRepo struct {
-	queries *postgres.Queries
+	router *pgRouter
 }
 
 func (r *pgItemRepo) Get(ctx context.Context, id string) (*Item, error) {
-	row, err := r.queries.GetItem(ctx, id)
+	row, err := r.router.readQueries().GetItem(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -67,7 +111,7 @@ func (r *pgItemRepo) Get(ctx context.Context, id string) (*Item, error) {
 }
 
 func (r *pgItemRepo) GetBySKU(ctx context.Context, sku string) (*Item, error) {
-	row, err := r.queries.GetItemBySKU(ctx, sku)
+	row, err := r.router.readQueries().GetItemBySKU(ctx, sku)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -78,7 +122,7 @@ func (r *pgItemRepo) GetBySKU(ctx context.Context, sku string) (*Item, error) {
 }
 
 func (r *pgItemRepo) List(ctx context.Context, limit, offset int32) ([]*Item, error) {
-	rows, err := r.queries.ListItems(ctx, postgres.ListItemsParams{Limit: limit, Offset: offset})
+	rows, err := r.router.readQueries().ListItems(ctx, postgres.ListItemsParams{Limit: limit, Offset: offset})
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +134,7 @@ func (r *pgItemRepo) List(ctx context.Context, limit, offset int32) ([]*Item, er
 }
 
 func (r *pgItemRepo) Create(ctx context.Context, item *Item) error {
-	row, err := r.queries.CreateItem(ctx, postgres.CreateItemParams{
+	row, err := r.router.masterQueries.CreateItem(ctx, postgres.CreateItemParams{
 		ID:        item.ID,
 		Sku:       item.SKU,
 		Name:      item.Name,
@@ -110,7 +154,7 @@ func (r *pgItemRepo) Create(ctx context.Context, item *Item) error {
 }
 
 func (r *pgItemRepo) Update(ctx context.Context, id string, name string, price int64, updatedBy string) (*Item, error) {
-	row, err := r.queries.UpdateItem(ctx, postgres.UpdateItemParams{
+	row, err := r.router.masterQueries.UpdateItem(ctx, postgres.UpdateItemParams{
 		ID:        id,
 		Name:      name,
 		Price:     price,
@@ -141,12 +185,11 @@ func toDomainItem(i postgres.Item) *Item {
 // --- Inventories ---
 
 type pgInventoryRepo struct {
-	pool    *pgxpool.Pool
-	queries *postgres.Queries
+	router *pgRouter
 }
 
 func (r *pgInventoryRepo) Get(ctx context.Context, itemID string) (*Inventory, error) {
-	row, err := r.queries.GetInventory(ctx, itemID)
+	row, err := r.router.readQueries().GetInventory(ctx, itemID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -158,10 +201,11 @@ func (r *pgInventoryRepo) Get(ctx context.Context, itemID string) (*Inventory, e
 
 // List returns up to limit inventory rows ordered by item_id for dashboard display.
 func (r *pgInventoryRepo) List(ctx context.Context, limit int32) ([]*Inventory, error) {
-	if r.pool == nil {
+	pool := r.router.readPool()
+	if pool == nil {
 		return nil, nil
 	}
-	rows, err := r.pool.Query(ctx,
+	rows, err := pool.Query(ctx,
 		`SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
 		 FROM inventories ORDER BY item_id LIMIT $1`, limit)
 	if err != nil {
@@ -182,7 +226,7 @@ func (r *pgInventoryRepo) List(ctx context.Context, limit int32) ([]*Inventory, 
 }
 
 func (r *pgInventoryRepo) Create(ctx context.Context, inv *Inventory) error {
-	row, err := r.queries.CreateInventory(ctx, postgres.CreateInventoryParams{
+	row, err := r.router.masterQueries.CreateInventory(ctx, postgres.CreateInventoryParams{
 		ItemID:           inv.ItemID,
 		Quantity:         inv.Quantity,
 		ReservedQuantity: inv.ReservedQuantity,
@@ -197,7 +241,7 @@ func (r *pgInventoryRepo) Create(ctx context.Context, inv *Inventory) error {
 }
 
 func (r *pgInventoryRepo) Reserve(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	_, err := r.queries.ReserveInventory(ctx, postgres.ReserveInventoryParams{
+	_, err := r.router.masterQueries.ReserveInventory(ctx, postgres.ReserveInventoryParams{
 		ItemID:           itemID,
 		ReservedQuantity: qty,
 		UpdatedBy:        updatedBy,
@@ -212,7 +256,7 @@ func (r *pgInventoryRepo) Reserve(ctx context.Context, itemID string, qty int32,
 }
 
 func (r *pgInventoryRepo) Deduct(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	_, err := r.queries.DeductInventory(ctx, postgres.DeductInventoryParams{
+	_, err := r.router.masterQueries.DeductInventory(ctx, postgres.DeductInventoryParams{
 		ItemID:    itemID,
 		Quantity:  qty,
 		UpdatedBy: updatedBy,
@@ -227,7 +271,7 @@ func (r *pgInventoryRepo) Deduct(ctx context.Context, itemID string, qty int32, 
 }
 
 func (r *pgInventoryRepo) Release(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	_, err := r.queries.ReleaseInventory(ctx, postgres.ReleaseInventoryParams{
+	_, err := r.router.masterQueries.ReleaseInventory(ctx, postgres.ReleaseInventoryParams{
 		ItemID:           itemID,
 		ReservedQuantity: qty,
 		UpdatedBy:        updatedBy,
@@ -242,7 +286,7 @@ func (r *pgInventoryRepo) Release(ctx context.Context, itemID string, qty int32,
 }
 
 func (r *pgInventoryRepo) Restore(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	_, err := r.queries.RestoreInventory(ctx, postgres.RestoreInventoryParams{
+	_, err := r.router.masterQueries.RestoreInventory(ctx, postgres.RestoreInventoryParams{
 		ItemID:    itemID,
 		Quantity:  qty,
 		UpdatedBy: updatedBy,
@@ -272,8 +316,7 @@ func toDomainInventory(i postgres.Inventory) *Inventory {
 // --- Orders ---
 
 type pgOrderRepo struct {
-	pool    *pgxpool.Pool
-	queries *postgres.Queries
+	router *pgRouter
 }
 
 func (r *pgOrderRepo) Create(ctx context.Context, order *Order, items []*OrderItem) error {
@@ -281,13 +324,13 @@ func (r *pgOrderRepo) Create(ctx context.Context, order *Order, items []*OrderIt
 }
 
 func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items []*OrderItem, outbox *OutboxEvent) error {
-	tx, err := r.pool.Begin(ctx)
+	tx, err := r.router.masterPool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
-	qtx := r.queries.WithTx(tx)
+	qtx := r.router.masterQueries.WithTx(tx)
 
 	var ik pgtype.Text
 	if order.IdempotencyKey != "" {
@@ -354,7 +397,7 @@ func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items 
 }
 
 func (r *pgOrderRepo) Get(ctx context.Context, id string) (*Order, error) {
-	row, err := r.queries.GetOrder(ctx, id)
+	row, err := r.router.readQueries().GetOrder(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -365,7 +408,7 @@ func (r *pgOrderRepo) Get(ctx context.Context, id string) (*Order, error) {
 }
 
 func (r *pgOrderRepo) GetByIdempotencyKey(ctx context.Context, key string) (*Order, error) {
-	row, err := r.queries.GetOrderByIdempotencyKey(ctx, pgtype.Text{String: key, Valid: true})
+	row, err := r.router.readQueries().GetOrderByIdempotencyKey(ctx, pgtype.Text{String: key, Valid: true})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -377,7 +420,7 @@ func (r *pgOrderRepo) GetByIdempotencyKey(ctx context.Context, key string) (*Ord
 
 func (r *pgOrderRepo) ListRecent(ctx context.Context, limit, offset int32) ([]*Order, error) {
 	query := `SELECT id, customer_id, total_amount, status, created_at, created_by, updated_at, updated_by FROM orders ORDER BY created_at DESC LIMIT $1 OFFSET $2`
-	rows, err := r.pool.Query(ctx, query, limit, offset)
+	rows, err := r.router.readPool().Query(ctx, query, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +438,7 @@ func (r *pgOrderRepo) ListRecent(ctx context.Context, limit, offset int32) ([]*O
 }
 
 func (r *pgOrderRepo) ListByCustomer(ctx context.Context, customerID string, limit, offset int32) ([]*Order, error) {
-	rows, err := r.queries.ListOrdersByCustomer(ctx, postgres.ListOrdersByCustomerParams{
+	rows, err := r.router.readQueries().ListOrdersByCustomer(ctx, postgres.ListOrdersByCustomerParams{
 		CustomerID: customerID,
 		Limit:      limit,
 		Offset:     offset,
@@ -411,7 +454,7 @@ func (r *pgOrderRepo) ListByCustomer(ctx context.Context, customerID string, lim
 }
 
 func (r *pgOrderRepo) ListItems(ctx context.Context, orderID string) ([]*OrderItem, error) {
-	rows, err := r.queries.ListOrderItems(ctx, orderID)
+	rows, err := r.router.readQueries().ListOrderItems(ctx, orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +466,7 @@ func (r *pgOrderRepo) ListItems(ctx context.Context, orderID string) ([]*OrderIt
 }
 
 func (r *pgOrderRepo) UpdateStatus(ctx context.Context, id string, status string, updatedBy string) error {
-	_, err := r.queries.UpdateOrderStatus(ctx, postgres.UpdateOrderStatusParams{
+	_, err := r.router.masterQueries.UpdateOrderStatus(ctx, postgres.UpdateOrderStatusParams{
 		ID:        id,
 		Status:    status,
 		UpdatedBy: updatedBy,
@@ -468,12 +511,11 @@ func toDomainOrderItem(oi postgres.OrderItem) *OrderItem {
 // --- Outbox ---
 
 type pgOutboxRepo struct {
-	pool    *pgxpool.Pool
-	queries *postgres.Queries
+	router *pgRouter
 }
 
 func (r *pgOutboxRepo) Create(ctx context.Context, event *OutboxEvent) error {
-	row, err := r.queries.CreateOutboxEvent(ctx, postgres.CreateOutboxEventParams{
+	row, err := r.router.masterQueries.CreateOutboxEvent(ctx, postgres.CreateOutboxEventParams{
 		ID:            event.ID,
 		AggregateType: event.AggregateType,
 		AggregateID:   event.AggregateID,
@@ -492,7 +534,7 @@ func (r *pgOutboxRepo) Create(ctx context.Context, event *OutboxEvent) error {
 }
 
 func (r *pgOutboxRepo) ListPending(ctx context.Context, limit int32) ([]*OutboxEvent, error) {
-	rows, err := r.queries.ListPendingOutboxEvents(ctx, limit)
+	rows, err := r.router.masterQueries.ListPendingOutboxEvents(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -504,7 +546,7 @@ func (r *pgOutboxRepo) ListPending(ctx context.Context, limit int32) ([]*OutboxE
 }
 
 func (r *pgOutboxRepo) MarkPublished(ctx context.Context, id string, updatedBy string) error {
-	_, err := r.queries.MarkOutboxEventPublished(ctx, postgres.MarkOutboxEventPublishedParams{
+	_, err := r.router.masterQueries.MarkOutboxEventPublished(ctx, postgres.MarkOutboxEventPublishedParams{
 		ID:        id,
 		UpdatedBy: updatedBy,
 	})
@@ -516,12 +558,12 @@ func (r *pgOutboxRepo) MarkPublishedBatch(ctx context.Context, ids []string, upd
 		return nil
 	}
 	query := `UPDATE outbox_events SET status = 'PUBLISHED', updated_by = $1, updated_at = CURRENT_TIMESTAMP WHERE id = ANY($2)`
-	_, err := r.pool.Exec(ctx, query, updatedBy, ids)
+	_, err := r.router.masterPool.Exec(ctx, query, updatedBy, ids)
 	return err
 }
 
 func (r *pgOutboxRepo) IncrementRetry(ctx context.Context, id string, updatedBy string) error {
-	_, err := r.queries.IncrementOutboxEventRetry(ctx, postgres.IncrementOutboxEventRetryParams{
+	_, err := r.router.masterQueries.IncrementOutboxEventRetry(ctx, postgres.IncrementOutboxEventRetryParams{
 		ID:        id,
 		UpdatedBy: updatedBy,
 	})
@@ -547,11 +589,11 @@ func toDomainOutbox(o postgres.OutboxEvent) *OutboxEvent {
 // --- Inventory Transactions ---
 
 type pgInventoryTxRepo struct {
-	queries *postgres.Queries
+	router *pgRouter
 }
 
 func (r *pgInventoryTxRepo) Create(ctx context.Context, tx *InventoryTransaction) error {
-	row, err := r.queries.CreateInventoryTransaction(ctx, postgres.CreateInventoryTransactionParams{
+	row, err := r.router.masterQueries.CreateInventoryTransaction(ctx, postgres.CreateInventoryTransactionParams{
 		ID:              tx.ID,
 		ItemID:          tx.ItemID,
 		TransactionType: tx.TransactionType,
@@ -569,7 +611,7 @@ func (r *pgInventoryTxRepo) Create(ctx context.Context, tx *InventoryTransaction
 }
 
 func (r *pgInventoryTxRepo) ListByItem(ctx context.Context, itemID string, limit int32) ([]*InventoryTransaction, error) {
-	rows, err := r.queries.ListInventoryTransactionsByItem(ctx, postgres.ListInventoryTransactionsByItemParams{
+	rows, err := r.router.readQueries().ListInventoryTransactionsByItem(ctx, postgres.ListInventoryTransactionsByItemParams{
 		ItemID: itemID,
 		Limit:  limit,
 	})
@@ -584,7 +626,7 @@ func (r *pgInventoryTxRepo) ListByItem(ctx context.Context, itemID string, limit
 }
 
 func (r *pgInventoryTxRepo) ExistsByReference(ctx context.Context, itemID, txType, referenceID string) (bool, error) {
-	return r.queries.ExistsInventoryTransactionByReference(ctx, postgres.ExistsInventoryTransactionByReferenceParams{
+	return r.router.readQueries().ExistsInventoryTransactionByReference(ctx, postgres.ExistsInventoryTransactionByReferenceParams{
 		ItemID:          itemID,
 		TransactionType: txType,
 		ReferenceID:     referenceID,
@@ -609,12 +651,11 @@ func toDomainInventoryTx(t postgres.InventoryTransaction) *InventoryTransaction 
 // --- Billing & Journal Ledger ---
 
 type pgBillingRepo struct {
-	pool    *pgxpool.Pool
-	queries *postgres.Queries
+	router *pgRouter
 }
 
 func (r *pgBillingRepo) CreateInvoice(ctx context.Context, invoice *Invoice) error {
-	row, err := r.queries.CreateInvoice(ctx, postgres.CreateInvoiceParams{
+	row, err := r.router.masterQueries.CreateInvoice(ctx, postgres.CreateInvoiceParams{
 		ID:             invoice.ID,
 		OrderID:        invoice.OrderID,
 		IdempotencyKey: invoice.IdempotencyKey,
@@ -635,7 +676,7 @@ func (r *pgBillingRepo) CreateInvoice(ctx context.Context, invoice *Invoice) err
 }
 
 func (r *pgBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoice, error) {
-	row, err := r.queries.GetInvoice(ctx, id)
+	row, err := r.router.readQueries().GetInvoice(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -646,7 +687,7 @@ func (r *pgBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoice, er
 }
 
 func (r *pgBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error) {
-	row, err := r.queries.GetInvoiceByIdempotencyKey(ctx, key)
+	row, err := r.router.readQueries().GetInvoiceByIdempotencyKey(ctx, key)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -658,7 +699,7 @@ func (r *pgBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key stri
 
 // ListInvoices returns up to limit invoices ordered by created_at descending for dashboard display.
 func (r *pgBillingRepo) ListInvoices(ctx context.Context, limit int32) ([]*Invoice, error) {
-	rows, err := r.pool.Query(ctx,
+	rows, err := r.router.readPool().Query(ctx,
 		`SELECT id, order_id, idempotency_key, amount, status, created_at, created_by, updated_at, updated_by
 		 FROM invoices ORDER BY created_at DESC LIMIT $1`, limit)
 	if err != nil {
@@ -688,13 +729,13 @@ func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, 
 		return err
 	}
 
-	tx, err := r.pool.Begin(ctx)
+	tx, err := r.router.masterPool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
-	qtx := r.queries.WithTx(tx)
+	qtx := r.router.masterQueries.WithTx(tx)
 
 	entryRow, err := qtx.CreateJournalEntry(ctx, postgres.CreateJournalEntryParams{
 		ID:          entry.ID,
@@ -736,7 +777,7 @@ func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, 
 }
 
 func (r *pgBillingRepo) GetJournal(ctx context.Context, id string) (*JournalEntry, error) {
-	row, err := r.queries.GetJournalEntry(ctx, id)
+	row, err := r.router.readQueries().GetJournalEntry(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -744,7 +785,7 @@ func (r *pgBillingRepo) GetJournal(ctx context.Context, id string) (*JournalEntr
 		return nil, err
 	}
 
-	lines, err := r.queries.ListJournalLinesByEntry(ctx, id)
+	lines, err := r.router.readQueries().ListJournalLinesByEntry(ctx, id)
 	if err != nil {
 		return nil, err
 	}

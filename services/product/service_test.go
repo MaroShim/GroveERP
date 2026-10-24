@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bytedance/sonic"
+	"github.com/redis/rueidis"
+	"grove/internal/cache"
 	"grove/internal/db"
 	productv1 "grove/kitex_gen/product/v1"
-	"github.com/redis/rueidis"
 )
 
 type mockItemRepo struct {
@@ -102,6 +104,24 @@ func (m *mockCache) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+func (m *mockCache) GetOrCompute(ctx context.Context, key string, dest any, ttl time.Duration, computeFn func(ctx context.Context) (any, error)) error {
+	found, err := m.Get(ctx, key, dest)
+	if err == nil && found {
+		return nil
+	}
+	res, err := computeFn(ctx)
+	if err != nil {
+		return err
+	}
+	_ = m.Set(ctx, key, res, ttl)
+	bytes, _ := sonic.Marshal(res)
+	return sonic.Unmarshal(bytes, dest)
+}
+
+func (m *mockCache) Stats() cache.Metrics {
+	return cache.Metrics{}
+}
+
 func (m *mockCache) RawClient() rueidis.Client { return nil }
 func (m *mockCache) Close()                    {}
 
@@ -139,6 +159,54 @@ func TestProductService_WithMockCache(t *testing.T) {
 	}
 	if getRes.Product.Sku != "LAPTOP-AIR" {
 		t.Errorf("mismatched cached product: %+v", getRes.Product)
+	}
+}
+
+func TestProductService_VersionTaggedListCaching(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockItemRepo()
+	c := cache.NewMemoryCache()
+	svc := NewService(repo, WithCache(c))
+
+	// 1. Create two products
+	_, err := svc.CreateProduct(ctx, &productv1.CreateProductRequest{Sku: "SKU-1", Name: "Item 1", Price: 100})
+	if err != nil {
+		t.Fatalf("failed create 1: %v", err)
+	}
+	_, err = svc.CreateProduct(ctx, &productv1.CreateProductRequest{Sku: "SKU-2", Name: "Item 2", Price: 200})
+	if err != nil {
+		t.Fatalf("failed create 2: %v", err)
+	}
+
+	// 2. List products -> should populate list cache
+	list1, err := svc.ListProducts(ctx, &productv1.ListProductsRequest{Limit: 20, Offset: 0})
+	if err != nil || len(list1.Products) != 2 {
+		t.Fatalf("expected 2 products, got %v (err=%v)", len(list1.Products), err)
+	}
+
+	// 3. Second call should hit L1 cache (verify by clearing repo items)
+	savedItems := make(map[string]*db.Item)
+	for k, v := range repo.items {
+		savedItems[k] = v
+	}
+	repo.items = make(map[string]*db.Item) // empty repo
+
+	list2, err := svc.ListProducts(ctx, &productv1.ListProductsRequest{Limit: 20, Offset: 0})
+	if err != nil || len(list2.Products) != 2 {
+		t.Fatalf("expected 2 products from L1 cache when repo is empty, got %d", len(list2.Products))
+	}
+
+	// 4. Restore repo and add 3rd product -> should bump product:version and invalidate list cache
+	repo.items = savedItems
+	_, err = svc.CreateProduct(ctx, &productv1.CreateProductRequest{Sku: "SKU-3", Name: "Item 3", Price: 300})
+	if err != nil {
+		t.Fatalf("failed create 3: %v", err)
+	}
+
+	// 5. ListProducts now should return all 3 products (freshly fetched due to version bump)
+	list3, err := svc.ListProducts(ctx, &productv1.ListProductsRequest{Limit: 20, Offset: 0})
+	if err != nil || len(list3.Products) != 3 {
+		t.Fatalf("expected 3 products after version invalidation, got %d (err=%v)", len(list3.Products), err)
 	}
 }
 

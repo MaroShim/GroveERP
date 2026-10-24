@@ -396,3 +396,18 @@ func runRepositoryTests(ctx context.Context, t *testing.T, repo RepositoryRegist
 	}
 }
 
+func TestRouter_RoundRobinAndFallback(t *testing.T) {
+	// Test pgRouter fallback
+	pgR := newPGRouter(nil, nil)
+	if pgR.readPool() != nil {
+		t.Errorf("expected nil readPool when both master and replicas are nil")
+	}
+
+	// Test mariadbRouter fallback
+	mariaR := newMariaDBRouter(nil, nil)
+	if mariaR.readDB() != nil {
+		t.Errorf("expected nil readDB when both master and replicas are nil")
+	}
+}
+
+

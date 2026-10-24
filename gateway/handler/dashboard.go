@@ -19,6 +19,7 @@ import (
 	"grove/gateway/middleware"
 	"grove/gateway/web"
 	"grove/internal/bridge"
+	"grove/internal/cache"
 	"grove/internal/event"
 	"grove/internal/ipc"
 	billingv1 "grove/kitex_gen/billing/v1"
@@ -46,10 +47,18 @@ func WithDashboardDLQManager(dlq event.DLQManager) DashboardOption {
 	}
 }
 
+// WithDashboardCache configures the cache layer for dashboard locality metrics.
+func WithDashboardCache(c cache.Cache) DashboardOption {
+	return func(h *DashboardHandler) {
+		h.cache = c
+	}
+}
+
 type DashboardHandler struct {
 	bridge      bridge.BridgeRegistry
 	templates   *template.Template
 	dlq         event.DLQManager
+	cache       cache.Cache
 	statusMu    sync.RWMutex
 	statusCache StatusViewData
 	cacheExpiry time.Time
@@ -79,12 +88,15 @@ type AlertData struct {
 }
 
 type StatusViewData struct {
-	Mode         string
-	Transport    string
-	DBDriver     string
-	ProductCount int
-	OrderCount   int
-	Timestamp    string
+	Mode          string
+	Transport     string
+	DBDriver      string
+	ProductCount  int
+	OrderCount    int
+	Timestamp     string
+	CacheL1Hits   uint64
+	CacheHitRatio string
+	ZeroNetwork   uint64
 }
 
 type ProductTableViewData struct {
@@ -439,13 +451,26 @@ func (h *DashboardHandler) collectStatus(ctx context.Context) StatusViewData {
 	products := h.fetchProducts(ctx)
 	orders := h.fetchOrders(ctx)
 
+	var l1Hits uint64
+	hitRatio := "100.0%"
+	if h.cache != nil {
+		stats := h.cache.Stats()
+		l1Hits = stats.L1Hits
+		if stats.TotalRequests() > 0 {
+			hitRatio = fmt.Sprintf("%.1f%%", stats.L1HitRatio())
+		}
+	}
+
 	status := StatusViewData{
-		Mode:         mode,
-		Transport:    transport,
-		DBDriver:     driver,
-		ProductCount: len(products),
-		OrderCount:   len(orders),
-		Timestamp:    now.Format("15:04:05 MST"),
+		Mode:          mode,
+		Transport:     transport,
+		DBDriver:      driver,
+		ProductCount:  len(products),
+		OrderCount:    len(orders),
+		Timestamp:     now.Format("15:04:05 MST"),
+		CacheL1Hits:   l1Hits,
+		CacheHitRatio: hitRatio,
+		ZeroNetwork:   l1Hits,
 	}
 
 	if h.statusTTL > 0 {

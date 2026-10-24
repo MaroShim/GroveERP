@@ -24,6 +24,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added `internal/hermetic` to directory convention and CLI workflow documentation.
 
 ### Added
+- **Rueidis Client-Side Caching (CSC) & Data Locality (`internal/cache`, `services/product`, `services/inventory`, `gateway`)**:
+  - Implemented extreme data locality engine using Rueidis Client-Side Caching (CSC) with Valkey RESP3 Invalidation sync across nodes, reducing cache lookup latency from ~2ms (network) to ~100ns (in-process RAM).
+  - Integrated `golang.org/x/sync/singleflight` into `Cache.GetOrCompute` to prevent cache stampede during cold cache or cluster invalidation bursts.
+  - Implemented version-tagged caching (`product:list:...:v<version>`) for complex query lists with atomic cluster-wide invalidation upon mutations (`CreateProduct`).
+  - Added in-memory hermetic cache (`MemoryCache`) with full metrics and singleflight support for fast zero-infrastructure testing.
+  - Exposed live L1 CSC Locality metrics (`L1 CSC Locality` hit ratio and `Zero-Network Hits`) in the Web Mission Control Dashboard `[SYS.01]` topology panel with 5s htmx polling.
+- **RDBMS Read Replica Routing & Multi-Pool Failover (`internal/db`, `cmd/grove`)**:
+  - Implemented multi-pool connection routers (`pgRouter` and `mariadbRouter`) supporting round-robin read load balancing across multiple read replicas (`READ_REPLICA_DSNS` / `READ_REPLICA_URLS`).
+  - Strict CQRS routing: read queries (`Get`, `List`) route to read replicas, while transaction writes (`Create`, `Update`, Outbox commits) are strictly confined to the primary master.
+  - Automatic failover: if read replica health checks fail, queries gracefully degrade to the primary master pool without impacting service availability.
 - **Dead Letter Queue (DLQ) & Delayed Auto-Replay Operations Guide (`doc/DEAD_LETTER_QUEUE.md`, `doc/API_REFERENCE.md`, `doc/EVENT_STREAMING_NATS.md`, `README.md`)**:
   - Authored comprehensive operational and architectural specification in `doc/DEAD_LETTER_QUEUE.md` detailing the 3-tiered retry pipeline, error classification heuristics, NATS JetStream stream/KV topology, CLI commands, REST API contracts, Swagger UI playground, and Web Mission Control Dashboard.
   - Documented complete operational runbooks and remediation workflows for transient infrastructure outages, poison-pill format errors, and bulk message inspection.

@@ -51,18 +51,38 @@ func (s *Service) GetProduct(ctx context.Context, req *productv1.GetProductReque
 		return nil, errors.New("either product id or sku must be provided")
 	}
 
-	// 1. L1 RAM Cache Lookup (0ms / 1μs via Rueidis CSC)
+	// 1. L1 RAM Cache Lookup with Singleflight Duplicate Suppression (0ms / Zero-Network)
 	if s.cache != nil && cacheKey != "" {
-		var cachedProduct productv1.Product
-		found, err := s.cache.Get(ctx, cacheKey, &cachedProduct)
-		if err == nil && found {
+		var respProduct productv1.Product
+		err := s.cache.GetOrCompute(ctx, cacheKey, &respProduct, 10*time.Minute, func(c context.Context) (any, error) {
+			var item *db.Item
+			var dbErr error
+			if req.Id != "" {
+				item, dbErr = s.repo.Get(c, req.Id)
+			} else {
+				item, dbErr = s.repo.GetBySKU(c, req.Sku)
+			}
+			if dbErr != nil {
+				return nil, dbErr
+			}
+			proto := toProtoProduct(item)
+			// Cross-populate alternative key
+			if req.Id != "" && item.SKU != "" {
+				_ = s.cache.Set(c, fmt.Sprintf("product:sku:%s", item.SKU), proto, 10*time.Minute)
+			} else if req.Sku != "" && item.ID != "" {
+				_ = s.cache.Set(c, fmt.Sprintf("product:id:%s", item.ID), proto, 10*time.Minute)
+			}
+			return proto, nil
+		})
+		if err == nil {
 			return &productv1.GetProductResponse{
-				Product: &cachedProduct,
+				Product: &respProduct,
 			}, nil
 		}
+		return nil, err
 	}
 
-	// 2. Database Fallback Lookup
+	// 2. Direct Database Fallback if Cache is nil
 	var item *db.Item
 	var err error
 
@@ -77,15 +97,6 @@ func (s *Service) GetProduct(ctx context.Context, req *productv1.GetProductReque
 	}
 
 	respProduct := toProtoProduct(item)
-
-	// 3. Populate L1/L2 Cache with TTL
-	if s.cache != nil && cacheKey != "" {
-		_ = s.cache.Set(ctx, cacheKey, respProduct, 10*time.Minute)
-		if req.Id != "" && item.SKU != "" {
-			_ = s.cache.Set(ctx, fmt.Sprintf("product:sku:%s", item.SKU), respProduct, 10*time.Minute)
-		}
-	}
-
 	return &productv1.GetProductResponse{
 		Product: respProduct,
 	}, nil
@@ -100,6 +111,35 @@ func (s *Service) ListProducts(ctx context.Context, req *productv1.ListProductsR
 		}
 		if req.Offset >= 0 {
 			offset = req.Offset
+		}
+	}
+
+	// Version-tagged List Caching via L1 CSC (Zero-Network)
+	if s.cache != nil {
+		var version int64
+		found, _ := s.cache.Get(ctx, "product:version", &version)
+		if !found || version == 0 {
+			version = 1
+		}
+		versionedKey := fmt.Sprintf("product:list:lim%d:off%d:v%d", limit, offset, version)
+
+		var respList productv1.ListProductsResponse
+		err := s.cache.GetOrCompute(ctx, versionedKey, &respList, 5*time.Minute, func(c context.Context) (any, error) {
+			items, err := s.repo.List(c, limit, offset)
+			if err != nil {
+				return nil, err
+			}
+			prods := make([]*productv1.Product, len(items))
+			for i, it := range items {
+				prods[i] = toProtoProduct(it)
+			}
+			return &productv1.ListProductsResponse{
+				Products: prods,
+				Total:    int64(len(prods)),
+			}, nil
+		})
+		if err == nil {
+			return &respList, nil
 		}
 	}
 
@@ -148,10 +188,17 @@ func (s *Service) CreateProduct(ctx context.Context, req *productv1.CreateProduc
 
 	respProduct := toProtoProduct(item)
 
-	// Invalidate and pre-populate L1/L2 cache
+	// Invalidate and pre-populate L1/L2 cache + bump version to invalidate list caches across cluster
 	if s.cache != nil {
 		_ = s.cache.Set(ctx, fmt.Sprintf("product:id:%s", item.ID), respProduct, 10*time.Minute)
 		_ = s.cache.Set(ctx, fmt.Sprintf("product:sku:%s", item.SKU), respProduct, 10*time.Minute)
+
+		var currentVer int64
+		found, _ := s.cache.Get(ctx, "product:version", &currentVer)
+		if !found || currentVer == 0 {
+			currentVer = 1
+		}
+		_ = s.cache.Set(ctx, "product:version", currentVer+1, 24*time.Hour)
 	}
 
 	return &productv1.CreateProductResponse{
