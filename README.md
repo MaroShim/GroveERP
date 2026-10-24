@@ -175,6 +175,12 @@ grove new service <name>        # Generate new domain microservice boilerplate
 grove deploy --env=prod --mode=monolith --dry-run   # Validate Nomad HCL job spec
 grove deploy --env=prod --mode=monolith             # Deploy monolith job to Nomad
 grove deploy --env=prod --mode=microservice         # Deploy distributed services to Nomad
+
+# 8. Dead Letter Queue & Event Safety Net
+grove events dlq list           # List trapped dead-letter records
+grove events dlq show <id>      # Inspect payload and error diagnostic
+grove events dlq replay <id>    # Re-publish message to original subject
+grove events dlq purge          # Clean all DLQ records
 ```
 
 ---
@@ -187,7 +193,7 @@ Comprehensive architecture specifications, standards, and playbooks are availabl
 - [System Architecture Specification](doc/ARCHITECTURE.md): Deep-dive topology, 5-step order backbone, and component design.
 - [Multi-call Binary Pattern](doc/MULTI_CALL_BINARY_PATTERN.md): Single binary deployment architecture vs legacy multiple binary fragmentation.
 - [Operations & Runbook Guide](doc/OPERATIONS.md): Container operations, port mapping, and Nomad cluster deployment.
-
+- [Dead Letter Queue (DLQ) & Delayed Auto-Replay Guide](doc/DEAD_LETTER_QUEUE.md): 3-tier resilience pipeline, error classification, CLI/API/htmx operations, and recovery runbook.
 - [REST API Reference](doc/API_REFERENCE.md): Full REST API endpoints, request/response contracts, and RBAC matrix.
 - [Data Dictionary](doc/DATA_DICTIONARY.md): Complete schema documentation for dual relational engines.
 - [Security & Threat Model](doc/SECURITY.md): PocketBase IdP isolation, defense-in-depth, and container hardening.

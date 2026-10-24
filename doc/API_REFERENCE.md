@@ -181,3 +181,81 @@ GET /readyz
   }
 }
 ```
+
+---
+
+## 6. Dead Letter Queue (DLQ) Endpoints
+
+Detailed architectural guide and operational runbook available at [`doc/DEAD_LETTER_QUEUE.md`](file:///Users/maro/Projects/grove/doc/DEAD_LETTER_QUEUE.md).
+
+### 6.1. List Dead Letter Queue Records
+*Requires authenticated role (`viewer`, `operator`, or `admin`).*
+
+```http
+GET /api/events/dlq
+Authorization: Bearer <TOKEN>
+```
+
+**Response (HTTP 200 OK)**:
+```json
+[
+  {
+    "id": "dlq_01M5CJN5M6M42F2EE1MRS7AJJS",
+    "original_subject": "grove.events.order.created",
+    "error_message": "dial tcp 127.0.0.1:5432: connect: connection refused",
+    "error_type": "transient",
+    "deliver_attempts": 5,
+    "auto_replay_count": 1,
+    "max_auto_replays": 3,
+    "next_retry_at": "2026-10-24T10:45:00Z",
+    "status": "PENDING_RETRY",
+    "failed_at": "2026-10-24T10:44:00Z",
+    "updated_at": "2026-10-24T10:44:05Z",
+    "trace_id": "req_01M5CJN58034KJN8034"
+  }
+]
+```
+
+### 6.2. Get Dead Letter Record by ID
+*Requires authenticated role (`viewer`, `operator`, or `admin`).*
+
+```http
+GET /api/events/dlq/dlq_01M5CJN5M6M42F2EE1MRS7AJJS
+Authorization: Bearer <TOKEN>
+```
+
+### 6.3. Replay Dead Letter Record
+*Requires `operator` or `admin` role.* Re-publishes the trapped message payload to its original NATS JetStream subject and marks record status as `REPLAYED`.
+
+```http
+POST /api/events/dlq/dlq_01M5CJN5M6M42F2EE1MRS7AJJS/replay
+Authorization: Bearer <TOKEN>
+```
+
+**Response (HTTP 200 OK)**:
+```json
+{
+  "id": "dlq_01M5CJN5M6M42F2EE1MRS7AJJS",
+  "original_subject": "grove.events.order.created",
+  "status": "REPLAYED",
+  "auto_replay_count": 1,
+  "max_auto_replays": 3,
+  "updated_at": "2026-10-24T10:46:12Z"
+}
+```
+
+### 6.4. Purge All Dead Letter Records
+*Requires `admin` role.* Irrevocably purges all records from the `grove_dlq_records` KeyValue bucket.
+
+```http
+DELETE /api/events/dlq
+Authorization: Bearer <TOKEN>
+```
+
+**Response (HTTP 200 OK)**:
+```json
+{
+  "message": "dead letter queue purged successfully"
+}
+```
+

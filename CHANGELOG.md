@@ -24,6 +24,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Added `internal/hermetic` to directory convention and CLI workflow documentation.
 
 ### Added
+- **Dead Letter Queue (DLQ) & Delayed Auto-Replay Operations Guide (`doc/DEAD_LETTER_QUEUE.md`, `doc/API_REFERENCE.md`, `doc/EVENT_STREAMING_NATS.md`, `README.md`)**:
+  - Authored comprehensive operational and architectural specification in `doc/DEAD_LETTER_QUEUE.md` detailing the 3-tiered retry pipeline, error classification heuristics, NATS JetStream stream/KV topology, CLI commands, REST API contracts, Swagger UI playground, and Web Mission Control Dashboard.
+  - Documented complete operational runbooks and remediation workflows for transient infrastructure outages, poison-pill format errors, and bulk message inspection.
+  - Updated `doc/API_REFERENCE.md` with Section 6 covering all DLQ REST endpoints and RBAC requirements.
+  - Updated `doc/EVENT_STREAMING_NATS.md` with cross-references to the DLQ architecture and `README.md` with CLI cheat sheet and documentation links.
 - **Dead Letter Queue (DLQ) REST API & Mission Control Dashboard UI (`gateway`, `cmd/grove`)**:
   - Implemented secure REST API endpoints (`GET /api/events/dlq`, `GET /api/events/dlq/:id`, `POST /api/events/dlq/:id/replay`, `DELETE /api/events/dlq`) with role-based access control (Operator role for replay, Admin role for purge).
   - Registered DLQ endpoints and schemas (`DeadLetterRecord`) in OpenAPI 3.0 specification (`/swagger`) and Swagger UI.

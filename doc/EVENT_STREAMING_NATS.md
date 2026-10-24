@@ -69,6 +69,11 @@ sub, err := c.js.Subscribe(
 3. **런타임 정책 자동 화해 (`ensureConsumerPolicy`)**:
    - 서버 시작 시 기존 NATS에 등록된 Consumer 설정이 이전 구버전 정책(예: `max_deliver=-1`)으로 남아있을 경우, 이를 코드 레벨에서 즉시 `UpdateConsumer`로 최신화하여 설정 불일치 에러를 방지.
 
+### 3.2 Dead Letter Queue (DLQ) & 지연 자동 재처리 연계
+
+5회를 초과하거나 영구적 장애로 판정된 메시지는 유실되지 않고 전용 DLQ 스트림(`GROVE_EVENTS_DLQ`)과 KeyValue 버킷(`grove_dlq_records`)으로 격리되어 백그라운드 지연 자동 재처리 및 운영자 수동 복구를 지원합니다.
+상세한 3단계 복원력 파이프라인, CLI/API/웹 대시보드 사용법 및 런북은 [`doc/DEAD_LETTER_QUEUE.md`](file:///Users/maro/Projects/grove/doc/DEAD_LETTER_QUEUE.md) 문서를 참조하십시오.
+
 ---
 
 ## 4. 고성능 병렬 컨슈머 워커 풀 (Worker Pool Architecture)
