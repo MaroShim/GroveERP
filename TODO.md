@@ -95,7 +95,7 @@
 ### [ ] 4.2 비동기 백그라운드 알림 워커 (Email/Webhook Dispatcher)
 - [ ] NATS JetStream의 `order.created`, `order.cancelled` 컨슈머 워커 프로세스 구현
 - [ ] 알림 발송 실패 시 최대 3회 지수 백오프(Exponential Backoff) 재시도 로직
-- [ ] 최종 실패 메시지를 보관하는 DLQ(Dead Letter Queue) 구축 및 모니터링 로그 출력
+- [x] 최종 실패 메시지를 보관하는 DLQ(Dead Letter Queue) 구축 및 모니터링 로그 출력 (완료)
 
 ### [ ] 4.3 B2B 거래처(Customer) 관리 및 여신 한도(Credit Limit) 통제
 - [ ] `customers` 테이블 DDL 및 Repository 인터페이스 정의
@@ -160,8 +160,11 @@
 - [ ] **A.3 벤치마크 사전 재고 자동 주입 및 편의성 개선**:
   - `grove bench --concurrency` 실행 시 대상 품목의 재고를 자동 검사하고 필요 시 사전 충전하는 플래그/옵션 추가
   - Outbox `PENDING` 건수 직접 진단 확인 로직 보강
-- [ ] **A.4 DLQ(Dead Letter Queue) 스트림 연동**:
-  - 최대 재시도 초과로 폐기(`Term`)된 독약 메시지를 별도 DLQ 스트림(`GROVE_EVENTS_DLQ`)에 격리 보존
+- [x] **A.4 DLQ(Dead Letter Queue) 스트림 연동 및 3단계 복원력 파이프라인 (완료)**:
+  - 최대 재시도 초과 독약 메시지를 별도 DLQ 스트림(`GROVE_EVENTS_DLQ`)과 KeyValue 버킷(`grove_dlq_records`)에 안전 격리
+  - 지능형 오류 분류기(`IsPermanentError`) 및 백그라운드 지연 자동 재시도 데몬(`AutoReplayer`) 구축
+  - CLI(`grove events dlq`), REST API(`/api/events/dlq`), Swagger UI, 웹 대시보드(`[DLQ.06]`) 실시간 제어 인터페이스 구축
+  - 밀폐 인메모리 Step 8 테스트 검증 및 전용 운영 가이드(`doc/DEAD_LETTER_QUEUE.md`) 완비
 
 ---
 
