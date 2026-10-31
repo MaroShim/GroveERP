@@ -72,6 +72,19 @@
 - [x] 비동기 백그라운드 알림 워커(Ring Buffer & Event Dispatcher): `order.created`, `order.cancelled`, `inventory.low_stock` 알림 발행 및 대시보드 피드 연동 (`internal/notify`)
 - [x] Hermetic E2E 테스트 13단계 시나리오 추가 (< 1ms 유지) 및 3단계 파이프라인 검증 (779µs, 100% PASS)
 
+### [x] 2.6 Milestone: v1.0 엔터프라이즈 도큐멘테이션 스위트 전면 완성 (Documentation Pack) — **[완료]**
+- [x] `doc/DATA_DICTIONARY.md`: Phase 1~5 신규 테이블(2.5~2.16 `inventories`, `customers`, `warehouses`, `chart_of_accounts`, `payment_receipts`, `vendor_payments`, `expense_claims`, `departments`, `employees`, `attendances`) 스키마 및 인덱스 반영
+- [x] `doc/API_REFERENCE.md`: 전사 신규 REST 엔드포인트(섹션 7~11) 및 선언형 RBAC 세부 권한 매트릭스 반영
+- [x] `doc/MODULE_FINANCE_AND_ACCOUNTING.ko.md`: 복식부기 WORM 대차평형, COA, 수금(AR)/지급(AP)/경비승인 SSOT
+- [x] `doc/MODULE_LOGISTICS_AND_WAREHOUSE.ko.md`: 다중 창고 토폴로지, 안전재고 임계치 및 저재고 경보, 입고 파이프라인
+- [x] `doc/MODULE_CRM_AND_B2B.ko.md`: B2B 고객사 신용 등급, 사전 여신 한도(Credit Limit) 검증 및 미수금 동기화
+- [x] `doc/MODULE_HRM_AND_ORGANIZATION.ko.md`: 계층형 부서 트리, PocketBase 격리 IdP 경계(Invariant 1), 사원 및 근태 마스터
+- [x] `doc/DECLARATIVE_RBAC_AND_PERMISSIONS.ko.md`: 2단계 인가(역할 vs 선언형 권한), `RequirePermission` 가이드
+- [x] `doc/INTERNATIONALIZATION_I18N.ko.md`: `//go:embed` 순수 바이너리 내장 i18n 엔진, 0ms 사전 룩업, 쿠키 기반 세션 연동
+- [x] `doc/EVENT_NOTIFICATION_SYSTEM.ko.md`: 유계 링 버퍼(100), 비블로킹 팬아웃(Rule 29), htmx 3초 폴링 피드
+- [x] `doc/NEW_MODULE_DEVELOPER_GUIDE.ko.md`: 7단계 신규 도메인 모듈 스캐폴딩 및 하이브리드 브릿지 연동 튜토리얼
+- [x] `doc/HERMETIC_TESTING_GUIDE.ko.md`: Docker 없는 0.2ms(~180µs) 13단계 E2E 밀폐형 테스트 하네스 아키텍처 가이드
+
 ---
 
 ## Priority 3. 벤치마크 편의성 및 런타임 / IPC 튜닝 (Performance & Ops)
