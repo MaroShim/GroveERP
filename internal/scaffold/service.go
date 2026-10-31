@@ -61,10 +61,11 @@ func (cfg *ServiceConfig) Generate() ([]string, error) {
 	svcDir := filepath.Join(cfg.BaseDir, "services", cfg.PackageName)
 	svcFile := filepath.Join(svcDir, "service.go")
 	testFile := filepath.Join(svcDir, "service_test.go")
+	moduleFile := filepath.Join(svcDir, "module.go")
 
 	// 2. Check for existing files if not force
 	if !cfg.Force {
-		for _, path := range []string{protoFile, svcFile, testFile} {
+		for _, path := range []string{protoFile, svcFile, testFile, moduleFile} {
 			if _, err := os.Stat(path); err == nil {
 				return nil, fmt.Errorf("file %s already exists; use --force to overwrite", path)
 			}
@@ -98,6 +99,13 @@ func (cfg *ServiceConfig) Generate() ([]string, error) {
 		return nil, fmt.Errorf("write %s: %w", testFile, err)
 	}
 	createdFiles = append(createdFiles, testFile)
+
+	// 7. Write Module Integration File
+	moduleContent := cfg.renderModule()
+	if err := os.WriteFile(moduleFile, []byte(moduleContent), 0644); err != nil {
+		return nil, fmt.Errorf("write %s: %w", moduleFile, err)
+	}
+	createdFiles = append(createdFiles, moduleFile)
 
 	return createdFiles, nil
 }
@@ -289,6 +297,61 @@ func Test{{PASCAL}}Service_Lifecycle(t *testing.T) {
 	if listResp.Total < 1 {
 		t.Errorf("expected at least 1 item in list, got %d", listResp.Total)
 	}
+}
+`
+	return cfg.replaceTokens(tmpl)
+}
+
+func (cfg *ServiceConfig) renderModule() string {
+	tmpl := `package {{PKG}}
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/cloudwego/hertz/pkg/app/server"
+	"grove/internal/bridge"
+	"grove/internal/ipc"
+	"grove/internal/module"
+	{{PKG}}v1 "grove/kitex_gen/{{PKG}}/v1/{{PKG}}service"
+)
+
+// Module implements the self-contained module.Module interface for {{PASCAL}}.
+type Module struct {
+	svc *Service
+}
+
+// NewModule creates a new self-contained {{PASCAL}} module descriptor.
+func NewModule() module.Module {
+	return &Module{}
+}
+
+func (m *Module) Name() string {
+	return "{{PKG}}"
+}
+
+func (m *Module) DefaultPort() string {
+	return "8886"
+}
+
+func (m *Module) InitLocal(_ module.Dependencies, _ *bridge.Config) error {
+	m.svc = NewService()
+	return nil
+}
+
+func (m *Module) StartWorkers(_ context.Context, _ module.Dependencies) (module.WorkerStopper, error) {
+	return func() {}, nil
+}
+
+func (m *Module) RunRPCServer(_ context.Context, _ module.Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	svc := NewService()
+	svr := {{PKG}}v1.NewServer(svc, srvCfg.Options...)
+	fmt.Printf("[Kitex {{PASCAL}}Service] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+	return svr.Run()
+}
+
+func (m *Module) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {
+	// Register module-specific REST or dashboard routes here
 }
 `
 	return cfg.replaceTokens(tmpl)

@@ -15,14 +15,14 @@
 > 설계 문서: [`notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md)  
 > 목표: 도메인 모듈을 본격적으로 찍어내기 전에 모듈 생명주기, 라우트 위임, 경계 검사 자동화를 먼저 완성합니다.
 
-### [ ] 1.1 자급자족 모듈 생명주기 및 무수정 분산 배포 경계
+### [x] 1.1 자급자족 모듈 생명주기 및 무수정 분산 배포 경계 (완료)
 - [x] `internal/module`: `Module` 인터페이스(`InitLocal`, `StartWorkers`, `RunRPCServer`, `RegisterRoutes`) 및 `Registry` 구현 (`product`, `inventory`, `order`, `billing`, `customer`)
 - [x] `cmd/grove/main.go`: `--modules` 선택적 모듈 로딩 플래그 추가 및 `runMicroservice`에서 NATS Outbox/Fulfillment 워커 자동 구동 복원
 - [x] `internal/db/migrations`: 교차 도메인 물리적 외래키(Cross-Domain FK) 분리 마이그레이션 추가 (`00005_decouple_cross_domain_fks.sql` for Postgres & MariaDB)
 - [x] `THIRD_PARTY_NOTICES.md`: 외부 도메인 레퍼런스(`iota-sdk`, Apache-2.0) 클린룸 참고에 대한 오픈소스 예우 명시
-- [ ] **라우트 위임**: `gateway/router`에 집중된 도메인별 REST/UI 핸들러 등록을 각 모듈의 `Module.RegisterRoutes()`로 이관
-- [ ] **경계 검사 자동화**: `services/*` 패키지 간 직접 `import` 금지 및 Cross-Domain FK 재유입을 차단하는 아키텍처 단위 테스트 추가
-- [ ] **모듈 스캐폴더 고도화**: `grove new service <name>` 실행 시 `internal/module` 등록 코드까지 함께 생성하도록 개선
+- [x] **라우트 위임**: `gateway/router`에 집중된 도메인별 REST/UI 핸들러 등록을 각 모듈의 `Module.RegisterRoutes()`로 이관 완료
+- [x] **경계 검사 자동화**: `services/*` 패키지 간 직접 `import` 금지 및 Cross-Domain FK 재유입을 차단하는 아키텍처 단위 테스트(`internal/module/boundary_test.go`) 추가
+- [x] **모듈 스캐폴더 고도화**: `grove new service <name>` 실행 시 `internal/module` 호환 `module.go` 코드까지 함께 생성하도록 개선 (`internal/scaffold/service.go`)
 
 ---
 

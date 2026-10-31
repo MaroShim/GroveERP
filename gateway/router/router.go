@@ -99,27 +99,13 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		h.POST("/dashboard/auth/logout", authHandler.Logout)
 	}
 
-	// Handlers
-	prodHandler := handler.NewProductHandler(b.Product())
-	orderHandler := handler.NewOrderHandler(b)
-
-	// API Group
+	// Handlers & Core API Group
 	api := h.Group("/api")
 	{
 		// Auth (Public via /api/auth/ prefix exemption)
 		api.POST("/auth/token", authHandler.IssueToken)
 		api.POST("/auth/login", authHandler.Login)
 		api.POST("/auth/logout", authHandler.Logout)
-
-		// Products (GET is accessible by all authenticated roles; POST requires Operator or Admin)
-		api.GET("/products", prodHandler.ListProducts)
-		api.GET("/products/:id", prodHandler.GetProduct)
-		api.POST("/products", middleware.RequireRole(auth.RoleOperator), prodHandler.CreateProduct)
-
-		// Orders (Backbone First - POST requires Operator or Admin)
-		api.POST("/orders", middleware.RequireRole(auth.RoleOperator), orderHandler.CreateOrder)
-		api.GET("/orders/:id", orderHandler.GetOrder)
-		api.POST("/orders/:id/cancel", middleware.RequireRole(auth.RoleOperator), orderHandler.CancelOrder)
 
 		// Events & Dead Letter Queue (DLQ) Management
 		api.GET("/events/dlq", dlqHandler.ListDLQ)

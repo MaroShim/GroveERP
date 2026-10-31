@@ -10,6 +10,8 @@ import (
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/nats-io/nats.go"
 
+	"grove/gateway/handler"
+	"grove/gateway/middleware"
 	"grove/internal/bridge"
 	"grove/internal/cache"
 	"grove/internal/db"
@@ -20,6 +22,7 @@ import (
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
 	productv1 "grove/kitex_gen/product/v1/productservice"
+	"grove/services/auth"
 	"grove/services/billing"
 	"grove/services/customer"
 	"grove/services/inventory"
@@ -184,7 +187,18 @@ func (m *productModule) RunRPCServer(_ context.Context, deps Dependencies, srvCf
 	return svr.Run()
 }
 
-func (m *productModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+func (m *productModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
+	if b == nil || b.Product() == nil {
+		return
+	}
+	prodHandler := handler.NewProductHandler(b.Product())
+	api := h.Group("/api")
+	{
+		api.GET("/products", prodHandler.ListProducts)
+		api.GET("/products/:id", prodHandler.GetProduct)
+		api.POST("/products", middleware.RequireRole(auth.RoleOperator), prodHandler.CreateProduct)
+	}
+}
 
 // 2. Inventory Module
 type inventoryModule struct {
@@ -272,7 +286,18 @@ func (m *orderModule) RunRPCServer(ctx context.Context, deps Dependencies, srvCf
 	return svr.Run()
 }
 
-func (m *orderModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+func (m *orderModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
+	if b == nil || b.Order() == nil {
+		return
+	}
+	orderHandler := handler.NewOrderHandler(b)
+	api := h.Group("/api")
+	{
+		api.POST("/orders", middleware.RequireRole(auth.RoleOperator), orderHandler.CreateOrder)
+		api.GET("/orders/:id", orderHandler.GetOrder)
+		api.POST("/orders/:id/cancel", middleware.RequireRole(auth.RoleOperator), orderHandler.CancelOrder)
+	}
+}
 
 // 4. Billing Module (Owns Billing Service + Order Fulfillment Consumer when NATS & Bridge are bound)
 type billingModule struct {

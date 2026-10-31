@@ -63,8 +63,8 @@ func TestServiceConfig_Generate(t *testing.T) {
 		t.Fatalf("Generate failed: %v", err)
 	}
 
-	if len(files) != 3 {
-		t.Fatalf("expected 3 generated files, got %d", len(files))
+	if len(files) != 4 {
+		t.Fatalf("expected 4 generated files, got %d", len(files))
 	}
 
 	// Verify Proto
@@ -85,6 +85,16 @@ func TestServiceConfig_Generate(t *testing.T) {
 	}
 	if !strings.Contains(string(svcBytes), "package sample_service") {
 		t.Errorf("service does not contain expected package: %s", string(svcBytes))
+	}
+
+	// Verify Module
+	modPath := filepath.Join(tempDir, "services", "sample_service", "module.go")
+	modBytes, err := os.ReadFile(modPath)
+	if err != nil {
+		t.Fatalf("failed to read generated module: %v", err)
+	}
+	if !strings.Contains(string(modBytes), "func NewModule() module.Module") {
+		t.Errorf("module does not contain NewModule(): %s", string(modBytes))
 	}
 
 	// Verify duplicate generation fails without force

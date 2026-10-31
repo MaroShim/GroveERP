@@ -16,6 +16,7 @@ import (
 	"grove/gateway/router"
 	"grove/internal/bridge"
 	"grove/internal/db"
+	"grove/internal/module"
 	"grove/services/billing"
 	"grove/services/inventory"
 	"grove/services/order"
@@ -54,6 +55,9 @@ func TestGatewayE2EBackbone(t *testing.T) {
 	// 3. Instantiate Hertz Engine
 	h := server.Default(server.WithHostPorts(":0"))
 	router.RegisterRoutes(h, b)
+	for _, m := range module.DefaultRegistry().List() {
+		m.RegisterRoutes(h, b)
+	}
 
 	// Test 1: Liveness probe (/livez) - Exempt from auth
 	wLive := ut.PerformRequest(h.Engine, "GET", "/livez", nil)
