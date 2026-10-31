@@ -239,9 +239,9 @@
 
 ---
 
-## 10. Clean-Room ERP Domain Modules Expansion (Planned)
+## 10. Grove ERP Domain Modules Expansion (Planned)
 
-> 설계 문서: [`notes/GROVE_CLEANROOM_MODULES_PLAN.ko.md`](notes/GROVE_CLEANROOM_MODULES_PLAN.ko.md)  
+> 설계 문서: [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md)  
 > 원칙 (경우 A): 외부 레퍼런스(`iota-sdk`)의 소스 코드는 복사하지 않고 도메인 개념·필드 구성·검증 규칙만 참고하여 Grove 네이티브 스택(`Protobuf + Kitex + sqlc + htmx`)으로 100% 클린룸 재작성 (`THIRD_PARTY_NOTICES.md`에 *"Inspired by domain patterns from iota-sdk"* 예우 명시 완료).
 
 ### [ ] 10.1 Phase 1: `crm` & `b2b` 모듈 (거래처·파트너·여신 한도 관리)

@@ -1,4 +1,4 @@
-# Grove ERP 도메인 모듈 클린룸(Clean-Room) 재작성 계획
+# Grove Modules Plan: ERP 도메인 모듈 확장 및 재작성 계획
 
 > **상위 아키텍처 문서**: [`notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](file:///Users/maro/Projects/Grove/notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md)  
 > **추진 방식**: 경우 A — 도메인 개념·필드 구성·검증 규칙만 참고하여 Grove 네이티브 스택(`Protobuf + Kitex + sqlc + htmx`)으로 100% 클린룸 재작성  
@@ -99,3 +99,4 @@ ERP 내 모든 감사 추적(`created_by`, `updated_by`)과 승인권자 매핑�
 2. PostgreSQL과 MariaDB 양쪽에서 마이그레이션 및 `sqlc` 쿼리가 100% 동일하게 동작할 것.
 3. `--mode=monolith`와 `--mode=microservice --service=<module>` 양쪽에서 코드 수정 없이 구동될 것.
 4. `go build` 및 `go test -v -race ./...`가 데이터 레이스 0건으로 통과할 것.
+
