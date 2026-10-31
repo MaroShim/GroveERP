@@ -1,0 +1,372 @@
+package module
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/nats-io/nats.go"
+
+	"grove/internal/bridge"
+	"grove/internal/cache"
+	"grove/internal/db"
+	"grove/internal/event"
+	"grove/internal/ipc"
+	billingv1 "grove/kitex_gen/billing/v1/billingservice"
+	customerv1 "grove/kitex_gen/customer/v1/customerservice"
+	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
+	orderv1 "grove/kitex_gen/order/v1/orderservice"
+	productv1 "grove/kitex_gen/product/v1/productservice"
+	"grove/services/billing"
+	"grove/services/customer"
+	"grove/services/inventory"
+	"grove/services/order"
+	"grove/services/product"
+)
+
+// Dependencies aggregates shared infrastructure dependencies provided to modules during initialization.
+type Dependencies struct {
+	Repo   db.RepositoryRegistry
+	Cache  cache.Cache
+	NATS   *nats.Conn
+	DLQ    event.DLQManager
+	Bridge bridge.BridgeRegistry
+}
+
+// WorkerStopper is a cleanup function that stops background module workers gracefully.
+type WorkerStopper func()
+
+// Module defines a self-contained ERP business domain capable of running either in-process
+// within a modular monolith (0ms calls) or as an isolated microservice on a separate machine.
+type Module interface {
+	// Name returns the unique canonical identifier of the module (e.g. "product", "order").
+	Name() string
+	// DefaultPort returns the default TCP port when running as a standalone RPC microservice.
+	DefaultPort() string
+	// InitLocal initializes the in-memory domain service and binds it into bridge.Config.
+	InitLocal(deps Dependencies, cfg *bridge.Config) error
+	// StartWorkers starts background workers (e.g., Outbox Dispatcher, NATS JetStream Consumers)
+	// owned by this module in either monolith or standalone microservice mode.
+	StartWorkers(ctx context.Context, deps Dependencies) (WorkerStopper, error)
+	// RunRPCServer starts the dedicated Kitex RPC server for this module (blocking until stopped).
+	RunRPCServer(ctx context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error
+	// RegisterRoutes attaches module-specific HTTP routes to the Hertz engine (optional).
+	RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry)
+}
+
+// Registry manages registered ERP domain modules and their lifecycles.
+type Registry struct {
+	mu      sync.RWMutex
+	order   []string
+	modules map[string]Module
+}
+
+// NewRegistry creates a new Module Registry populated with the given modules.
+func NewRegistry(mods ...Module) *Registry {
+	r := &Registry{
+		modules: make(map[string]Module, len(mods)),
+	}
+	for _, m := range mods {
+		r.Register(m)
+	}
+	return r
+}
+
+// DefaultRegistry returns a Registry preloaded with all built-in Grove ERP modules.
+func DefaultRegistry() *Registry {
+	return NewRegistry(
+		NewProductModule(),
+		NewInventoryModule(),
+		NewOrderModule(),
+		NewBillingModule(),
+		NewCustomerModule(),
+	)
+}
+
+// Register adds or replaces a module in the registry.
+func (r *Registry) Register(m Module) {
+	if m == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	name := strings.ToLower(strings.TrimSpace(m.Name()))
+	if _, exists := r.modules[name]; !exists {
+		r.order = append(r.order, name)
+	}
+	r.modules[name] = m
+}
+
+// Get retrieves a module by name.
+func (r *Registry) Get(name string) (Module, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	m, ok := r.modules[strings.ToLower(strings.TrimSpace(name))]
+	return m, ok
+}
+
+// List returns all registered modules in registration order.
+func (r *Registry) List() []Module {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	res := make([]Module, 0, len(r.order))
+	for _, name := range r.order {
+		if m, ok := r.modules[name]; ok {
+			res = append(res, m)
+		}
+	}
+	return res
+}
+
+// Select returns the subset of modules matching commaSeparatedNames (or all if empty/"all").
+func (r *Registry) Select(commaSeparatedNames string) ([]Module, error) {
+	trimmed := strings.TrimSpace(commaSeparatedNames)
+	if trimmed == "" || strings.EqualFold(trimmed, "all") {
+		return r.List(), nil
+	}
+
+	parts := strings.Split(trimmed, ",")
+	selected := make([]Module, 0, len(parts))
+	seen := make(map[string]bool, len(parts))
+
+	for _, p := range parts {
+		name := strings.ToLower(strings.TrimSpace(p))
+		if name == "" || seen[name] {
+			continue
+		}
+		m, ok := r.Get(name)
+		if !ok {
+			return nil, fmt.Errorf("unknown module %q", name)
+		}
+		seen[name] = true
+		selected = append(selected, m)
+	}
+	return selected, nil
+}
+
+// --- Built-in ERP Domain Modules ---
+
+// 1. Product Module
+type productModule struct {
+	svc *product.Service
+}
+
+func NewProductModule() Module { return &productModule{} }
+
+func (m *productModule) Name() string        { return "product" }
+func (m *productModule) DefaultPort() string { return "8881" }
+
+func (m *productModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
+	var opts []product.ServiceOption
+	if deps.Cache != nil {
+		opts = append(opts, product.WithCache(deps.Cache))
+	}
+	m.svc = product.NewService(deps.Repo.Items(), opts...)
+	cfg.LocalProduct = m.svc
+	return nil
+}
+
+func (m *productModule) StartWorkers(_ context.Context, _ Dependencies) (WorkerStopper, error) {
+	return func() {}, nil
+}
+
+func (m *productModule) RunRPCServer(_ context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	var opts []product.ServiceOption
+	if deps.Cache != nil {
+		opts = append(opts, product.WithCache(deps.Cache))
+	}
+	svc := product.NewService(deps.Repo.Items(), opts...)
+	svr := productv1.NewServer(svc, srvCfg.Options...)
+	fmt.Printf("[Kitex ProductService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+	return svr.Run()
+}
+
+func (m *productModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+
+// 2. Inventory Module
+type inventoryModule struct {
+	svc *inventory.Service
+}
+
+func NewInventoryModule() Module { return &inventoryModule{} }
+
+func (m *inventoryModule) Name() string        { return "inventory" }
+func (m *inventoryModule) DefaultPort() string { return "8882" }
+
+func (m *inventoryModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
+	opts := []inventory.ServiceOption{
+		inventory.WithTransactionRepo(deps.Repo.InventoryTransactions()),
+	}
+	if deps.Cache != nil {
+		opts = append(opts, inventory.WithCache(deps.Cache))
+	}
+	m.svc = inventory.NewService(deps.Repo.Inventories(), opts...)
+	cfg.LocalInventory = m.svc
+	return nil
+}
+
+func (m *inventoryModule) StartWorkers(_ context.Context, _ Dependencies) (WorkerStopper, error) {
+	return func() {}, nil
+}
+
+func (m *inventoryModule) RunRPCServer(_ context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	opts := []inventory.ServiceOption{
+		inventory.WithTransactionRepo(deps.Repo.InventoryTransactions()),
+	}
+	if deps.Cache != nil {
+		opts = append(opts, inventory.WithCache(deps.Cache))
+	}
+	svc := inventory.NewService(deps.Repo.Inventories(), opts...)
+	svr := inventoryv1.NewServer(svc, srvCfg.Options...)
+	fmt.Printf("[Kitex InventoryService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+	return svr.Run()
+}
+
+func (m *inventoryModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+
+// 3. Order Module (Owns Order Service + Transactional Outbox Dispatcher)
+type orderModule struct {
+	svc *order.Service
+}
+
+func NewOrderModule() Module { return &orderModule{} }
+
+func (m *orderModule) Name() string        { return "order" }
+func (m *orderModule) DefaultPort() string { return "8883" }
+
+func (m *orderModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
+	m.svc = order.NewService(deps.Repo.Orders(), deps.Repo.Outbox())
+	cfg.LocalOrder = m.svc
+	return nil
+}
+
+// StartWorkers launches the Transactional Outbox Dispatcher for the Order module.
+// This ensures order.created events are published whether Order runs in monolith or standalone microservice mode.
+func (m *orderModule) StartWorkers(ctx context.Context, deps Dependencies) (WorkerStopper, error) {
+	if deps.NATS == nil || deps.Repo == nil {
+		return func() {}, nil
+	}
+	dispatcher, err := event.NewOutboxDispatcher(deps.Repo.Outbox(), deps.NATS)
+	if err != nil {
+		return nil, err
+	}
+	dispatcher.Start(ctx)
+	return func() {
+		dispatcher.Stop()
+	}, nil
+}
+
+func (m *orderModule) RunRPCServer(ctx context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	stopWorkers, err := m.StartWorkers(ctx, deps)
+	if err != nil {
+		return fmt.Errorf("failed to start order outbox worker: %w", err)
+	}
+	defer stopWorkers()
+
+	svc := order.NewService(deps.Repo.Orders(), deps.Repo.Outbox())
+	svr := orderv1.NewServer(svc, srvCfg.Options...)
+	fmt.Printf("[Kitex OrderService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+	return svr.Run()
+}
+
+func (m *orderModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+
+// 4. Billing Module (Owns Billing Service + Order Fulfillment Consumer when NATS & Bridge are bound)
+type billingModule struct {
+	svc *billing.Service
+}
+
+func NewBillingModule() Module { return &billingModule{} }
+
+func (m *billingModule) Name() string        { return "billing" }
+func (m *billingModule) DefaultPort() string { return "8884" }
+
+func (m *billingModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
+	m.svc = billing.NewService(billing.WithRepository(deps.Repo.Billing()))
+	cfg.LocalBilling = m.svc
+	return nil
+}
+
+func (m *billingModule) StartWorkers(ctx context.Context, deps Dependencies) (WorkerStopper, error) {
+	if deps.NATS == nil || deps.Bridge == nil || deps.Bridge.Inventory() == nil || deps.Bridge.Billing() == nil {
+		return func() {}, nil
+	}
+
+	var stoppers []func()
+	var consumerOpts []event.ConsumerOption
+	if deps.DLQ != nil {
+		consumerOpts = append(consumerOpts, event.WithDLQManager(deps.DLQ))
+		autoReplayer := event.NewAutoReplayer(deps.DLQ, 30*time.Second)
+		autoReplayer.Start(ctx)
+		stoppers = append(stoppers, autoReplayer.Stop)
+	}
+
+	consumer, err := event.NewOrderFulfillmentConsumer(deps.NATS, deps.Bridge.Inventory(), deps.Bridge.Billing(), consumerOpts...)
+	if err != nil {
+		for _, s := range stoppers {
+			s()
+		}
+		return nil, err
+	}
+	if err := consumer.Start(ctx); err != nil {
+		for _, s := range stoppers {
+			s()
+		}
+		return nil, err
+	}
+	stoppers = append(stoppers, func() {
+		_ = consumer.Stop()
+	})
+
+	return func() {
+		for i := len(stoppers) - 1; i >= 0; i-- {
+			stoppers[i]()
+		}
+	}, nil
+}
+
+func (m *billingModule) RunRPCServer(ctx context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	stopWorkers, err := m.StartWorkers(ctx, deps)
+	if err != nil {
+		return fmt.Errorf("failed to start billing fulfillment workers: %w", err)
+	}
+	defer stopWorkers()
+
+	svc := billing.NewService(billing.WithRepository(deps.Repo.Billing()))
+	svr := billingv1.NewServer(svc, srvCfg.Options...)
+	fmt.Printf("[Kitex BillingService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+	return svr.Run()
+}
+
+func (m *billingModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+
+// 5. Customer Module
+type customerModule struct {
+	svc *customer.Service
+}
+
+func NewCustomerModule() Module { return &customerModule{} }
+
+func (m *customerModule) Name() string        { return "customer" }
+func (m *customerModule) DefaultPort() string { return "8885" }
+
+func (m *customerModule) InitLocal(_ Dependencies, _ *bridge.Config) error {
+	m.svc = customer.NewService()
+	return nil
+}
+
+func (m *customerModule) StartWorkers(_ context.Context, _ Dependencies) (WorkerStopper, error) {
+	return func() {}, nil
+}
+
+func (m *customerModule) RunRPCServer(_ context.Context, _ Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	svc := customer.NewService()
+	svr := customerv1.NewServer(svc, srvCfg.Options...)
+	fmt.Printf("[Kitex CustomerService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+	return svr.Run()
+}
+
+func (m *customerModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
