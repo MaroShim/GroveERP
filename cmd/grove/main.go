@@ -243,7 +243,13 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	}
 
 	productSvc := product.NewService(repo.Items(), product.WithCache(appCache))
-	inventorySvc := inventory.NewService(repo.Inventories(), inventory.WithTransactionRepo(repo.InventoryTransactions()), inventory.WithCache(appCache))
+	inventorySvc := inventory.NewService(
+		repo.Inventories(),
+		inventory.WithTransactionRepo(repo.InventoryTransactions()),
+		inventory.WithWarehouseRepo(repo.Warehouses()),
+		inventory.WithOutbox(repo.Outbox()),
+		inventory.WithCache(appCache),
+	)
 	orderSvc := order.NewService(repo.Orders(), repo.Outbox())
 	billingSvc := billing.NewService(billing.WithRepository(repo.Billing()))
 	customerSvc := customer.NewService(repo.Customers(), customer.WithCache(appCache))
@@ -516,7 +522,12 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			os.Exit(1)
 		}
 		defer repo.Close()
-		svc := inventory.NewService(repo.Inventories(), inventory.WithTransactionRepo(repo.InventoryTransactions()))
+		svc := inventory.NewService(
+			repo.Inventories(),
+			inventory.WithTransactionRepo(repo.InventoryTransactions()),
+			inventory.WithWarehouseRepo(repo.Warehouses()),
+			inventory.WithOutbox(repo.Outbox()),
+		)
 
 		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
 			ServiceName: "inventory",
