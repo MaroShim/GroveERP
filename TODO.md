@@ -221,3 +221,18 @@
   - [x] `doc/MULTI_CALL_BINARY_PATTERN.md`
   - [x] `notes/` 4대 핸드북 (`ENGINEERING_CONTEXT.md`, `PITFALLS_AND_TRICKS.md`, `REFACTORING_AND_ROADMAP.md`, `README.md`)
   - [x] 레거시 `MS2` 명칭 표준화
+
+---
+
+## 9. Grove x iota-sdk Hybrid Module Architecture (Proposed)
+
+> 설계 문서: [`notes/GROVE_IOTA_HYBRID_PLAN.ko.md`](notes/GROVE_IOTA_HYBRID_PLAN.ko.md)
+
+### [ ] 9.1 모듈 아키텍처 도입
+- [ ] iota-sdk 소스 직접 조사 (모듈, 권한, locales, templ)
+- [ ] `Module` 인터페이스 및 `bridge.Registry` 확장, hermetic 시나리오 추가
+- [ ] `customer` 모듈 파일럿 이전
+- [ ] 모듈별 goose 마이그레이션 및 locales 적용
+- [ ] `product`, `inventory`, `order`, `billing` 순차 이전
+- [ ] `templ` 파일럿 평가 후 Rule 11 개정 여부 결정
+- [ ] import 경계 검사 CI 및 `grove new module` 스캐폴드
