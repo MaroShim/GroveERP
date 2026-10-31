@@ -236,3 +236,39 @@
 - [ ] 게이트웨이 라우트(`gateway/router`)의 도메인별 핸들러를 각 `Module.RegisterRoutes`로 위임 확대
 - [ ] 모듈별 다국어(`locales`) 및 선언형 RBAC 권한 키 확장 검토
 - [ ] import 경계 검사 테스트 및 `grove new module` 스캐폴드 고도화
+
+---
+
+## 10. Clean-Room ERP Domain Modules Expansion (Planned)
+
+> 설계 문서: [`notes/GROVE_CLEANROOM_MODULES_PLAN.ko.md`](notes/GROVE_CLEANROOM_MODULES_PLAN.ko.md)  
+> 원칙 (경우 A): 외부 레퍼런스(`iota-sdk`)의 소스 코드는 복사하지 않고 도메인 개념·필드 구성·검증 규칙만 참고하여 Grove 네이티브 스택(`Protobuf + Kitex + sqlc + htmx`)으로 100% 클린룸 재작성 (`THIRD_PARTY_NOTICES.md`에 *"Inspired by domain patterns from iota-sdk"* 예우 명시 완료).
+
+### [ ] 10.1 Phase 1: `crm` & `b2b` 모듈 (거래처·파트너·여신 한도 관리)
+- [ ] `idl/proto/customer/v1/customer.proto` 확장: 사업자번호(`tax_id`), 등급(`tier`), 여신 한도(`credit_limit`), 미수금 잔액(`outstanding_balance`), 결제 조건, 영업 리드/딜(Lead/Deal) 메시지 정의 및 `grove idl gen`
+- [ ] `internal/db` & `internal/hermetic`: `CustomerRepository` 인터페이스, 인메모리 구현체, goose 듀얼 마이그레이션(Postgres/MariaDB, Cross-FK 없음) 및 `sqlc` 쿼리 작성
+- [ ] `services/customer` & `internal/bridge`: `CustomerBridge` 연결, 여신 한도 검사(`CheckCreditLimit`) 및 미수금 증감 로직 구현
+- [ ] `gateway/handler/order.go`: 주문 생성 시 `outstanding_balance + order_amount <= credit_limit` 검증 및 초과 시 `400 Credit Limit Exceeded` 반환
+- [ ] 웹 대시보드 CRM/거래처 관리 패널(`htmx`) 및 Hermetic E2E 여신 통제 시나리오 추가
+
+### [ ] 10.2 Phase 2: `warehouse` 모듈 (다중 창고·로케이션·수불 및 안전재고 고도화)
+- [ ] 창고(`warehouses`), 로케이션(`locations`), 품목별 안전재고 임계치(`safety_stock_threshold`) DDL 및 Protobuf 계약 확장
+- [ ] 입고(`Goods Receipt`), 출고(`Goods Issue`), 창고 간 이동(`Stock Transfer`), 실사 조정(`Adjustment`) 수불 원장 구현
+- [ ] 가용 재고가 `safety_stock_threshold` 미만일 때 Outbox ➔ NATS `inventory.low_stock` 이벤트 발행
+- [ ] 대시보드 `[INV.04]` 패널 `[WARNING: REORDER NEEDED]` 배지 및 원클릭 입고(`POST /api/inventory/:id/restock`) 연동
+
+### [ ] 10.3 Phase 3: `finance` 모듈 (계정과목표·수금/지급·비용 정산)
+- [ ] 표준 계정과목표(`chart_of_accounts`: 자산/부채/자본/수익/비용) DDL 및 기본 시드 데이터 구성
+- [ ] 매출채권 수금(`Payment Receipt` / AR) 및 매입채무 지급(`Vendor Payment` / AP) 처리 서비스 구현
+- [ ] 비용 전표(`Expense Claim`) 신청·승인 워크플로 및 승인 시 WORM 복식부기 분개장(`journal_entries`) 자동 기표 연동
+- [ ] Hermetic E2E 테스트에 수금·지급·비용 정산 대차평형 검증 시나리오 추가
+
+### [ ] 10.4 Phase 4: `hrm` 모듈 (조직·부서·사원 마스터 및 근태 기초)
+- [ ] `idl/proto/hrm/v1/hrm.proto`: 부서(`Department`), 직책(`Position`), 사원(`Employee`), 근태/휴가(`Attendance`) 계약 정의
+- [ ] 듀얼 RDBMS(`departments`, `employees`) 마이그레이션 및 `sqlc` Repository 구현 (PocketBase `user_id`와 논리 ID 매핑)
+- [ ] `services/hrm` 서비스, Rueidis L1 CSC 사원 프로필 캐싱, `internal/module` 등록 및 대시보드 조직/사원 뷰 추가
+
+### [ ] 10.5 Phase 5: `core` 공통 모듈 기능 (선언형 RBAC & 모듈별 다국어 `locales`)
+- [ ] `module.Module` 인터페이스에 `Permissions() []string` 및 `Locales() fs.FS` (`//go:embed`) 확장
+- [ ] 모듈별 다국어 JSON 사전(`locales/ko.json`, `locales/en.json`) 로더 및 템플릿 번역 헬퍼 구현
+- [ ] 모듈 선언형 세분화 권한 키(예: `order.create`, `finance.journal.reverse`)와 Gateway JWT 미들웨어 연동
