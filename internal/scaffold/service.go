@@ -308,6 +308,7 @@ func (cfg *ServiceConfig) renderModule() string {
 import (
 	"context"
 	"fmt"
+	"io/fs"
 
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"grove/internal/bridge"
@@ -352,6 +353,14 @@ func (m *Module) RunRPCServer(_ context.Context, _ module.Dependencies, srvCfg *
 
 func (m *Module) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {
 	// Register module-specific REST or dashboard routes here
+}
+
+func (m *Module) Permissions() []string {
+	return []string{"{{PKG}}.read", "{{PKG}}.write"}
+}
+
+func (m *Module) Locales() fs.FS {
+	return nil
 }
 `
 	return cfg.replaceTokens(tmpl)

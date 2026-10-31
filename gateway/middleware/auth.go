@@ -80,6 +80,26 @@ func RequireRole(roles ...string) app.HandlerFunc {
 	}
 }
 
+// RequirePermission enforces that the authenticated user possesses the specified granular permission.
+func RequirePermission(perm string) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		user := GetCurrentUser(ctx)
+		if user == nil {
+			c.Error(apperror.New(apperror.ErrUnauthorized, "authentication required", consts.StatusUnauthorized))
+			c.Abort()
+			return
+		}
+
+		if !auth.HasPermission(user.Role, perm) {
+			c.Error(apperror.New(apperror.ErrForbidden, "insufficient permissions: "+perm+" required", consts.StatusForbidden))
+			c.Abort()
+			return
+		}
+
+		c.Next(ctx)
+	}
+}
+
 // GetCurrentUser retrieves the authenticated UserClaims from context.
 func GetCurrentUser(ctx context.Context) *auth.UserClaims {
 	if v, ok := ctx.Value(userContextKey{}).(*auth.UserClaims); ok {

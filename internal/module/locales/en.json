@@ -1,0 +1,8 @@
+{
+  "product.name": "Product Management",
+  "inventory.name": "Inventory & Warehouse",
+  "order.name": "Order Management",
+  "billing.name": "Finance & Billing",
+  "customer.name": "Customer & CRM",
+  "hrm.name": "Human Resources & Org"
+}

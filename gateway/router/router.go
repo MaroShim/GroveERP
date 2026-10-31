@@ -69,10 +69,12 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 	h.GET("/swagger/doc.json", swaggerHandler.ServeOpenAPISpec)
 
 	// Web Dashboard (Rule 11: Pure HTML + htmx)
-	if dashHandler, err := handler.NewDashboardHandler(b,
+	var dashHandler *handler.DashboardHandler
+	if dh, err := handler.NewDashboardHandler(b,
 		handler.WithDashboardDLQManager(cfg.DLQManager),
 		handler.WithDashboardCache(cfg.Cache),
 	); err == nil {
+		dashHandler = dh
 		h.GET("/", func(_ context.Context, c *app.RequestContext) {
 			c.Redirect(http.StatusFound, []byte("/dashboard"))
 		})
@@ -109,6 +111,11 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		h.POST("/dashboard/hrm/employees", dashHandler.CreateEmployee)
 		h.POST("/dashboard/hrm/attendance", dashHandler.RecordAttendance)
 
+		// Dashboard Language & Notifications
+		h.GET("/dashboard/lang", dashHandler.SetLang)
+		h.POST("/dashboard/lang", dashHandler.SetLang)
+		h.GET("/dashboard/notifications", dashHandler.GetNotificationsPartial)
+
 		// Dashboard DLQ Management
 		h.GET("/dashboard/events/dlq", dashHandler.GetDLQTable)
 		h.GET("/dashboard/events/dlq/badge", dashHandler.GetDLQBadge)
@@ -135,5 +142,10 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		api.GET("/events/dlq/:id", dlqHandler.GetDLQ)
 		api.POST("/events/dlq/:id/replay", middleware.RequireRole(auth.RoleOperator), dlqHandler.ReplayDLQ)
 		api.DELETE("/events/dlq", middleware.RequireRole(auth.RoleAdmin), dlqHandler.PurgeDLQ)
+
+		// System Notifications
+		if dashHandler != nil {
+			api.GET("/notifications", dashHandler.GetNotifications)
+		}
 	}
 }

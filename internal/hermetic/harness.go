@@ -9,13 +9,16 @@ import (
 	"grove/internal/bridge"
 	"grove/internal/db"
 	"grove/internal/event"
+	"grove/internal/i18n"
 	"grove/internal/id"
+	"grove/internal/notify"
 	billingv1 "grove/kitex_gen/billing/v1"
 	customerv1 "grove/kitex_gen/customer/v1"
 	hrmv1 "grove/kitex_gen/hrm/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
+	"grove/services/auth"
 	"grove/services/billing"
 	"grove/services/customer"
 	"grove/services/hrm"
@@ -586,6 +589,54 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		return nil, fmt.Errorf("step 12.7 failed: update employee status failed: %w", err)
 	}
 
+	// 13. Platform Core Features Verification (Declarative RBAC, Embedded i18n, Real-Time Notifications)
+	// 13.1 Declarative Granular RBAC Permissions
+	if !auth.HasPermission(auth.RoleAdmin, auth.PermOrderCancel) {
+		return nil, fmt.Errorf("step 13.1 failed: admin must possess order.cancel permission")
+	}
+	if !auth.HasPermission(auth.RoleOperator, auth.PermOrderCreate) || auth.HasPermission(auth.RoleOperator, auth.PermOrderCancel) {
+		return nil, fmt.Errorf("step 13.1 failed: operator must have order.create but not order.cancel")
+	}
+	if !auth.HasPermission(auth.RoleViewer, auth.PermProductRead) || auth.HasPermission(auth.RoleViewer, auth.PermProductWrite) {
+		return nil, fmt.Errorf("step 13.1 failed: viewer must have read-only permissions")
+	}
+
+	// 13.2 Embedded i18n Locales Resolution
+	bundle := i18n.NewBundle("ko")
+	if koTitle := bundle.Get("ko", "order.created", ""); koTitle != "주문이 성공적으로 접수되었습니다." {
+		return nil, fmt.Errorf("step 13.2 failed: expected Korean order.created string, got: %s", koTitle)
+	}
+	if enTitle := bundle.Get("en", "order.created", ""); enTitle != "Order registered successfully." {
+		return nil, fmt.Errorf("step 13.2 failed: expected English order.created string, got: %s", enTitle)
+	}
+
+	// 13.3 Real-Time Notification Worker (Ring Buffer & Subscriber Fan-Out)
+	disp := notify.NewMemoryDispatcher(10)
+	notifCh := make(chan notify.Notification, 2)
+	unsub := disp.Subscribe(notifCh)
+	defer unsub()
+
+	_ = disp.Publish(ctx, notify.Notification{
+		Type:    "ORDER",
+		Subject: "grove.events.order.created",
+		Message: fmt.Sprintf("Order %s dispatched successfully", orderRes.Order.Id),
+		Level:   notify.LevelInfo,
+	})
+
+	select {
+	case n := <-notifCh:
+		if n.Subject != "grove.events.order.created" || n.ID == "" {
+			return nil, fmt.Errorf("step 13.3 failed: unexpected notification: %+v", n)
+		}
+	default:
+		return nil, fmt.Errorf("step 13.3 failed: notification not delivered to subscriber")
+	}
+
+	recentNotifs := disp.ListRecent(5)
+	if len(recentNotifs) != 1 {
+		return nil, fmt.Errorf("step 13.3 failed: expected 1 recent notification, got %d", len(recentNotifs))
+	}
+
 	duration := time.Since(t0)
 	res := &Result{
 		Duration:    duration,
@@ -595,7 +646,7 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		TotalCredit: totalCredit,
 		ItemsCount:  len(orderRes.Order.Items),
 		Passed:      true,
-		Message:     fmt.Sprintf("Hermetic cycle (12-step E2E + HRM/Org/Attendance + COA/AR/AP/Expenses + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
+		Message:     fmt.Sprintf("Hermetic cycle (13-step E2E + Core RBAC/i18n/Notify + HRM/Org/Attendance + COA/AR/AP/Expenses + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
 	}
 	return res, nil
 }

@@ -984,6 +984,82 @@ func TestWebDashboard_HRM(t *testing.T) {
 	}
 }
 
+func TestWebDashboard_LangAndNotifications(t *testing.T) {
+	mb := &mockBridge{
+		products: []*productv1.Product{
+			{Id: "p1", Sku: "SKU-LANG", Name: "Multilingual Unit", Price: 50000},
+		},
+		inventories: make(map[string]int32),
+	}
+
+	h := server.Default(server.WithHostPorts(":0"))
+	router.RegisterRoutes(h, mb)
+
+	// 1. GET /dashboard/lang?lang=en -> 302 redirect & sets cookie
+	wLang := ut.PerformRequest(h.Engine, "GET", "/dashboard/lang?lang=en", nil)
+	if wLang.Result().StatusCode() != http.StatusFound {
+		t.Fatalf("expected 302 redirect for /dashboard/lang, got %d", wLang.Result().StatusCode())
+	}
+	cookie := string(wLang.Result().Header.Peek("Set-Cookie"))
+	if !strings.Contains(cookie, "grove_lang=en") {
+		t.Errorf("expected grove_lang=en cookie, got: %s", cookie)
+	}
+
+	// 2. GET /dashboard with lang=en cookie -> renders English Lang toggle
+	wDash := ut.PerformRequest(h.Engine, "GET", "/dashboard", nil,
+		ut.Header{Key: "Cookie", Value: "grove_lang=en"},
+	)
+	if wDash.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK from /dashboard with lang cookie, got %d", wDash.Result().StatusCode())
+	}
+	body := string(wDash.Result().Body())
+	if !strings.Contains(body, "[LANG: EN]") {
+		t.Errorf("expected [LANG: EN] toggle in dashboard, got: %s", body)
+	}
+
+	// 3. Trigger order dispatch to produce notification
+	ordForm := url.Values{}
+	ordForm.Set("customer_id", "cust_corp_42")
+	ordForm.Set("sku", "SKU-LANG")
+	ordForm.Set("quantity", "1")
+	ordForm.Set("price", "50000")
+
+	wOrd := ut.PerformRequest(h.Engine, "POST", "/dashboard/orders",
+		&ut.Body{Body: strings.NewReader(ordForm.Encode()), Len: len(ordForm.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+	)
+	if wOrd.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK from order dispatch, got %d", wOrd.Result().StatusCode())
+	}
+
+	// 4. GET /api/notifications with auth -> returns recent notification list JSON
+	adminToken, err := auth.GenerateToken("usr_admin", "admin@grove.io", auth.RoleAdmin, router.DefaultDevJWTSecret, time.Hour)
+	if err != nil {
+		t.Fatalf("failed to generate admin token: %v", err)
+	}
+
+	wNotifJSON := ut.PerformRequest(h.Engine, "GET", "/api/notifications", nil,
+		ut.Header{Key: "Authorization", Value: "Bearer " + adminToken},
+	)
+	if wNotifJSON.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK for GET /api/notifications, got %d", wNotifJSON.Result().StatusCode())
+	}
+	notifBody := string(wNotifJSON.Result().Body())
+	if !strings.Contains(notifBody, "ORDER") || !strings.Contains(notifBody, "SKU-LANG") && !strings.Contains(notifBody, "dispatched successfully") {
+		t.Errorf("expected dispatched order notification in JSON, got: %s", notifBody)
+	}
+
+	// 5. GET /dashboard/notifications -> returns HTML partial
+	wNotifPartial := ut.PerformRequest(h.Engine, "GET", "/dashboard/notifications", nil)
+	if wNotifPartial.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK for GET /dashboard/notifications, got %d", wNotifPartial.Result().StatusCode())
+	}
+	partialBody := string(wNotifPartial.Result().Body())
+	if !strings.Contains(partialBody, "notifications-table-wrapper") || !strings.Contains(partialBody, "ORDER") {
+		t.Errorf("expected notifications table partial in response, got: %s", partialBody)
+	}
+}
+
 
 
 

@@ -671,4 +671,47 @@
 </div>
 {{end}}
 
+{{define "notifications_table"}}
+<div id="notifications-table-wrapper">
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 130px;">Timestamp</th>
+                <th style="width: 90px;">Level</th>
+                <th style="width: 100px;">Domain</th>
+                <th style="width: 220px;">Event Subject</th>
+                <th>Message</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{if .Notifications}}
+                {{range .Notifications}}
+                <tr>
+                    <td style="font-size: 11px; color: var(--text-dim);">{{.Timestamp.Format "15:04:05.000"}}</td>
+                    <td>
+                        {{if eq .Level "CRITICAL"}}
+                            <span class="badge badge-danger">CRITICAL</span>
+                        {{else if eq .Level "WARN"}}
+                            <span class="badge badge-warn">WARN</span>
+                        {{else}}
+                            <span class="badge badge-success">INFO</span>
+                        {{end}}
+                    </td>
+                    <td><span class="badge badge-accent">{{.Type}}</span></td>
+                    <td style="font-family: monospace; font-size: 11px;">{{.Subject}}</td>
+                    <td>{{.Message}}</td>
+                </tr>
+                {{end}}
+            {{else}}
+                <tr>
+                    <td colspan="5" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                        No event notifications recorded yet. Incoming domain events will appear here in real time.
+                    </td>
+                </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
 

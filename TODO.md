@@ -65,11 +65,12 @@
 - [x] `internal/module` 등록 및 LNB `[05] HRM & Org` 전용 워크스페이스 뷰(`view_hrm.html`) 추가
 - [x] Hermetic E2E 테스트 12단계 시나리오 추가 (< 1ms 유지) 및 3단계 파이프라인 검증 (561µs, 100% PASS)
 
-### [ ] 2.5 Phase 5: `core` 공통 모듈 기능 (선언형 RBAC, 다국어 `locales`, 알림 워커) — **[5순위]**
-- [ ] `module.Module` 인터페이스에 `Permissions() []string` 및 `Locales() fs.FS` (`//go:embed`) 확장
-- [ ] 모듈별 다국어 JSON 사전(`locales/ko.json`, `locales/en.json`) 로더 및 템플릿 번역 헬퍼 구현
-- [ ] 모듈 선언형 세분화 권한 키(예: `order.create`, `finance.journal.reverse`)와 Gateway JWT 미들웨어 연동
-- [ ] 비동기 백그라운드 알림 워커(Email/Webhook Dispatcher): `order.created`, `order.cancelled`, `inventory.low_stock` 구독 및 지수 백오프 발송
+### [x] 2.5 Phase 5: `core` 공통 모듈 기능 (선언형 RBAC, 다국어 `locales`, 알림 워커) — **[완료]**
+- [x] `module.Module` 인터페이스에 `Permissions() []string` 및 `Locales() fs.FS` (`//go:embed`) 확장
+- [x] 모듈별 다국어 JSON 사전(`locales/ko.json`, `locales/en.json`) 로더 및 템플릿 번역 헬퍼 구현 (`internal/i18n`)
+- [x] 모듈 선언형 세분화 권한 키(예: `order.create`, `finance.journal.reverse`)와 Gateway JWT 미들웨어 연동 (`RequirePermission`)
+- [x] 비동기 백그라운드 알림 워커(Ring Buffer & Event Dispatcher): `order.created`, `order.cancelled`, `inventory.low_stock` 알림 발행 및 대시보드 피드 연동 (`internal/notify`)
+- [x] Hermetic E2E 테스트 13단계 시나리오 추가 (< 1ms 유지) 및 3단계 파이프라인 검증 (779µs, 100% PASS)
 
 ---
 

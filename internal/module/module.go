@@ -2,7 +2,9 @@ package module
 
 import (
 	"context"
+	"embed"
 	"fmt"
+	"io/fs"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +34,9 @@ import (
 	"grove/services/product"
 )
 
+//go:embed locales/*.json
+var moduleLocales embed.FS
+
 // Dependencies aggregates shared infrastructure dependencies provided to modules during initialization.
 type Dependencies struct {
 	Repo   db.RepositoryRegistry
@@ -60,6 +65,10 @@ type Module interface {
 	RunRPCServer(ctx context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error
 	// RegisterRoutes attaches module-specific HTTP routes to the Hertz engine (optional).
 	RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry)
+	// Permissions declares granular RBAC permissions owned by this module.
+	Permissions() []string
+	// Locales returns the embedded filesystem containing translation JSON dictionaries.
+	Locales() fs.FS
 }
 
 // Registry manages registered ERP domain modules and their lifecycles.
@@ -203,6 +212,14 @@ func (m *productModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry)
 	}
 }
 
+func (m *productModule) Permissions() []string {
+	return []string{auth.PermProductRead, auth.PermProductWrite}
+}
+
+func (m *productModule) Locales() fs.FS {
+	return moduleLocales
+}
+
 // 2. Inventory Module
 type inventoryModule struct {
 	svc *inventory.Service
@@ -258,6 +275,14 @@ func (m *inventoryModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistr
 		api.GET("/warehouses", invHandler.ListWarehouses)
 		api.POST("/warehouses", invHandler.CreateWarehouse)
 	}
+}
+
+func (m *inventoryModule) Permissions() []string {
+	return []string{auth.PermInventoryRead, auth.PermInventoryWrite, auth.PermInventoryRestock}
+}
+
+func (m *inventoryModule) Locales() fs.FS {
+	return moduleLocales
 }
 
 // 3. Order Module (Owns Order Service + Transactional Outbox Dispatcher)
@@ -316,6 +341,14 @@ func (m *orderModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
 		api.GET("/orders/:id", orderHandler.GetOrder)
 		api.POST("/orders/:id/cancel", middleware.RequireRole(auth.RoleOperator), orderHandler.CancelOrder)
 	}
+}
+
+func (m *orderModule) Permissions() []string {
+	return []string{auth.PermOrderRead, auth.PermOrderCreate, auth.PermOrderCancel}
+}
+
+func (m *orderModule) Locales() fs.FS {
+	return moduleLocales
 }
 
 // 4. Billing Module (Owns Billing Service + Order Fulfillment Consumer when NATS & Bridge are bound)
@@ -429,6 +462,22 @@ func (m *billingModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry)
 	}
 }
 
+func (m *billingModule) Permissions() []string {
+	return []string{
+		auth.PermFinanceRead,
+		auth.PermFinanceWrite,
+		auth.PermFinanceReceipt,
+		auth.PermFinancePayment,
+		auth.PermFinanceExpenseSubmit,
+		auth.PermFinanceExpenseApprove,
+		auth.PermFinanceJournalReverse,
+	}
+}
+
+func (m *billingModule) Locales() fs.FS {
+	return moduleLocales
+}
+
 // 5. Customer Module
 type customerModule struct {
 	svc *customer.Service
@@ -477,6 +526,18 @@ func (m *customerModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry
 		api.PUT("/customers/:id", middleware.RequireRole(auth.RoleOperator), custHandler.UpdateCustomer)
 		api.POST("/customers/:id/check-credit", custHandler.CheckCreditLimit)
 	}
+}
+
+func (m *customerModule) Permissions() []string {
+	return []string{
+		auth.PermCustomerRead,
+		auth.PermCustomerWrite,
+		auth.PermCustomerCreditCheck,
+	}
+}
+
+func (m *customerModule) Locales() fs.FS {
+	return moduleLocales
 }
 
 // 6. HRM Module
@@ -530,6 +591,20 @@ func (m *hrmModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
 		api.POST("/attendance", hrmHandler.RecordAttendance)
 		api.GET("/attendance", hrmHandler.ListAttendances)
 	}
+}
+
+func (m *hrmModule) Permissions() []string {
+	return []string{
+		auth.PermHRMRead,
+		auth.PermHRMDepartmentCreate,
+		auth.PermHRMEmployeeCreate,
+		auth.PermHRMEmployeeUpdate,
+		auth.PermHRMAttendanceRecord,
+	}
+}
+
+func (m *hrmModule) Locales() fs.FS {
+	return moduleLocales
 }
 
 

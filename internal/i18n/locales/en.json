@@ -1,0 +1,19 @@
+{
+  "app.title": "GROVE CLOUD-NATIVE HYBRID ERP",
+  "app.tagline": "Bytedance CloudWeGo + HashiCorp Nomad/Consul | 0ms In-Memory & Kitex Netpoll RPC",
+  "nav.overview": "📊 [01] Overview",
+  "nav.crm": "👥 [02] CRM & B2B",
+  "nav.logistics": "📦 [03] Logistics",
+  "nav.finance": "💰 [04] Finance",
+  "nav.hrm": "🏢 [05] HRM & Org",
+  "nav.events": "⚡ [06] Events & DLQ",
+  "common.save": "Save",
+  "common.cancel": "Cancel",
+  "common.refresh": "Refresh",
+  "common.status": "Status",
+  "order.created": "Order registered successfully.",
+  "order.cancelled": "Order cancelled successfully.",
+  "inventory.low_stock": "Low Stock Threshold Alert",
+  "auth.unauthorized": "Invalid or expired authentication credentials.",
+  "auth.forbidden": "Insufficient permissions for requested action."
+}

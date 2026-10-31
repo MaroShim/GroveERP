@@ -105,3 +105,51 @@ func TestAuthMiddlewareAndRequireRole(t *testing.T) {
 		t.Errorf("admin-only with admin token expected 200, got %d", w.Code)
 	}
 }
+
+func TestRequirePermission(t *testing.T) {
+	secret := "test-secret-key-32-chars-long-abc"
+
+	adminToken, _ := auth.GenerateToken("usr_admin", "admin@grove.io", auth.RoleAdmin, secret, time.Hour)
+	opToken, _ := auth.GenerateToken("usr_op", "op@grove.io", auth.RoleOperator, secret, time.Hour)
+	viewerToken, _ := auth.GenerateToken("usr_view", "view@grove.io", auth.RoleViewer, secret, time.Hour)
+
+	h := server.Default(server.WithHostPorts(":0"))
+	h.Use(ErrorHandler())
+	h.Use(AuthMiddleware(secret))
+
+	h.POST("/order/cancel", RequirePermission(auth.PermOrderCancel), func(ctx context.Context, c *app.RequestContext) {
+		c.String(consts.StatusOK, "order cancelled")
+	})
+
+	h.POST("/order/create", RequirePermission(auth.PermOrderCreate), func(ctx context.Context, c *app.RequestContext) {
+		c.String(consts.StatusOK, "order created")
+	})
+
+	// 1. Viewer trying to create order -> 403
+	w := ut.PerformRequest(h.Engine, http.MethodPost, "/order/create", nil,
+		ut.Header{Key: "Authorization", Value: "Bearer " + viewerToken})
+	if w.Code != http.StatusForbidden {
+		t.Errorf("expected 403 for viewer creating order, got %d", w.Code)
+	}
+
+	// 2. Operator creating order -> 200 OK
+	w = ut.PerformRequest(h.Engine, http.MethodPost, "/order/create", nil,
+		ut.Header{Key: "Authorization", Value: "Bearer " + opToken})
+	if w.Code != http.StatusOK {
+		t.Errorf("expected 200 for operator creating order, got %d", w.Code)
+	}
+
+	// 3. Operator trying to cancel order -> 403 (high-risk requires admin)
+	w = ut.PerformRequest(h.Engine, http.MethodPost, "/order/cancel", nil,
+		ut.Header{Key: "Authorization", Value: "Bearer " + opToken})
+	if w.Code != http.StatusForbidden {
+		t.Errorf("expected 403 for operator cancelling order, got %d", w.Code)
+	}
+
+	// 4. Admin cancelling order -> 200 OK
+	w = ut.PerformRequest(h.Engine, http.MethodPost, "/order/cancel", nil,
+		ut.Header{Key: "Authorization", Value: "Bearer " + adminToken})
+	if w.Code != http.StatusOK {
+		t.Errorf("expected 200 for admin cancelling order, got %d", w.Code)
+	}
+}

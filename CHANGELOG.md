@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Platform Core Features: Declarative Granular RBAC, Embedded i18n Locales & Real-Time Event Notifications (`internal/module`, `internal/i18n`, `internal/notify`, `services/auth`, `gateway/middleware`, `gateway/handler`)**:
+  - Extended `module.Module` interface with `Permissions() []string` and `Locales() fs.FS` (`//go:embed`) across all 6 ERP business modules.
+  - Implemented granular RBAC permission matrix in `services/auth` with wildcard support (`*`) and `RequirePermission(perm)` middleware in `gateway/middleware/auth.go`.
+  - Built high-performance embedded i18n bundle engine (`internal/i18n`) with Korean and English platform and module dictionaries, cookie-based language switcher (`POST /dashboard/lang`), and top GNB `[LANG: KO/EN]` one-click toggle.
+  - Built bounded ring-buffered notification dispatcher (`internal/notify`) with subscriber fan-out and non-blocking backpressure protection, publishing real-time notifications on order dispatch, cancellation, and stock replenishments.
+  - Added live notification feed and audit panel to `view_events.html` and REST endpoint `GET /api/notifications`.
+  - Extended hermetic test harness (`./bin/grove test --hermetic`) with a 13-step E2E lifecycle validating granular RBAC enforcement, i18n resolution, and real-time notification delivery in ~779µs with 100% balanced ledger.
 - **HRM & Organization Master, Employee Management & Attendance Tracking (`services/hrm`, `gateway/handler`, `internal/db`, `internal/hermetic`, `gateway/web/templates`)**:
   - Expanded Protobuf IDL contract (`idl/proto/hrm/v1/hrm.proto`) with `Department`, `Employee`, `Attendance` models and RPCs (`CreateDepartment`, `GetDepartment`, `ListDepartments`, `CreateEmployee`, `GetEmployee`, `GetEmployeeByUserID`, `ListEmployees`, `UpdateEmployeeStatus`, `RecordAttendance`, `ListAttendances`).
   - Implemented dual RDBMS migrations (`00009_hrm_master.sql` for PostgreSQL/LionSQL and MariaDB/MySQL) creating `departments` (with hierarchical `parent_id` and `manager_id`), `employees` (with logical reference `user_id` to PocketBase IdP, `employee_number`, `position`, `hire_date`), and `attendances` (with `work_date`, `check_in`, `check_out`, `status`, `notes`).

@@ -1,0 +1,19 @@
+{
+  "app.title": "GROVE CLOUD-NATIVE HYBRID ERP",
+  "app.tagline": "Bytedance CloudWeGo + HashiCorp Nomad/Consul | 0ms In-Memory & Kitex Netpoll RPC",
+  "nav.overview": "📊 [01] 관제 개요",
+  "nav.crm": "👥 [02] CRM & B2B",
+  "nav.logistics": "📦 [03] 물류 & 재고",
+  "nav.finance": "💰 [04] 재무 & 회계",
+  "nav.hrm": "🏢 [05] 인사 & 조직",
+  "nav.events": "⚡ [06] 이벤트 & DLQ",
+  "common.save": "저장",
+  "common.cancel": "취소",
+  "common.refresh": "새로고침",
+  "common.status": "상태",
+  "order.created": "주문이 성공적으로 접수되었습니다.",
+  "order.cancelled": "주문이 정상적으로 취소되었습니다.",
+  "inventory.low_stock": "안전재고 임계치 미달 경보",
+  "auth.unauthorized": "인증 정보가 유효하지 않거나 만료되었습니다.",
+  "auth.forbidden": "해당 작업에 대한 권한이 부족합니다."
+}

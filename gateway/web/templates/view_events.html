@@ -55,5 +55,21 @@
             </div>
         </div>
     </div>
+
+    <!-- Real-time Platform Notifications Feed -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[NOTIF.01] Real-time Platform Notification Feed &amp; Audit Stream</span>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <span class="badge badge-success">Ring Buffer (100)</span>
+                <span style="font-size: 11px; font-weight: normal; color: var(--box-title-fg);">Auto-Refresh: 5s</span>
+            </div>
+        </div>
+        <div class="box-body" hx-get="/dashboard/notifications" hx-trigger="every 5s" hx-target="#notifications-table-wrapper" hx-swap="outerHTML">
+            <div id="notifications-list-container">
+                {{template "notifications_table" .NotificationData}}
+            </div>
+        </div>
+    </div>
 </div>
 {{end}}

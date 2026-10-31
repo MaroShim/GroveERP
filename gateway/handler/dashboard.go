@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/protocol"
 	"go.uber.org/zap"
 	"grove/internal/id"
 	"grove/internal/logger"
@@ -21,7 +22,9 @@ import (
 	"grove/internal/bridge"
 	"grove/internal/cache"
 	"grove/internal/event"
+	"grove/internal/i18n"
 	"grove/internal/ipc"
+	"grove/internal/notify"
 	billingv1 "grove/kitex_gen/billing/v1"
 	customerv1 "grove/kitex_gen/customer/v1"
 	hrmv1 "grove/kitex_gen/hrm/v1"
@@ -30,7 +33,6 @@ import (
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/internal/tracer"
 	"grove/services/auth"
-
 )
 
 type DashboardOption func(*DashboardHandler)
@@ -56,11 +58,27 @@ func WithDashboardCache(c cache.Cache) DashboardOption {
 	}
 }
 
+// WithI18nBundle configures the internationalization bundle for the dashboard.
+func WithI18nBundle(b *i18n.Bundle) DashboardOption {
+	return func(h *DashboardHandler) {
+		h.i18n = b
+	}
+}
+
+// WithNotifyDispatcher configures the notification dispatcher for the dashboard.
+func WithNotifyDispatcher(d notify.Dispatcher) DashboardOption {
+	return func(h *DashboardHandler) {
+		h.notify = d
+	}
+}
+
 type DashboardHandler struct {
 	bridge      bridge.BridgeRegistry
 	templates   *template.Template
 	dlq         event.DLQManager
 	cache       cache.Cache
+	i18n        *i18n.Bundle
+	notify      notify.Dispatcher
 	statusMu    sync.RWMutex
 	statusCache StatusViewData
 	cacheExpiry time.Time
@@ -77,6 +95,8 @@ func NewDashboardHandler(b bridge.BridgeRegistry, opts ...DashboardOption) (*Das
 		templates: tmpl,
 		dlq:       event.NewMemoryDLQManager(),
 		statusTTL: 3 * time.Second, // default 3s sliding window TTL to eliminate 5s polling DB load
+		i18n:      i18n.NewBundle("ko"),
+		notify:    notify.NewMemoryDispatcher(100),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -184,23 +204,38 @@ type HRMTableViewData struct {
 	Alert       *AlertData
 }
 
-type DashboardFullViewData struct {
-	Mode          string
-	ActiveTab     string
-	Status        StatusViewData
-	ProductData   ProductTableViewData
-	OrderData     OrderTableViewData
-	InventoryData InventoryTableViewData
-	LedgerData    LedgerTableViewData
-	DLQData       DLQTableViewData
-	DLQBadge      DLQBadgeViewData
-	CustomerData  CustomerTableViewData
-	FinanceData   FinanceTableViewData
-	HRMData       HRMTableViewData
-	User          *auth.UserClaims
+type NotificationTableViewData struct {
+	Notifications []notify.Notification
+	Alert         *AlertData
 }
 
-func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string) DashboardFullViewData {
+type DashboardFullViewData struct {
+	Mode             string
+	ActiveTab        string
+	Lang             string
+	Status           StatusViewData
+	ProductData      ProductTableViewData
+	OrderData        OrderTableViewData
+	InventoryData    InventoryTableViewData
+	LedgerData       LedgerTableViewData
+	DLQData          DLQTableViewData
+	DLQBadge         DLQBadgeViewData
+	CustomerData     CustomerTableViewData
+	FinanceData      FinanceTableViewData
+	HRMData          HRMTableViewData
+	NotificationData NotificationTableViewData
+	User             *auth.UserClaims
+}
+
+func (h *DashboardHandler) getLang(c *app.RequestContext) string {
+	lang := strings.TrimSpace(string(c.Cookie("grove_lang")))
+	if lang == "" {
+		lang = "ko"
+	}
+	return lang
+}
+
+func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string, lang string) DashboardFullViewData {
 	status := h.collectStatus(ctx)
 	products := h.fetchProducts(ctx)
 	orders := h.fetchOrders(ctx)
@@ -210,11 +245,17 @@ func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string) 
 	dlqRecords, dlqCount := h.fetchDLQRecords(ctx)
 	accounts, claims := h.fetchFinance(ctx)
 	departments, employees, attendances := h.fetchHRM(ctx)
+	notifs := h.notify.ListRecent(20)
 	user := middleware.GetCurrentUser(ctx)
+
+	if lang == "" {
+		lang = "ko"
+	}
 
 	return DashboardFullViewData{
 		Mode:      strings.ToUpper(h.bridge.Mode()),
 		ActiveTab: tab,
+		Lang:      lang,
 		Status:    status,
 		ProductData: ProductTableViewData{
 			Products: products,
@@ -246,6 +287,9 @@ func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string) 
 			Employees:   employees,
 			Attendances: attendances,
 		},
+		NotificationData: NotificationTableViewData{
+			Notifications: notifs,
+		},
 		User: user,
 	}
 }
@@ -256,7 +300,8 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 	if tab == "" {
 		tab = "overview"
 	}
-	data := h.collectFullViewData(ctx, tab)
+	lang := h.getLang(c)
+	data := h.collectFullViewData(ctx, tab, lang)
 
 	if err := web.Render(c, h.templates, "layout", data); err != nil {
 		c.String(http.StatusInternalServerError, "Render error: %v", err)
@@ -454,6 +499,13 @@ func (h *DashboardHandler) CreateOrder(ctx context.Context, c *app.RequestContex
 	if traceID := tracer.TraceIDFromContext(ctx); traceID != "" {
 		msg = fmt.Sprintf("%s Trace ID: %s", msg, traceID)
 	}
+
+	_ = h.notify.Publish(ctx, notify.Notification{
+		Type:    "ORDER",
+		Subject: "grove.events.order.created",
+		Message: fmt.Sprintf("Order %s dispatched successfully for customer %s (₩%d)", res.Order.Id, customerID, res.Order.TotalAmount),
+		Level:   notify.LevelInfo,
+	})
 
 	_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
 		Orders: orders,
@@ -844,6 +896,12 @@ func (h *DashboardHandler) CancelOrder(ctx context.Context, c *app.RequestContex
 	}
 
 	h.InvalidateStatusCache()
+	_ = h.notify.Publish(ctx, notify.Notification{
+		Type:    "ORDER",
+		Subject: "grove.events.order.cancelled",
+		Message: fmt.Sprintf("Order %s cancelled and compensations executed", orderID),
+		Level:   notify.LevelWarn,
+	})
 	orders := h.fetchOrders(ctx)
 	_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
 		Orders: orders,
@@ -963,33 +1021,60 @@ func (h *DashboardHandler) fetchFinance(ctx context.Context) ([]*billingv1.Accou
 // View Endpoints for htmx LNB partial swap
 
 func (h *DashboardHandler) GetViewOverview(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "overview")
+	data := h.collectFullViewData(ctx, "overview", h.getLang(c))
 	_ = web.Render(c, h.templates, "view_overview", data)
 }
 
 func (h *DashboardHandler) GetViewCRM(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "crm")
+	data := h.collectFullViewData(ctx, "crm", h.getLang(c))
 	_ = web.Render(c, h.templates, "view_crm", data)
 }
 
 func (h *DashboardHandler) GetViewLogistics(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "logistics")
+	data := h.collectFullViewData(ctx, "logistics", h.getLang(c))
 	_ = web.Render(c, h.templates, "view_logistics", data)
 }
 
 func (h *DashboardHandler) GetViewFinance(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "finance")
+	data := h.collectFullViewData(ctx, "finance", h.getLang(c))
 	_ = web.Render(c, h.templates, "view_finance", data)
 }
 
 func (h *DashboardHandler) GetViewHRM(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "hrm")
+	data := h.collectFullViewData(ctx, "hrm", h.getLang(c))
 	_ = web.Render(c, h.templates, "view_hrm", data)
 }
 
 func (h *DashboardHandler) GetViewEvents(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "events")
+	data := h.collectFullViewData(ctx, "events", h.getLang(c))
 	_ = web.Render(c, h.templates, "view_events", data)
+}
+
+// SetLang handles one-click language toggle (ko <-> en) via cookie.
+func (h *DashboardHandler) SetLang(ctx context.Context, c *app.RequestContext) {
+	targetLang := strings.TrimSpace(c.Query("lang"))
+	if targetLang == "" {
+		targetLang = strings.TrimSpace(string(c.PostForm("lang")))
+	}
+	if targetLang != "en" && targetLang != "ko" {
+		targetLang = "ko"
+	}
+	c.SetCookie("grove_lang", targetLang, 3600*24*30, "/", "", protocol.CookieSameSiteLaxMode, false, false)
+	c.Redirect(http.StatusFound, []byte("/dashboard"))
+}
+
+// GetNotifications returns recent system notifications as JSON.
+func (h *DashboardHandler) GetNotifications(ctx context.Context, c *app.RequestContext) {
+	recent := h.notify.ListRecent(50)
+	c.JSON(http.StatusOK, recent)
+}
+
+// GetNotificationsPartial renders the notifications table fragment for htmx live updates.
+func (h *DashboardHandler) GetNotificationsPartial(ctx context.Context, c *app.RequestContext) {
+	recent := h.notify.ListRecent(20)
+	_ = web.Render(c, h.templates, "notifications_table", NotificationTableViewData{
+		Notifications: recent,
+	})
 }
 
 // Dashboard Finance Actions

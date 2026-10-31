@@ -367,6 +367,7 @@
             <a href="http://localhost:16686" target="_blank" rel="noopener noreferrer" class="btn" title="Open Jaeger Tracing UI in new tab" style="padding: 4px 10px; font-size: 11px; font-weight: bold; text-decoration: none; border: 2px solid var(--text-highlight); color: var(--text-highlight); margin-left: 4px; display: inline-flex; align-items: center;">[JAEGER :16686]</a>
             <a href="/swagger" target="_blank" rel="noopener noreferrer" class="btn" title="Open Interactive Swagger / OpenAPI 3.0 Documentation" style="padding: 4px 10px; font-size: 11px; font-weight: bold; text-decoration: none; border: 2px solid var(--text-success); color: var(--text-success); margin-left: 4px; display: inline-flex; align-items: center;">[SWAGGER API]</a>
             <button id="theme-toggle-btn" class="btn" onclick="toggleGroveTheme()" title="Click to toggle Dark / Light Theme" style="padding: 4px 10px; font-size: 11px; font-weight: bold; border: 2px solid var(--text-accent); cursor: pointer; margin-left: 6px;">[THEME: DARK]</button>
+            <a href="/dashboard/lang?lang={{if eq .Lang "en"}}ko{{else}}en{{end}}" class="btn" title="Toggle Language (한/영 전환)" style="padding: 4px 10px; font-size: 11px; font-weight: bold; text-decoration: none; border: 2px solid var(--text-highlight); color: var(--text-highlight); margin-left: 6px; display: inline-flex; align-items: center;">[LANG: {{if eq .Lang "en"}}EN{{else}}KO{{end}}]</a>
         </div>
     </div>
 

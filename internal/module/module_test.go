@@ -75,6 +75,15 @@ func TestModules_InitLocalAndBridgeWiring(t *testing.T) {
 		if stop != nil {
 			stop()
 		}
+
+		// Verify Permissions and Locales declarations (Phase 5)
+		perms := m.Permissions()
+		if len(perms) == 0 {
+			t.Errorf("module %s must declare at least one permission", m.Name())
+		}
+		if m.Locales() == nil {
+			t.Errorf("module %s must provide non-nil Locales FS", m.Name())
+		}
 	}
 }
 
