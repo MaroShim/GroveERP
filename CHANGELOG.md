@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Chart of Accounts, AR Receipts, AP Payments & Expense Claims (`services/billing`, `gateway/handler`, `internal/db`, `internal/hermetic`)**:
+  - Expanded Protobuf IDL contract (`idl/proto/billing/v1/billing.proto`) with `Account`, `PaymentReceipt`, `VendorPayment`, `ExpenseClaim` models and RPCs (`ListAccounts`, `CreateAccount`, `RecordPaymentReceipt`, `RecordVendorPayment`, `SubmitExpenseClaim`, `ApproveExpenseClaim`, `ListExpenseClaims`).
+  - Implemented dual RDBMS migrations (`00008_finance_and_coa.sql` for PostgreSQL/LionSQL and MariaDB/MySQL) creating `chart_of_accounts` with 7 default seeded standard accounts (`1001` 보통예금, `1100` 외상매출금, `2100` 외상매입금, `4001` 상품매출, `5001` 매출원가, `6001` 여비교통비, `6002` 복리후생비), `payment_receipts`, `vendor_payments`, `expense_claims`, and relaxed the invoice foreign key constraint on `journal_entries` for cross-finance transaction support.
+  - Added sqlc queries and implemented `FinanceRepository` across PostgreSQL/LionSQL (`internal/db/repo_postgres.go`), MariaDB/MySQL (`internal/db/repo_mariadb.go`), and in-memory hermetic registry (`internal/hermetic/registry.go`).
+  - Extended `services/billing` enforcing WORM double-entry balancing laws (`db.ValidateJournalEntry`) for all receipts, payments, and approved expense claims with automatic customer outstanding balance deduction and COA account balance updates.
+  - Added REST API routes in `internal/module` (`billingModule.RegisterRoutes`) and HTTP endpoints in `gateway/handler/finance.go` (`GET/POST /api/finance/accounts`, `POST /api/finance/receipts`, `POST /api/finance/payments`, `GET/POST /api/finance/expenses`, `POST /api/finance/expenses/:id/approve`).
+  - Extended hermetic test harness (`./bin/grove test --hermetic`) with an 11-step E2E lifecycle validating AR payment receipt with customer balance deduction, AP vendor disbursement, and expense claim approval double-entry balanced journal entry in ~438µs.
 - **Multi-Warehouse Master, Safety Stock Alerts & Restock Flow (`services/inventory`, `gateway`, `internal/db`, `internal/hermetic`)**:
   - Expanded Protobuf IDL contract (`idl/proto/inventory/v1/inventory.proto`) with `Warehouse` master entity, `warehouse_id`, `safety_stock_threshold`, `is_low_stock` indicators, `Restock`, `TransferStock`, and `ListWarehouses/CreateWarehouse` RPCs.
   - Implemented dual RDBMS migrations (`00007_warehouses_and_safety_stock.sql` for PostgreSQL/LionSQL and MariaDB/MySQL) adding `warehouses` table, `warehouse_id`, and `safety_stock_threshold` columns to `inventories` and `inventory_transactions`.

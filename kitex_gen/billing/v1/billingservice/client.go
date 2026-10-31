@@ -15,6 +15,13 @@ type Client interface {
 	GetInvoice(ctx context.Context, Req *v1.GetInvoiceRequest, callOptions ...callopt.Option) (r *v1.GetInvoiceResponse, err error)
 	ListInvoices(ctx context.Context, Req *v1.ListInvoicesRequest, callOptions ...callopt.Option) (r *v1.ListInvoicesResponse, err error)
 	CreateReversal(ctx context.Context, Req *v1.CreateReversalRequest, callOptions ...callopt.Option) (r *v1.CreateReversalResponse, err error)
+	ListAccounts(ctx context.Context, Req *v1.ListAccountsRequest, callOptions ...callopt.Option) (r *v1.ListAccountsResponse, err error)
+	CreateAccount(ctx context.Context, Req *v1.CreateAccountRequest, callOptions ...callopt.Option) (r *v1.CreateAccountResponse, err error)
+	RecordPaymentReceipt(ctx context.Context, Req *v1.RecordPaymentReceiptRequest, callOptions ...callopt.Option) (r *v1.RecordPaymentReceiptResponse, err error)
+	RecordVendorPayment(ctx context.Context, Req *v1.RecordVendorPaymentRequest, callOptions ...callopt.Option) (r *v1.RecordVendorPaymentResponse, err error)
+	SubmitExpenseClaim(ctx context.Context, Req *v1.SubmitExpenseClaimRequest, callOptions ...callopt.Option) (r *v1.SubmitExpenseClaimResponse, err error)
+	ApproveExpenseClaim(ctx context.Context, Req *v1.ApproveExpenseClaimRequest, callOptions ...callopt.Option) (r *v1.ApproveExpenseClaimResponse, err error)
+	ListExpenseClaims(ctx context.Context, Req *v1.ListExpenseClaimsRequest, callOptions ...callopt.Option) (r *v1.ListExpenseClaimsResponse, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -64,4 +71,39 @@ func (p *kBillingServiceClient) ListInvoices(ctx context.Context, Req *v1.ListIn
 func (p *kBillingServiceClient) CreateReversal(ctx context.Context, Req *v1.CreateReversalRequest, callOptions ...callopt.Option) (r *v1.CreateReversalResponse, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.CreateReversal(ctx, Req)
+}
+
+func (p *kBillingServiceClient) ListAccounts(ctx context.Context, Req *v1.ListAccountsRequest, callOptions ...callopt.Option) (r *v1.ListAccountsResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListAccounts(ctx, Req)
+}
+
+func (p *kBillingServiceClient) CreateAccount(ctx context.Context, Req *v1.CreateAccountRequest, callOptions ...callopt.Option) (r *v1.CreateAccountResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateAccount(ctx, Req)
+}
+
+func (p *kBillingServiceClient) RecordPaymentReceipt(ctx context.Context, Req *v1.RecordPaymentReceiptRequest, callOptions ...callopt.Option) (r *v1.RecordPaymentReceiptResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RecordPaymentReceipt(ctx, Req)
+}
+
+func (p *kBillingServiceClient) RecordVendorPayment(ctx context.Context, Req *v1.RecordVendorPaymentRequest, callOptions ...callopt.Option) (r *v1.RecordVendorPaymentResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.RecordVendorPayment(ctx, Req)
+}
+
+func (p *kBillingServiceClient) SubmitExpenseClaim(ctx context.Context, Req *v1.SubmitExpenseClaimRequest, callOptions ...callopt.Option) (r *v1.SubmitExpenseClaimResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.SubmitExpenseClaim(ctx, Req)
+}
+
+func (p *kBillingServiceClient) ApproveExpenseClaim(ctx context.Context, Req *v1.ApproveExpenseClaimRequest, callOptions ...callopt.Option) (r *v1.ApproveExpenseClaimResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ApproveExpenseClaim(ctx, Req)
+}
+
+func (p *kBillingServiceClient) ListExpenseClaims(ctx context.Context, Req *v1.ListExpenseClaimsRequest, callOptions ...callopt.Option) (r *v1.ListExpenseClaimsResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListExpenseClaims(ctx, Req)
 }

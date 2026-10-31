@@ -251,7 +251,11 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 		inventory.WithCache(appCache),
 	)
 	orderSvc := order.NewService(repo.Orders(), repo.Outbox())
-	billingSvc := billing.NewService(billing.WithRepository(repo.Billing()))
+	billingSvc := billing.NewService(
+		billing.WithRepository(repo.Billing()),
+		billing.WithFinanceRepo(repo.Finance()),
+		billing.WithCustomerRepo(repo.Customers()),
+	)
 	customerSvc := customer.NewService(repo.Customers(), customer.WithCache(appCache))
 
 	// 3. Configure In-Memory Hybrid Bridge
@@ -583,7 +587,11 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			os.Exit(1)
 		}
 		defer repo.Close()
-		svc := billing.NewService(billing.WithRepository(repo.Billing()))
+		svc := billing.NewService(
+			billing.WithRepository(repo.Billing()),
+			billing.WithFinanceRepo(repo.Finance()),
+			billing.WithCustomerRepo(repo.Customers()),
+		)
 
 		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
 			ServiceName: "billing",

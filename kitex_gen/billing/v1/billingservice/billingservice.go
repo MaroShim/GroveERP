@@ -44,6 +44,55 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingUnary),
 	),
+	"ListAccounts": kitex.NewMethodInfo(
+		listAccountsHandler,
+		newListAccountsArgs,
+		newListAccountsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"CreateAccount": kitex.NewMethodInfo(
+		createAccountHandler,
+		newCreateAccountArgs,
+		newCreateAccountResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"RecordPaymentReceipt": kitex.NewMethodInfo(
+		recordPaymentReceiptHandler,
+		newRecordPaymentReceiptArgs,
+		newRecordPaymentReceiptResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"RecordVendorPayment": kitex.NewMethodInfo(
+		recordVendorPaymentHandler,
+		newRecordVendorPaymentArgs,
+		newRecordVendorPaymentResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"SubmitExpenseClaim": kitex.NewMethodInfo(
+		submitExpenseClaimHandler,
+		newSubmitExpenseClaimArgs,
+		newSubmitExpenseClaimResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"ApproveExpenseClaim": kitex.NewMethodInfo(
+		approveExpenseClaimHandler,
+		newApproveExpenseClaimArgs,
+		newApproveExpenseClaimResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"ListExpenseClaims": kitex.NewMethodInfo(
+		listExpenseClaimsHandler,
+		newListExpenseClaimsArgs,
+		newListExpenseClaimsResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
 }
 
 var (
@@ -554,6 +603,783 @@ func (p *CreateReversalResult) GetResult() interface{} {
 	return p.Success
 }
 
+func listAccountsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.ListAccountsRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(billingv1.BillingService).ListAccounts(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *ListAccountsArgs:
+		success, err := handler.(billingv1.BillingService).ListAccounts(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*ListAccountsResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newListAccountsArgs() interface{} {
+	return &ListAccountsArgs{}
+}
+
+func newListAccountsResult() interface{} {
+	return &ListAccountsResult{}
+}
+
+type ListAccountsArgs struct {
+	Req *v1.ListAccountsRequest
+}
+
+func (p *ListAccountsArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *ListAccountsArgs) Unmarshal(in []byte) error {
+	msg := new(v1.ListAccountsRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var ListAccountsArgs_Req_DEFAULT *v1.ListAccountsRequest
+
+func (p *ListAccountsArgs) GetReq() *v1.ListAccountsRequest {
+	if !p.IsSetReq() {
+		return ListAccountsArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *ListAccountsArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *ListAccountsArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type ListAccountsResult struct {
+	Success *v1.ListAccountsResponse
+}
+
+var ListAccountsResult_Success_DEFAULT *v1.ListAccountsResponse
+
+func (p *ListAccountsResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *ListAccountsResult) Unmarshal(in []byte) error {
+	msg := new(v1.ListAccountsResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *ListAccountsResult) GetSuccess() *v1.ListAccountsResponse {
+	if !p.IsSetSuccess() {
+		return ListAccountsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *ListAccountsResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.ListAccountsResponse)
+}
+
+func (p *ListAccountsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ListAccountsResult) GetResult() interface{} {
+	return p.Success
+}
+
+func createAccountHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.CreateAccountRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(billingv1.BillingService).CreateAccount(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *CreateAccountArgs:
+		success, err := handler.(billingv1.BillingService).CreateAccount(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*CreateAccountResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newCreateAccountArgs() interface{} {
+	return &CreateAccountArgs{}
+}
+
+func newCreateAccountResult() interface{} {
+	return &CreateAccountResult{}
+}
+
+type CreateAccountArgs struct {
+	Req *v1.CreateAccountRequest
+}
+
+func (p *CreateAccountArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *CreateAccountArgs) Unmarshal(in []byte) error {
+	msg := new(v1.CreateAccountRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var CreateAccountArgs_Req_DEFAULT *v1.CreateAccountRequest
+
+func (p *CreateAccountArgs) GetReq() *v1.CreateAccountRequest {
+	if !p.IsSetReq() {
+		return CreateAccountArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *CreateAccountArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CreateAccountArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type CreateAccountResult struct {
+	Success *v1.CreateAccountResponse
+}
+
+var CreateAccountResult_Success_DEFAULT *v1.CreateAccountResponse
+
+func (p *CreateAccountResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *CreateAccountResult) Unmarshal(in []byte) error {
+	msg := new(v1.CreateAccountResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *CreateAccountResult) GetSuccess() *v1.CreateAccountResponse {
+	if !p.IsSetSuccess() {
+		return CreateAccountResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *CreateAccountResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.CreateAccountResponse)
+}
+
+func (p *CreateAccountResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CreateAccountResult) GetResult() interface{} {
+	return p.Success
+}
+
+func recordPaymentReceiptHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.RecordPaymentReceiptRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(billingv1.BillingService).RecordPaymentReceipt(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *RecordPaymentReceiptArgs:
+		success, err := handler.(billingv1.BillingService).RecordPaymentReceipt(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*RecordPaymentReceiptResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newRecordPaymentReceiptArgs() interface{} {
+	return &RecordPaymentReceiptArgs{}
+}
+
+func newRecordPaymentReceiptResult() interface{} {
+	return &RecordPaymentReceiptResult{}
+}
+
+type RecordPaymentReceiptArgs struct {
+	Req *v1.RecordPaymentReceiptRequest
+}
+
+func (p *RecordPaymentReceiptArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *RecordPaymentReceiptArgs) Unmarshal(in []byte) error {
+	msg := new(v1.RecordPaymentReceiptRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var RecordPaymentReceiptArgs_Req_DEFAULT *v1.RecordPaymentReceiptRequest
+
+func (p *RecordPaymentReceiptArgs) GetReq() *v1.RecordPaymentReceiptRequest {
+	if !p.IsSetReq() {
+		return RecordPaymentReceiptArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *RecordPaymentReceiptArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *RecordPaymentReceiptArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type RecordPaymentReceiptResult struct {
+	Success *v1.RecordPaymentReceiptResponse
+}
+
+var RecordPaymentReceiptResult_Success_DEFAULT *v1.RecordPaymentReceiptResponse
+
+func (p *RecordPaymentReceiptResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *RecordPaymentReceiptResult) Unmarshal(in []byte) error {
+	msg := new(v1.RecordPaymentReceiptResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *RecordPaymentReceiptResult) GetSuccess() *v1.RecordPaymentReceiptResponse {
+	if !p.IsSetSuccess() {
+		return RecordPaymentReceiptResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *RecordPaymentReceiptResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.RecordPaymentReceiptResponse)
+}
+
+func (p *RecordPaymentReceiptResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *RecordPaymentReceiptResult) GetResult() interface{} {
+	return p.Success
+}
+
+func recordVendorPaymentHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.RecordVendorPaymentRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(billingv1.BillingService).RecordVendorPayment(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *RecordVendorPaymentArgs:
+		success, err := handler.(billingv1.BillingService).RecordVendorPayment(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*RecordVendorPaymentResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newRecordVendorPaymentArgs() interface{} {
+	return &RecordVendorPaymentArgs{}
+}
+
+func newRecordVendorPaymentResult() interface{} {
+	return &RecordVendorPaymentResult{}
+}
+
+type RecordVendorPaymentArgs struct {
+	Req *v1.RecordVendorPaymentRequest
+}
+
+func (p *RecordVendorPaymentArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *RecordVendorPaymentArgs) Unmarshal(in []byte) error {
+	msg := new(v1.RecordVendorPaymentRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var RecordVendorPaymentArgs_Req_DEFAULT *v1.RecordVendorPaymentRequest
+
+func (p *RecordVendorPaymentArgs) GetReq() *v1.RecordVendorPaymentRequest {
+	if !p.IsSetReq() {
+		return RecordVendorPaymentArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *RecordVendorPaymentArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *RecordVendorPaymentArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type RecordVendorPaymentResult struct {
+	Success *v1.RecordVendorPaymentResponse
+}
+
+var RecordVendorPaymentResult_Success_DEFAULT *v1.RecordVendorPaymentResponse
+
+func (p *RecordVendorPaymentResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *RecordVendorPaymentResult) Unmarshal(in []byte) error {
+	msg := new(v1.RecordVendorPaymentResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *RecordVendorPaymentResult) GetSuccess() *v1.RecordVendorPaymentResponse {
+	if !p.IsSetSuccess() {
+		return RecordVendorPaymentResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *RecordVendorPaymentResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.RecordVendorPaymentResponse)
+}
+
+func (p *RecordVendorPaymentResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *RecordVendorPaymentResult) GetResult() interface{} {
+	return p.Success
+}
+
+func submitExpenseClaimHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.SubmitExpenseClaimRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(billingv1.BillingService).SubmitExpenseClaim(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *SubmitExpenseClaimArgs:
+		success, err := handler.(billingv1.BillingService).SubmitExpenseClaim(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*SubmitExpenseClaimResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newSubmitExpenseClaimArgs() interface{} {
+	return &SubmitExpenseClaimArgs{}
+}
+
+func newSubmitExpenseClaimResult() interface{} {
+	return &SubmitExpenseClaimResult{}
+}
+
+type SubmitExpenseClaimArgs struct {
+	Req *v1.SubmitExpenseClaimRequest
+}
+
+func (p *SubmitExpenseClaimArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *SubmitExpenseClaimArgs) Unmarshal(in []byte) error {
+	msg := new(v1.SubmitExpenseClaimRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var SubmitExpenseClaimArgs_Req_DEFAULT *v1.SubmitExpenseClaimRequest
+
+func (p *SubmitExpenseClaimArgs) GetReq() *v1.SubmitExpenseClaimRequest {
+	if !p.IsSetReq() {
+		return SubmitExpenseClaimArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *SubmitExpenseClaimArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *SubmitExpenseClaimArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type SubmitExpenseClaimResult struct {
+	Success *v1.SubmitExpenseClaimResponse
+}
+
+var SubmitExpenseClaimResult_Success_DEFAULT *v1.SubmitExpenseClaimResponse
+
+func (p *SubmitExpenseClaimResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *SubmitExpenseClaimResult) Unmarshal(in []byte) error {
+	msg := new(v1.SubmitExpenseClaimResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *SubmitExpenseClaimResult) GetSuccess() *v1.SubmitExpenseClaimResponse {
+	if !p.IsSetSuccess() {
+		return SubmitExpenseClaimResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *SubmitExpenseClaimResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.SubmitExpenseClaimResponse)
+}
+
+func (p *SubmitExpenseClaimResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *SubmitExpenseClaimResult) GetResult() interface{} {
+	return p.Success
+}
+
+func approveExpenseClaimHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.ApproveExpenseClaimRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(billingv1.BillingService).ApproveExpenseClaim(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *ApproveExpenseClaimArgs:
+		success, err := handler.(billingv1.BillingService).ApproveExpenseClaim(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*ApproveExpenseClaimResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newApproveExpenseClaimArgs() interface{} {
+	return &ApproveExpenseClaimArgs{}
+}
+
+func newApproveExpenseClaimResult() interface{} {
+	return &ApproveExpenseClaimResult{}
+}
+
+type ApproveExpenseClaimArgs struct {
+	Req *v1.ApproveExpenseClaimRequest
+}
+
+func (p *ApproveExpenseClaimArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *ApproveExpenseClaimArgs) Unmarshal(in []byte) error {
+	msg := new(v1.ApproveExpenseClaimRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var ApproveExpenseClaimArgs_Req_DEFAULT *v1.ApproveExpenseClaimRequest
+
+func (p *ApproveExpenseClaimArgs) GetReq() *v1.ApproveExpenseClaimRequest {
+	if !p.IsSetReq() {
+		return ApproveExpenseClaimArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *ApproveExpenseClaimArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *ApproveExpenseClaimArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type ApproveExpenseClaimResult struct {
+	Success *v1.ApproveExpenseClaimResponse
+}
+
+var ApproveExpenseClaimResult_Success_DEFAULT *v1.ApproveExpenseClaimResponse
+
+func (p *ApproveExpenseClaimResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *ApproveExpenseClaimResult) Unmarshal(in []byte) error {
+	msg := new(v1.ApproveExpenseClaimResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *ApproveExpenseClaimResult) GetSuccess() *v1.ApproveExpenseClaimResponse {
+	if !p.IsSetSuccess() {
+		return ApproveExpenseClaimResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *ApproveExpenseClaimResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.ApproveExpenseClaimResponse)
+}
+
+func (p *ApproveExpenseClaimResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ApproveExpenseClaimResult) GetResult() interface{} {
+	return p.Success
+}
+
+func listExpenseClaimsHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.ListExpenseClaimsRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(billingv1.BillingService).ListExpenseClaims(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *ListExpenseClaimsArgs:
+		success, err := handler.(billingv1.BillingService).ListExpenseClaims(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*ListExpenseClaimsResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newListExpenseClaimsArgs() interface{} {
+	return &ListExpenseClaimsArgs{}
+}
+
+func newListExpenseClaimsResult() interface{} {
+	return &ListExpenseClaimsResult{}
+}
+
+type ListExpenseClaimsArgs struct {
+	Req *v1.ListExpenseClaimsRequest
+}
+
+func (p *ListExpenseClaimsArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *ListExpenseClaimsArgs) Unmarshal(in []byte) error {
+	msg := new(v1.ListExpenseClaimsRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var ListExpenseClaimsArgs_Req_DEFAULT *v1.ListExpenseClaimsRequest
+
+func (p *ListExpenseClaimsArgs) GetReq() *v1.ListExpenseClaimsRequest {
+	if !p.IsSetReq() {
+		return ListExpenseClaimsArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *ListExpenseClaimsArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *ListExpenseClaimsArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type ListExpenseClaimsResult struct {
+	Success *v1.ListExpenseClaimsResponse
+}
+
+var ListExpenseClaimsResult_Success_DEFAULT *v1.ListExpenseClaimsResponse
+
+func (p *ListExpenseClaimsResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *ListExpenseClaimsResult) Unmarshal(in []byte) error {
+	msg := new(v1.ListExpenseClaimsResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *ListExpenseClaimsResult) GetSuccess() *v1.ListExpenseClaimsResponse {
+	if !p.IsSetSuccess() {
+		return ListExpenseClaimsResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *ListExpenseClaimsResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.ListExpenseClaimsResponse)
+}
+
+func (p *ListExpenseClaimsResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ListExpenseClaimsResult) GetResult() interface{} {
+	return p.Success
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -599,6 +1425,76 @@ func (p *kClient) CreateReversal(ctx context.Context, Req *v1.CreateReversalRequ
 	_args.Req = Req
 	var _result CreateReversalResult
 	if err = p.c.Call(ctx, "CreateReversal", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListAccounts(ctx context.Context, Req *v1.ListAccountsRequest) (r *v1.ListAccountsResponse, err error) {
+	var _args ListAccountsArgs
+	_args.Req = Req
+	var _result ListAccountsResult
+	if err = p.c.Call(ctx, "ListAccounts", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateAccount(ctx context.Context, Req *v1.CreateAccountRequest) (r *v1.CreateAccountResponse, err error) {
+	var _args CreateAccountArgs
+	_args.Req = Req
+	var _result CreateAccountResult
+	if err = p.c.Call(ctx, "CreateAccount", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RecordPaymentReceipt(ctx context.Context, Req *v1.RecordPaymentReceiptRequest) (r *v1.RecordPaymentReceiptResponse, err error) {
+	var _args RecordPaymentReceiptArgs
+	_args.Req = Req
+	var _result RecordPaymentReceiptResult
+	if err = p.c.Call(ctx, "RecordPaymentReceipt", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) RecordVendorPayment(ctx context.Context, Req *v1.RecordVendorPaymentRequest) (r *v1.RecordVendorPaymentResponse, err error) {
+	var _args RecordVendorPaymentArgs
+	_args.Req = Req
+	var _result RecordVendorPaymentResult
+	if err = p.c.Call(ctx, "RecordVendorPayment", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) SubmitExpenseClaim(ctx context.Context, Req *v1.SubmitExpenseClaimRequest) (r *v1.SubmitExpenseClaimResponse, err error) {
+	var _args SubmitExpenseClaimArgs
+	_args.Req = Req
+	var _result SubmitExpenseClaimResult
+	if err = p.c.Call(ctx, "SubmitExpenseClaim", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ApproveExpenseClaim(ctx context.Context, Req *v1.ApproveExpenseClaimRequest) (r *v1.ApproveExpenseClaimResponse, err error) {
+	var _args ApproveExpenseClaimArgs
+	_args.Req = Req
+	var _result ApproveExpenseClaimResult
+	if err = p.c.Call(ctx, "ApproveExpenseClaim", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListExpenseClaims(ctx context.Context, Req *v1.ListExpenseClaimsRequest) (r *v1.ListExpenseClaimsResponse, err error) {
+	var _args ListExpenseClaimsArgs
+	_args.Req = Req
+	var _result ListExpenseClaimsResult
+	if err = p.c.Call(ctx, "ListExpenseClaims", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

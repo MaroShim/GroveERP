@@ -271,9 +271,840 @@ func (x *CreateReversalResponse) GetErrorMessage() string {
 	return ""
 }
 
+type Account struct {
+	Code      string `protobuf:"bytes,1,opt,name=code" json:"code,omitempty"`
+	Name      string `protobuf:"bytes,2,opt,name=name" json:"name,omitempty"`
+	Type      string `protobuf:"bytes,3,opt,name=type" json:"type,omitempty"` // "ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"
+	Balance   int64  `protobuf:"varint,4,opt,name=balance" json:"balance,omitempty"`
+	Status    string `protobuf:"bytes,5,opt,name=status" json:"status,omitempty"` // "ACTIVE", "INACTIVE"
+	CreatedAt string `protobuf:"bytes,6,opt,name=created_at" json:"created_at,omitempty"`
+	UpdatedAt string `protobuf:"bytes,7,opt,name=updated_at" json:"updated_at,omitempty"`
+}
+
+func (x *Account) Reset() { *x = Account{} }
+
+func (x *Account) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *Account) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *Account) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *Account) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Account) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *Account) GetBalance() int64 {
+	if x != nil {
+		return x.Balance
+	}
+	return 0
+}
+
+func (x *Account) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *Account) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *Account) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+type ListAccountsRequest struct {
+	Limit  int32  `protobuf:"varint,1,opt,name=limit" json:"limit,omitempty"`
+	Offset int32  `protobuf:"varint,2,opt,name=offset" json:"offset,omitempty"`
+	Type   string `protobuf:"bytes,3,opt,name=type" json:"type,omitempty"`
+}
+
+func (x *ListAccountsRequest) Reset() { *x = ListAccountsRequest{} }
+
+func (x *ListAccountsRequest) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *ListAccountsRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *ListAccountsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListAccountsRequest) GetOffset() int32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *ListAccountsRequest) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+type ListAccountsResponse struct {
+	Accounts []*Account `protobuf:"bytes,1,rep,name=accounts" json:"accounts,omitempty"`
+	Total    int64      `protobuf:"varint,2,opt,name=total" json:"total,omitempty"`
+}
+
+func (x *ListAccountsResponse) Reset() { *x = ListAccountsResponse{} }
+
+func (x *ListAccountsResponse) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *ListAccountsResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *ListAccountsResponse) GetAccounts() []*Account {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
+}
+
+func (x *ListAccountsResponse) GetTotal() int64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+type CreateAccountRequest struct {
+	Code     string `protobuf:"bytes,1,opt,name=code" json:"code,omitempty"`
+	Name     string `protobuf:"bytes,2,opt,name=name" json:"name,omitempty"`
+	Type     string `protobuf:"bytes,3,opt,name=type" json:"type,omitempty"`
+	Operator string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *CreateAccountRequest) Reset() { *x = CreateAccountRequest{} }
+
+func (x *CreateAccountRequest) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *CreateAccountRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CreateAccountRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *CreateAccountRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateAccountRequest) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *CreateAccountRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type CreateAccountResponse struct {
+	Account *Account `protobuf:"bytes,1,opt,name=account" json:"account,omitempty"`
+}
+
+func (x *CreateAccountResponse) Reset() { *x = CreateAccountResponse{} }
+
+func (x *CreateAccountResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *CreateAccountResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CreateAccountResponse) GetAccount() *Account {
+	if x != nil {
+		return x.Account
+	}
+	return nil
+}
+
+type PaymentReceipt struct {
+	Id             string `protobuf:"bytes,1,opt,name=id" json:"id,omitempty"`
+	CustomerId     string `protobuf:"bytes,2,opt,name=customer_id" json:"customer_id,omitempty"`
+	InvoiceId      string `protobuf:"bytes,3,opt,name=invoice_id" json:"invoice_id,omitempty"`
+	Amount         int64  `protobuf:"varint,4,opt,name=amount" json:"amount,omitempty"`
+	PaymentMethod  string `protobuf:"bytes,5,opt,name=payment_method" json:"payment_method,omitempty"` // "BANK_TRANSFER", "CARD", "CASH"
+	Reference      string `protobuf:"bytes,6,opt,name=reference" json:"reference,omitempty"`
+	Status         string `protobuf:"bytes,7,opt,name=status" json:"status,omitempty"` // "POSTED"
+	JournalEntryId string `protobuf:"bytes,8,opt,name=journal_entry_id" json:"journal_entry_id,omitempty"`
+	CreatedAt      string `protobuf:"bytes,9,opt,name=created_at" json:"created_at,omitempty"`
+	CreatedBy      string `protobuf:"bytes,10,opt,name=created_by" json:"created_by,omitempty"`
+}
+
+func (x *PaymentReceipt) Reset() { *x = PaymentReceipt{} }
+
+func (x *PaymentReceipt) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *PaymentReceipt) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *PaymentReceipt) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PaymentReceipt) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *PaymentReceipt) GetInvoiceId() string {
+	if x != nil {
+		return x.InvoiceId
+	}
+	return ""
+}
+
+func (x *PaymentReceipt) GetAmount() int64 {
+	if x != nil {
+		return x.Amount
+	}
+	return 0
+}
+
+func (x *PaymentReceipt) GetPaymentMethod() string {
+	if x != nil {
+		return x.PaymentMethod
+	}
+	return ""
+}
+
+func (x *PaymentReceipt) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *PaymentReceipt) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *PaymentReceipt) GetJournalEntryId() string {
+	if x != nil {
+		return x.JournalEntryId
+	}
+	return ""
+}
+
+func (x *PaymentReceipt) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *PaymentReceipt) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+type RecordPaymentReceiptRequest struct {
+	CustomerId    string `protobuf:"bytes,1,opt,name=customer_id" json:"customer_id,omitempty"`
+	InvoiceId     string `protobuf:"bytes,2,opt,name=invoice_id" json:"invoice_id,omitempty"`
+	Amount        int64  `protobuf:"varint,3,opt,name=amount" json:"amount,omitempty"`
+	PaymentMethod string `protobuf:"bytes,4,opt,name=payment_method" json:"payment_method,omitempty"`
+	Reference     string `protobuf:"bytes,5,opt,name=reference" json:"reference,omitempty"`
+	Operator      string `protobuf:"bytes,6,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *RecordPaymentReceiptRequest) Reset() { *x = RecordPaymentReceiptRequest{} }
+
+func (x *RecordPaymentReceiptRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *RecordPaymentReceiptRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *RecordPaymentReceiptRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *RecordPaymentReceiptRequest) GetInvoiceId() string {
+	if x != nil {
+		return x.InvoiceId
+	}
+	return ""
+}
+
+func (x *RecordPaymentReceiptRequest) GetAmount() int64 {
+	if x != nil {
+		return x.Amount
+	}
+	return 0
+}
+
+func (x *RecordPaymentReceiptRequest) GetPaymentMethod() string {
+	if x != nil {
+		return x.PaymentMethod
+	}
+	return ""
+}
+
+func (x *RecordPaymentReceiptRequest) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *RecordPaymentReceiptRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type RecordPaymentReceiptResponse struct {
+	Success        bool            `protobuf:"varint,1,opt,name=success" json:"success,omitempty"`
+	Receipt        *PaymentReceipt `protobuf:"bytes,2,opt,name=receipt" json:"receipt,omitempty"`
+	JournalEntryId string          `protobuf:"bytes,3,opt,name=journal_entry_id" json:"journal_entry_id,omitempty"`
+}
+
+func (x *RecordPaymentReceiptResponse) Reset() { *x = RecordPaymentReceiptResponse{} }
+
+func (x *RecordPaymentReceiptResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *RecordPaymentReceiptResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *RecordPaymentReceiptResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *RecordPaymentReceiptResponse) GetReceipt() *PaymentReceipt {
+	if x != nil {
+		return x.Receipt
+	}
+	return nil
+}
+
+func (x *RecordPaymentReceiptResponse) GetJournalEntryId() string {
+	if x != nil {
+		return x.JournalEntryId
+	}
+	return ""
+}
+
+type VendorPayment struct {
+	Id             string `protobuf:"bytes,1,opt,name=id" json:"id,omitempty"`
+	VendorId       string `protobuf:"bytes,2,opt,name=vendor_id" json:"vendor_id,omitempty"`
+	Amount         int64  `protobuf:"varint,3,opt,name=amount" json:"amount,omitempty"`
+	PaymentMethod  string `protobuf:"bytes,4,opt,name=payment_method" json:"payment_method,omitempty"`
+	Reference      string `protobuf:"bytes,5,opt,name=reference" json:"reference,omitempty"`
+	Status         string `protobuf:"bytes,6,opt,name=status" json:"status,omitempty"` // "POSTED"
+	JournalEntryId string `protobuf:"bytes,7,opt,name=journal_entry_id" json:"journal_entry_id,omitempty"`
+	CreatedAt      string `protobuf:"bytes,8,opt,name=created_at" json:"created_at,omitempty"`
+	CreatedBy      string `protobuf:"bytes,9,opt,name=created_by" json:"created_by,omitempty"`
+}
+
+func (x *VendorPayment) Reset() { *x = VendorPayment{} }
+
+func (x *VendorPayment) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *VendorPayment) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *VendorPayment) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *VendorPayment) GetVendorId() string {
+	if x != nil {
+		return x.VendorId
+	}
+	return ""
+}
+
+func (x *VendorPayment) GetAmount() int64 {
+	if x != nil {
+		return x.Amount
+	}
+	return 0
+}
+
+func (x *VendorPayment) GetPaymentMethod() string {
+	if x != nil {
+		return x.PaymentMethod
+	}
+	return ""
+}
+
+func (x *VendorPayment) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *VendorPayment) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *VendorPayment) GetJournalEntryId() string {
+	if x != nil {
+		return x.JournalEntryId
+	}
+	return ""
+}
+
+func (x *VendorPayment) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *VendorPayment) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+type RecordVendorPaymentRequest struct {
+	VendorId      string `protobuf:"bytes,1,opt,name=vendor_id" json:"vendor_id,omitempty"`
+	Amount        int64  `protobuf:"varint,2,opt,name=amount" json:"amount,omitempty"`
+	PaymentMethod string `protobuf:"bytes,3,opt,name=payment_method" json:"payment_method,omitempty"`
+	Reference     string `protobuf:"bytes,4,opt,name=reference" json:"reference,omitempty"`
+	Operator      string `protobuf:"bytes,5,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *RecordVendorPaymentRequest) Reset() { *x = RecordVendorPaymentRequest{} }
+
+func (x *RecordVendorPaymentRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *RecordVendorPaymentRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *RecordVendorPaymentRequest) GetVendorId() string {
+	if x != nil {
+		return x.VendorId
+	}
+	return ""
+}
+
+func (x *RecordVendorPaymentRequest) GetAmount() int64 {
+	if x != nil {
+		return x.Amount
+	}
+	return 0
+}
+
+func (x *RecordVendorPaymentRequest) GetPaymentMethod() string {
+	if x != nil {
+		return x.PaymentMethod
+	}
+	return ""
+}
+
+func (x *RecordVendorPaymentRequest) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *RecordVendorPaymentRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type RecordVendorPaymentResponse struct {
+	Success        bool           `protobuf:"varint,1,opt,name=success" json:"success,omitempty"`
+	Payment        *VendorPayment `protobuf:"bytes,2,opt,name=payment" json:"payment,omitempty"`
+	JournalEntryId string         `protobuf:"bytes,3,opt,name=journal_entry_id" json:"journal_entry_id,omitempty"`
+}
+
+func (x *RecordVendorPaymentResponse) Reset() { *x = RecordVendorPaymentResponse{} }
+
+func (x *RecordVendorPaymentResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *RecordVendorPaymentResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *RecordVendorPaymentResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *RecordVendorPaymentResponse) GetPayment() *VendorPayment {
+	if x != nil {
+		return x.Payment
+	}
+	return nil
+}
+
+func (x *RecordVendorPaymentResponse) GetJournalEntryId() string {
+	if x != nil {
+		return x.JournalEntryId
+	}
+	return ""
+}
+
+type ExpenseClaim struct {
+	Id             string `protobuf:"bytes,1,opt,name=id" json:"id,omitempty"`
+	EmployeeId     string `protobuf:"bytes,2,opt,name=employee_id" json:"employee_id,omitempty"`
+	AccountCode    string `protobuf:"bytes,3,opt,name=account_code" json:"account_code,omitempty"`
+	Amount         int64  `protobuf:"varint,4,opt,name=amount" json:"amount,omitempty"`
+	Description    string `protobuf:"bytes,5,opt,name=description" json:"description,omitempty"`
+	Status         string `protobuf:"bytes,6,opt,name=status" json:"status,omitempty"` // "PENDING", "APPROVED", "REJECTED"
+	JournalEntryId string `protobuf:"bytes,7,opt,name=journal_entry_id" json:"journal_entry_id,omitempty"`
+	CreatedAt      string `protobuf:"bytes,8,opt,name=created_at" json:"created_at,omitempty"`
+	CreatedBy      string `protobuf:"bytes,9,opt,name=created_by" json:"created_by,omitempty"`
+	UpdatedAt      string `protobuf:"bytes,10,opt,name=updated_at" json:"updated_at,omitempty"`
+	UpdatedBy      string `protobuf:"bytes,11,opt,name=updated_by" json:"updated_by,omitempty"`
+}
+
+func (x *ExpenseClaim) Reset() { *x = ExpenseClaim{} }
+
+func (x *ExpenseClaim) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *ExpenseClaim) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *ExpenseClaim) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ExpenseClaim) GetEmployeeId() string {
+	if x != nil {
+		return x.EmployeeId
+	}
+	return ""
+}
+
+func (x *ExpenseClaim) GetAccountCode() string {
+	if x != nil {
+		return x.AccountCode
+	}
+	return ""
+}
+
+func (x *ExpenseClaim) GetAmount() int64 {
+	if x != nil {
+		return x.Amount
+	}
+	return 0
+}
+
+func (x *ExpenseClaim) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *ExpenseClaim) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ExpenseClaim) GetJournalEntryId() string {
+	if x != nil {
+		return x.JournalEntryId
+	}
+	return ""
+}
+
+func (x *ExpenseClaim) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *ExpenseClaim) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *ExpenseClaim) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *ExpenseClaim) GetUpdatedBy() string {
+	if x != nil {
+		return x.UpdatedBy
+	}
+	return ""
+}
+
+type SubmitExpenseClaimRequest struct {
+	EmployeeId  string `protobuf:"bytes,1,opt,name=employee_id" json:"employee_id,omitempty"`
+	AccountCode string `protobuf:"bytes,2,opt,name=account_code" json:"account_code,omitempty"`
+	Amount      int64  `protobuf:"varint,3,opt,name=amount" json:"amount,omitempty"`
+	Description string `protobuf:"bytes,4,opt,name=description" json:"description,omitempty"`
+	Operator    string `protobuf:"bytes,5,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *SubmitExpenseClaimRequest) Reset() { *x = SubmitExpenseClaimRequest{} }
+
+func (x *SubmitExpenseClaimRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *SubmitExpenseClaimRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *SubmitExpenseClaimRequest) GetEmployeeId() string {
+	if x != nil {
+		return x.EmployeeId
+	}
+	return ""
+}
+
+func (x *SubmitExpenseClaimRequest) GetAccountCode() string {
+	if x != nil {
+		return x.AccountCode
+	}
+	return ""
+}
+
+func (x *SubmitExpenseClaimRequest) GetAmount() int64 {
+	if x != nil {
+		return x.Amount
+	}
+	return 0
+}
+
+func (x *SubmitExpenseClaimRequest) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *SubmitExpenseClaimRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type SubmitExpenseClaimResponse struct {
+	Claim *ExpenseClaim `protobuf:"bytes,1,opt,name=claim" json:"claim,omitempty"`
+}
+
+func (x *SubmitExpenseClaimResponse) Reset() { *x = SubmitExpenseClaimResponse{} }
+
+func (x *SubmitExpenseClaimResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *SubmitExpenseClaimResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *SubmitExpenseClaimResponse) GetClaim() *ExpenseClaim {
+	if x != nil {
+		return x.Claim
+	}
+	return nil
+}
+
+type ApproveExpenseClaimRequest struct {
+	Id       string `protobuf:"bytes,1,opt,name=id" json:"id,omitempty"`
+	Operator string `protobuf:"bytes,2,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *ApproveExpenseClaimRequest) Reset() { *x = ApproveExpenseClaimRequest{} }
+
+func (x *ApproveExpenseClaimRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *ApproveExpenseClaimRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *ApproveExpenseClaimRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ApproveExpenseClaimRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type ApproveExpenseClaimResponse struct {
+	Success        bool          `protobuf:"varint,1,opt,name=success" json:"success,omitempty"`
+	Claim          *ExpenseClaim `protobuf:"bytes,2,opt,name=claim" json:"claim,omitempty"`
+	JournalEntryId string        `protobuf:"bytes,3,opt,name=journal_entry_id" json:"journal_entry_id,omitempty"`
+}
+
+func (x *ApproveExpenseClaimResponse) Reset() { *x = ApproveExpenseClaimResponse{} }
+
+func (x *ApproveExpenseClaimResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *ApproveExpenseClaimResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *ApproveExpenseClaimResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *ApproveExpenseClaimResponse) GetClaim() *ExpenseClaim {
+	if x != nil {
+		return x.Claim
+	}
+	return nil
+}
+
+func (x *ApproveExpenseClaimResponse) GetJournalEntryId() string {
+	if x != nil {
+		return x.JournalEntryId
+	}
+	return ""
+}
+
+type ListExpenseClaimsRequest struct {
+	Limit  int32  `protobuf:"varint,1,opt,name=limit" json:"limit,omitempty"`
+	Offset int32  `protobuf:"varint,2,opt,name=offset" json:"offset,omitempty"`
+	Status string `protobuf:"bytes,3,opt,name=status" json:"status,omitempty"`
+}
+
+func (x *ListExpenseClaimsRequest) Reset() { *x = ListExpenseClaimsRequest{} }
+
+func (x *ListExpenseClaimsRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *ListExpenseClaimsRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *ListExpenseClaimsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListExpenseClaimsRequest) GetOffset() int32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *ListExpenseClaimsRequest) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+type ListExpenseClaimsResponse struct {
+	Claims []*ExpenseClaim `protobuf:"bytes,1,rep,name=claims" json:"claims,omitempty"`
+	Total  int64           `protobuf:"varint,2,opt,name=total" json:"total,omitempty"`
+}
+
+func (x *ListExpenseClaimsResponse) Reset() { *x = ListExpenseClaimsResponse{} }
+
+func (x *ListExpenseClaimsResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *ListExpenseClaimsResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *ListExpenseClaimsResponse) GetClaims() []*ExpenseClaim {
+	if x != nil {
+		return x.Claims
+	}
+	return nil
+}
+
+func (x *ListExpenseClaimsResponse) GetTotal() int64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
 type BillingService interface {
 	CreateInvoice(ctx context.Context, req *CreateInvoiceRequest) (res *CreateInvoiceResponse, err error)
 	GetInvoice(ctx context.Context, req *GetInvoiceRequest) (res *GetInvoiceResponse, err error)
 	ListInvoices(ctx context.Context, req *ListInvoicesRequest) (res *ListInvoicesResponse, err error)
 	CreateReversal(ctx context.Context, req *CreateReversalRequest) (res *CreateReversalResponse, err error)
+	ListAccounts(ctx context.Context, req *ListAccountsRequest) (res *ListAccountsResponse, err error)
+	CreateAccount(ctx context.Context, req *CreateAccountRequest) (res *CreateAccountResponse, err error)
+	RecordPaymentReceipt(ctx context.Context, req *RecordPaymentReceiptRequest) (res *RecordPaymentReceiptResponse, err error)
+	RecordVendorPayment(ctx context.Context, req *RecordVendorPaymentRequest) (res *RecordVendorPaymentResponse, err error)
+	SubmitExpenseClaim(ctx context.Context, req *SubmitExpenseClaimRequest) (res *SubmitExpenseClaimResponse, err error)
+	ApproveExpenseClaim(ctx context.Context, req *ApproveExpenseClaimRequest) (res *ApproveExpenseClaimResponse, err error)
+	ListExpenseClaims(ctx context.Context, req *ListExpenseClaimsRequest) (res *ListExpenseClaimsResponse, err error)
 }

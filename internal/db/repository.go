@@ -134,6 +134,27 @@ type CustomerRepository interface {
 	AdjustBalance(ctx context.Context, id string, deltaAmount int64, updatedBy string) (*Customer, error)
 }
 
+// FinanceRepository defines operations for chart of accounts, AR cash receipts, AP payments, and expense claims.
+type FinanceRepository interface {
+	GetAccount(ctx context.Context, code string) (*Account, error)
+	ListAccounts(ctx context.Context, accountType string, limit, offset int32) ([]*Account, int64, error)
+	CreateAccount(ctx context.Context, account *Account) error
+	AdjustAccountBalance(ctx context.Context, code string, delta int64, updatedBy string) (*Account, error)
+
+	CreatePaymentReceipt(ctx context.Context, receipt *PaymentReceipt) error
+	GetPaymentReceipt(ctx context.Context, id string) (*PaymentReceipt, error)
+	ListPaymentReceipts(ctx context.Context, limit, offset int32) ([]*PaymentReceipt, error)
+
+	CreateVendorPayment(ctx context.Context, payment *VendorPayment) error
+	GetVendorPayment(ctx context.Context, id string) (*VendorPayment, error)
+	ListVendorPayments(ctx context.Context, limit, offset int32) ([]*VendorPayment, error)
+
+	CreateExpenseClaim(ctx context.Context, claim *ExpenseClaim) error
+	GetExpenseClaim(ctx context.Context, id string) (*ExpenseClaim, error)
+	UpdateExpenseClaimStatus(ctx context.Context, id, status, journalEntryID, updatedBy string) (*ExpenseClaim, error)
+	ListExpenseClaims(ctx context.Context, status string, limit, offset int32) ([]*ExpenseClaim, int64, error)
+}
+
 // RepositoryRegistry aggregates all domain repository interfaces (SSOT).
 type RepositoryRegistry interface {
 	Items() ItemRepository
@@ -142,6 +163,7 @@ type RepositoryRegistry interface {
 	Warehouses() WarehouseRepository
 	Orders() OrderRepository
 	Billing() BillingRepository
+	Finance() FinanceRepository
 	Customers() CustomerRepository
 	Outbox() OutboxRepository
 	Close() error

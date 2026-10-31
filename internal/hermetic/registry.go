@@ -18,6 +18,7 @@ type MemoryRegistry struct {
 	warehouses   *memoryWarehouseRepo
 	orders       *memoryOrderRepo
 	billing      *memoryBillingRepo
+	finance      *memoryFinanceRepo
 	customers    *memoryCustomerRepo
 	outbox       *memoryOutboxRepo
 	dlq          *event.MemoryDLQManager
@@ -49,6 +50,27 @@ func NewMemoryRegistry() *MemoryRegistry {
 	whRepo.data[defWH.ID] = defWH
 	whRepo.byCode[defWH.Code] = defWH
 
+	finRepo := &memoryFinanceRepo{
+		accounts: make(map[string]*db.Account),
+		receipts: make(map[string]*db.PaymentReceipt),
+		payments: make(map[string]*db.VendorPayment),
+		claims:   make(map[string]*db.ExpenseClaim),
+	}
+	// Seed standard Chart of Accounts
+	now := time.Now()
+	defaultAccounts := []*db.Account{
+		{Code: "1001", Name: "보통예금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "1100", Name: "외상매출금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "2100", Name: "외상매입금", Type: "LIABILITY", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "4001", Name: "상품매출", Type: "REVENUE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "5001", Name: "매출원가", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "6001", Name: "여비교통비", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "6002", Name: "복리후생비", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+	}
+	for _, acc := range defaultAccounts {
+		finRepo.accounts[acc.Code] = acc
+	}
+
 	return &MemoryRegistry{
 		items:       &memoryItemRepo{data: make(map[string]*db.Item)},
 		inventories: inv,
@@ -66,6 +88,7 @@ func NewMemoryRegistry() *MemoryRegistry {
 			journals: make(map[string]*db.JournalEntry),
 			lines:    make(map[string][]*db.JournalLine),
 		},
+		finance: finRepo,
 		customers: &memoryCustomerRepo{
 			data:    make(map[string]*db.Customer),
 			byTaxID: make(map[string]*db.Customer),
@@ -81,6 +104,7 @@ func (r *MemoryRegistry) InventoryTransactions() db.InventoryTransactionReposito
 func (r *MemoryRegistry) Warehouses() db.WarehouseRepository                       { return r.warehouses }
 func (r *MemoryRegistry) Orders() db.OrderRepository                               { return r.orders }
 func (r *MemoryRegistry) Billing() db.BillingRepository                             { return r.billing }
+func (r *MemoryRegistry) Finance() db.FinanceRepository                             { return r.finance }
 func (r *MemoryRegistry) Customers() db.CustomerRepository                         { return r.customers }
 func (r *MemoryRegistry) Outbox() db.OutboxRepository                               { return r.outbox }
 func (r *MemoryRegistry) DLQ() *event.MemoryDLQManager                             { return r.dlq }
@@ -798,3 +822,237 @@ func (r *memoryWarehouseRepo) Create(ctx context.Context, warehouse *db.Warehous
 	r.byCode[warehouse.Code] = &cp
 	return nil
 }
+
+// --- In-Memory Finance ---
+
+type memoryFinanceRepo struct {
+	mu       sync.RWMutex
+	accounts map[string]*db.Account
+	receipts map[string]*db.PaymentReceipt
+	payments map[string]*db.VendorPayment
+	claims   map[string]*db.ExpenseClaim
+}
+
+func (r *memoryFinanceRepo) GetAccount(ctx context.Context, code string) (*db.Account, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	acc, ok := r.accounts[code]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *acc
+	return &cp, nil
+}
+
+func (r *memoryFinanceRepo) ListAccounts(ctx context.Context, accountType string, limit, offset int32) ([]*db.Account, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var filtered []*db.Account
+	for _, acc := range r.accounts {
+		if accountType == "" || acc.Type == accountType {
+			cp := *acc
+			filtered = append(filtered, &cp)
+		}
+	}
+	total := int64(len(filtered))
+	start := int(offset)
+	if start > len(filtered) {
+		start = len(filtered)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(filtered) {
+		end = len(filtered)
+	}
+	return filtered[start:end], total, nil
+}
+
+func (r *memoryFinanceRepo) CreateAccount(ctx context.Context, account *db.Account) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.accounts[account.Code]; ok {
+		return db.ErrDuplicateKey
+	}
+	now := time.Now()
+	account.CreatedAt = now
+	account.UpdatedAt = now
+	if account.Status == "" {
+		account.Status = "ACTIVE"
+	}
+	cp := *account
+	r.accounts[account.Code] = &cp
+	return nil
+}
+
+func (r *memoryFinanceRepo) AdjustAccountBalance(ctx context.Context, code string, delta int64, updatedBy string) (*db.Account, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	acc, ok := r.accounts[code]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	acc.Balance += delta
+	acc.UpdatedAt = time.Now()
+	acc.UpdatedBy = updatedBy
+	cp := *acc
+	return &cp, nil
+}
+
+func (r *memoryFinanceRepo) CreatePaymentReceipt(ctx context.Context, receipt *db.PaymentReceipt) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.receipts[receipt.ID]; ok {
+		return db.ErrDuplicateKey
+	}
+	now := time.Now()
+	receipt.CreatedAt = now
+	receipt.UpdatedAt = now
+	if receipt.Status == "" {
+		receipt.Status = "POSTED"
+	}
+	cp := *receipt
+	r.receipts[receipt.ID] = &cp
+	return nil
+}
+
+func (r *memoryFinanceRepo) GetPaymentReceipt(ctx context.Context, id string) (*db.PaymentReceipt, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	rcpt, ok := r.receipts[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *rcpt
+	return &cp, nil
+}
+
+func (r *memoryFinanceRepo) ListPaymentReceipts(ctx context.Context, limit, offset int32) ([]*db.PaymentReceipt, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	res := make([]*db.PaymentReceipt, 0, len(r.receipts))
+	for _, rcpt := range r.receipts {
+		cp := *rcpt
+		res = append(res, &cp)
+	}
+	start := int(offset)
+	if start > len(res) {
+		start = len(res)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(res) {
+		end = len(res)
+	}
+	return res[start:end], nil
+}
+
+func (r *memoryFinanceRepo) CreateVendorPayment(ctx context.Context, payment *db.VendorPayment) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.payments[payment.ID]; ok {
+		return db.ErrDuplicateKey
+	}
+	now := time.Now()
+	payment.CreatedAt = now
+	payment.UpdatedAt = now
+	if payment.Status == "" {
+		payment.Status = "POSTED"
+	}
+	cp := *payment
+	r.payments[payment.ID] = &cp
+	return nil
+}
+
+func (r *memoryFinanceRepo) GetVendorPayment(ctx context.Context, id string) (*db.VendorPayment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	pmt, ok := r.payments[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *pmt
+	return &cp, nil
+}
+
+func (r *memoryFinanceRepo) ListVendorPayments(ctx context.Context, limit, offset int32) ([]*db.VendorPayment, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	res := make([]*db.VendorPayment, 0, len(r.payments))
+	for _, pmt := range r.payments {
+		cp := *pmt
+		res = append(res, &cp)
+	}
+	start := int(offset)
+	if start > len(res) {
+		start = len(res)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(res) {
+		end = len(res)
+	}
+	return res[start:end], nil
+}
+
+func (r *memoryFinanceRepo) CreateExpenseClaim(ctx context.Context, claim *db.ExpenseClaim) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.claims[claim.ID]; ok {
+		return db.ErrDuplicateKey
+	}
+	now := time.Now()
+	claim.CreatedAt = now
+	claim.UpdatedAt = now
+	if claim.Status == "" {
+		claim.Status = "PENDING"
+	}
+	cp := *claim
+	r.claims[claim.ID] = &cp
+	return nil
+}
+
+func (r *memoryFinanceRepo) GetExpenseClaim(ctx context.Context, id string) (*db.ExpenseClaim, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	claim, ok := r.claims[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *claim
+	return &cp, nil
+}
+
+func (r *memoryFinanceRepo) UpdateExpenseClaimStatus(ctx context.Context, id, status, journalEntryID, updatedBy string) (*db.ExpenseClaim, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	claim, ok := r.claims[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	claim.Status = status
+	claim.JournalEntryID = journalEntryID
+	claim.UpdatedAt = time.Now()
+	claim.UpdatedBy = updatedBy
+	cp := *claim
+	return &cp, nil
+}
+
+func (r *memoryFinanceRepo) ListExpenseClaims(ctx context.Context, status string, limit, offset int32) ([]*db.ExpenseClaim, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var filtered []*db.ExpenseClaim
+	for _, claim := range r.claims {
+		if status == "" || claim.Status == status {
+			cp := *claim
+			filtered = append(filtered, &cp)
+		}
+	}
+	total := int64(len(filtered))
+	start := int(offset)
+	if start > len(filtered) {
+		start = len(filtered)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(filtered) {
+		end = len(filtered)
+	}
+	return filtered[start:end], total, nil
+}
+

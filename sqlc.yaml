@@ -7,6 +7,7 @@ sql:
       - "internal/db/migrations/postgres/00003_outbox_partial_index.sql"
       - "internal/db/migrations/postgres/00006_customers_and_credit.sql"
       - "internal/db/migrations/postgres/00007_warehouses_and_safety_stock.sql"
+      - "internal/db/migrations/postgres/00008_finance_and_coa.sql"
     queries: "internal/db/queries/postgres"
     gen:
       go:
@@ -25,6 +26,7 @@ sql:
       - "internal/db/migrations/mariadb/00003_outbox_partial_index.sql"
       - "internal/db/migrations/mariadb/00006_customers_and_credit.sql"
       - "internal/db/migrations/mariadb/00007_warehouses_and_safety_stock.sql"
+      - "internal/db/migrations/mariadb/00008_finance_and_coa.sql"
     queries: "internal/db/queries/mariadb"
     gen:
       go:

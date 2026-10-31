@@ -189,6 +189,27 @@ func (m *mockBillBridge) ListInvoices(ctx context.Context, req *billingv1.ListIn
 func (m *mockBillBridge) CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error) {
 	return &billingv1.CreateReversalResponse{Success: true}, nil
 }
+func (m *mockBillBridge) ListAccounts(ctx context.Context, req *billingv1.ListAccountsRequest) (*billingv1.ListAccountsResponse, error) {
+	return nil, nil
+}
+func (m *mockBillBridge) CreateAccount(ctx context.Context, req *billingv1.CreateAccountRequest) (*billingv1.CreateAccountResponse, error) {
+	return nil, nil
+}
+func (m *mockBillBridge) RecordPaymentReceipt(ctx context.Context, req *billingv1.RecordPaymentReceiptRequest) (*billingv1.RecordPaymentReceiptResponse, error) {
+	return nil, nil
+}
+func (m *mockBillBridge) RecordVendorPayment(ctx context.Context, req *billingv1.RecordVendorPaymentRequest) (*billingv1.RecordVendorPaymentResponse, error) {
+	return nil, nil
+}
+func (m *mockBillBridge) SubmitExpenseClaim(ctx context.Context, req *billingv1.SubmitExpenseClaimRequest) (*billingv1.SubmitExpenseClaimResponse, error) {
+	return nil, nil
+}
+func (m *mockBillBridge) ApproveExpenseClaim(ctx context.Context, req *billingv1.ApproveExpenseClaimRequest) (*billingv1.ApproveExpenseClaimResponse, error) {
+	return nil, nil
+}
+func (m *mockBillBridge) ListExpenseClaims(ctx context.Context, req *billingv1.ListExpenseClaimsRequest) (*billingv1.ListExpenseClaimsResponse, error) {
+	return nil, nil
+}
 
 
 func TestOrderFulfillmentConsumer_HandleMessage_Hermetic(t *testing.T) {

@@ -326,7 +326,19 @@ func (m *billingModule) Name() string        { return "billing" }
 func (m *billingModule) DefaultPort() string { return "8884" }
 
 func (m *billingModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
-	m.svc = billing.NewService(billing.WithRepository(deps.Repo.Billing()))
+	var opts []billing.ServiceOption
+	if deps.Repo != nil {
+		if deps.Repo.Billing() != nil {
+			opts = append(opts, billing.WithRepository(deps.Repo.Billing()))
+		}
+		if deps.Repo.Finance() != nil {
+			opts = append(opts, billing.WithFinanceRepo(deps.Repo.Finance()))
+		}
+		if deps.Repo.Customers() != nil {
+			opts = append(opts, billing.WithCustomerRepo(deps.Repo.Customers()))
+		}
+	}
+	m.svc = billing.NewService(opts...)
 	cfg.LocalBilling = m.svc
 	return nil
 }
@@ -379,13 +391,40 @@ func (m *billingModule) RunRPCServer(ctx context.Context, deps Dependencies, srv
 	}
 	defer stopWorkers()
 
-	svc := billing.NewService(billing.WithRepository(deps.Repo.Billing()))
+	var opts []billing.ServiceOption
+	if deps.Repo != nil {
+		if deps.Repo.Billing() != nil {
+			opts = append(opts, billing.WithRepository(deps.Repo.Billing()))
+		}
+		if deps.Repo.Finance() != nil {
+			opts = append(opts, billing.WithFinanceRepo(deps.Repo.Finance()))
+		}
+		if deps.Repo.Customers() != nil {
+			opts = append(opts, billing.WithCustomerRepo(deps.Repo.Customers()))
+		}
+	}
+	svc := billing.NewService(opts...)
 	svr := billingv1.NewServer(svc, srvCfg.Options...)
 	fmt.Printf("[Kitex BillingService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
 	return svr.Run()
 }
 
-func (m *billingModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+func (m *billingModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
+	if b == nil || b.Billing() == nil {
+		return
+	}
+	finHandler := handler.NewFinanceHandler(b.Billing())
+	api := h.Group("/api/finance")
+	{
+		api.GET("/accounts", finHandler.ListAccounts)
+		api.POST("/accounts", middleware.RequireRole(auth.RoleOperator), finHandler.CreateAccount)
+		api.POST("/receipts", middleware.RequireRole(auth.RoleOperator), finHandler.RecordPaymentReceipt)
+		api.POST("/payments", middleware.RequireRole(auth.RoleOperator), finHandler.RecordVendorPayment)
+		api.POST("/expenses", finHandler.SubmitExpenseClaim)
+		api.POST("/expenses/:id/approve", middleware.RequireRole(auth.RoleOperator), finHandler.ApproveExpenseClaim)
+		api.GET("/expenses", finHandler.ListExpenseClaims)
+	}
+}
 
 // 5. Customer Module
 type customerModule struct {

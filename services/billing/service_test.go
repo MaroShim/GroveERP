@@ -239,3 +239,100 @@ func TestBillingService_ReversalJournalEntry(t *testing.T) {
 		t.Errorf("expected net zero balance, got netAR=%d netRev=%d", netAR, netRev)
 	}
 }
+
+func TestBillingService_FinanceOperations(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	svc := NewService()
+
+	// 1. Chart of Accounts: list seeded accounts and create custom account
+	accList, err := svc.ListAccounts(ctx, &billingv1.ListAccountsRequest{})
+	if err != nil {
+		t.Fatalf("failed to list accounts: %v", err)
+	}
+	if accList.Total < 7 {
+		t.Fatalf("expected at least 7 seeded accounts, got %d", accList.Total)
+	}
+
+	createAccRes, err := svc.CreateAccount(ctx, &billingv1.CreateAccountRequest{
+		Code:     "7001",
+		Name:     "이자수익",
+		Type:     "REVENUE",
+		Operator: "admin",
+	})
+	if err != nil {
+		t.Fatalf("failed to create account: %v", err)
+	}
+	if createAccRes.Account.Code != "7001" {
+		t.Errorf("unexpected account code: %s", createAccRes.Account.Code)
+	}
+
+	// 2. Record Payment Receipt (AR Cash Collection)
+	rcptRes, err := svc.RecordPaymentReceipt(ctx, &billingv1.RecordPaymentReceiptRequest{
+		CustomerId:    "cust_fin_01",
+		InvoiceId:     "inv_fin_01",
+		Amount:        100000,
+		PaymentMethod: "BANK_TRANSFER",
+		Reference:     "Direct Deposit",
+		Operator:      "cashier",
+	})
+	if err != nil {
+		t.Fatalf("failed to record payment receipt: %v", err)
+	}
+	if !rcptRes.Success || rcptRes.Receipt == nil || rcptRes.JournalEntryId == "" {
+		t.Fatalf("unexpected payment receipt response: %+v", rcptRes)
+	}
+
+	// 3. Record Vendor Payment (AP Disbursement)
+	pmtRes, err := svc.RecordVendorPayment(ctx, &billingv1.RecordVendorPaymentRequest{
+		VendorId:      "vnd_01",
+		Amount:        50000,
+		PaymentMethod: "BANK_TRANSFER",
+		Reference:     "Office Supplies Payment",
+		Operator:      "ap_clerk",
+	})
+	if err != nil {
+		t.Fatalf("failed to record vendor payment: %v", err)
+	}
+	if !pmtRes.Success || pmtRes.Payment == nil || pmtRes.JournalEntryId == "" {
+		t.Fatalf("unexpected vendor payment response: %+v", pmtRes)
+	}
+
+	// 4. Submit and Approve Expense Claim
+	claimRes, err := svc.SubmitExpenseClaim(ctx, &billingv1.SubmitExpenseClaimRequest{
+		EmployeeId:  "emp_01",
+		AccountCode: "6001", // 여비교통비
+		Amount:      45000,
+		Description: "Taxi fare for client meeting",
+		Operator:    "emp_01",
+	})
+	if err != nil {
+		t.Fatalf("failed to submit expense claim: %v", err)
+	}
+	if claimRes.Claim.Status != "PENDING" {
+		t.Errorf("expected claim status PENDING, got %s", claimRes.Claim.Status)
+	}
+
+	// List pending claims
+	listClaimsRes, err := svc.ListExpenseClaims(ctx, &billingv1.ListExpenseClaimsRequest{Status: "PENDING"})
+	if err != nil {
+		t.Fatalf("failed to list expense claims: %v", err)
+	}
+	if listClaimsRes.Total != 1 {
+		t.Errorf("expected 1 pending claim, got %d", listClaimsRes.Total)
+	}
+
+	// Approve expense claim
+	apprRes, err := svc.ApproveExpenseClaim(ctx, &billingv1.ApproveExpenseClaimRequest{
+		Id:       claimRes.Claim.Id,
+		Operator: "manager",
+	})
+	if err != nil {
+		t.Fatalf("failed to approve expense claim: %v", err)
+	}
+	if !apprRes.Success || apprRes.Claim.Status != "APPROVED" || apprRes.JournalEntryId == "" {
+		t.Fatalf("unexpected approve claim response: %+v", apprRes)
+	}
+}
+

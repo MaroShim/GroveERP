@@ -58,6 +58,13 @@ type BillingBridge interface {
 	GetInvoice(ctx context.Context, req *billingv1.GetInvoiceRequest) (*billingv1.GetInvoiceResponse, error)
 	ListInvoices(ctx context.Context, req *billingv1.ListInvoicesRequest) (*billingv1.ListInvoicesResponse, error)
 	CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error)
+	ListAccounts(ctx context.Context, req *billingv1.ListAccountsRequest) (*billingv1.ListAccountsResponse, error)
+	CreateAccount(ctx context.Context, req *billingv1.CreateAccountRequest) (*billingv1.CreateAccountResponse, error)
+	RecordPaymentReceipt(ctx context.Context, req *billingv1.RecordPaymentReceiptRequest) (*billingv1.RecordPaymentReceiptResponse, error)
+	RecordVendorPayment(ctx context.Context, req *billingv1.RecordVendorPaymentRequest) (*billingv1.RecordVendorPaymentResponse, error)
+	SubmitExpenseClaim(ctx context.Context, req *billingv1.SubmitExpenseClaimRequest) (*billingv1.SubmitExpenseClaimResponse, error)
+	ApproveExpenseClaim(ctx context.Context, req *billingv1.ApproveExpenseClaimRequest) (*billingv1.ApproveExpenseClaimResponse, error)
+	ListExpenseClaims(ctx context.Context, req *billingv1.ListExpenseClaimsRequest) (*billingv1.ListExpenseClaimsResponse, error)
 }
 
 // CustomerBridge abstracts in-memory vs Kitex RPC calls for customer/CRM domain.
@@ -274,6 +281,27 @@ func (b *localBillingBridge) ListInvoices(ctx context.Context, req *billingv1.Li
 func (b *localBillingBridge) CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error) {
 	return b.svc.CreateReversal(ctx, req)
 }
+func (b *localBillingBridge) ListAccounts(ctx context.Context, req *billingv1.ListAccountsRequest) (*billingv1.ListAccountsResponse, error) {
+	return b.svc.ListAccounts(ctx, req)
+}
+func (b *localBillingBridge) CreateAccount(ctx context.Context, req *billingv1.CreateAccountRequest) (*billingv1.CreateAccountResponse, error) {
+	return b.svc.CreateAccount(ctx, req)
+}
+func (b *localBillingBridge) RecordPaymentReceipt(ctx context.Context, req *billingv1.RecordPaymentReceiptRequest) (*billingv1.RecordPaymentReceiptResponse, error) {
+	return b.svc.RecordPaymentReceipt(ctx, req)
+}
+func (b *localBillingBridge) RecordVendorPayment(ctx context.Context, req *billingv1.RecordVendorPaymentRequest) (*billingv1.RecordVendorPaymentResponse, error) {
+	return b.svc.RecordVendorPayment(ctx, req)
+}
+func (b *localBillingBridge) SubmitExpenseClaim(ctx context.Context, req *billingv1.SubmitExpenseClaimRequest) (*billingv1.SubmitExpenseClaimResponse, error) {
+	return b.svc.SubmitExpenseClaim(ctx, req)
+}
+func (b *localBillingBridge) ApproveExpenseClaim(ctx context.Context, req *billingv1.ApproveExpenseClaimRequest) (*billingv1.ApproveExpenseClaimResponse, error) {
+	return b.svc.ApproveExpenseClaim(ctx, req)
+}
+func (b *localBillingBridge) ListExpenseClaims(ctx context.Context, req *billingv1.ListExpenseClaimsRequest) (*billingv1.ListExpenseClaimsResponse, error) {
+	return b.svc.ListExpenseClaims(ctx, req)
+}
 
 
 // --- Remote Implementations (Kitex RPC Distributed) ---
@@ -351,6 +379,27 @@ func (b *remoteBillingBridge) ListInvoices(ctx context.Context, req *billingv1.L
 }
 func (b *remoteBillingBridge) CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error) {
 	return b.cli.CreateReversal(ctx, req)
+}
+func (b *remoteBillingBridge) ListAccounts(ctx context.Context, req *billingv1.ListAccountsRequest) (*billingv1.ListAccountsResponse, error) {
+	return b.cli.ListAccounts(ctx, req)
+}
+func (b *remoteBillingBridge) CreateAccount(ctx context.Context, req *billingv1.CreateAccountRequest) (*billingv1.CreateAccountResponse, error) {
+	return b.cli.CreateAccount(ctx, req)
+}
+func (b *remoteBillingBridge) RecordPaymentReceipt(ctx context.Context, req *billingv1.RecordPaymentReceiptRequest) (*billingv1.RecordPaymentReceiptResponse, error) {
+	return b.cli.RecordPaymentReceipt(ctx, req)
+}
+func (b *remoteBillingBridge) RecordVendorPayment(ctx context.Context, req *billingv1.RecordVendorPaymentRequest) (*billingv1.RecordVendorPaymentResponse, error) {
+	return b.cli.RecordVendorPayment(ctx, req)
+}
+func (b *remoteBillingBridge) SubmitExpenseClaim(ctx context.Context, req *billingv1.SubmitExpenseClaimRequest) (*billingv1.SubmitExpenseClaimResponse, error) {
+	return b.cli.SubmitExpenseClaim(ctx, req)
+}
+func (b *remoteBillingBridge) ApproveExpenseClaim(ctx context.Context, req *billingv1.ApproveExpenseClaimRequest) (*billingv1.ApproveExpenseClaimResponse, error) {
+	return b.cli.ApproveExpenseClaim(ctx, req)
+}
+func (b *remoteBillingBridge) ListExpenseClaims(ctx context.Context, req *billingv1.ListExpenseClaimsRequest) (*billingv1.ListExpenseClaimsResponse, error) {
+	return b.cli.ListExpenseClaims(ctx, req)
 }
 
 type localCustomerBridge struct{ svc customerv1.CustomerService }

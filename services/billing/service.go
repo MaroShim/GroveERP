@@ -20,11 +20,17 @@ var (
 // Service implements BillingService for Kitex and gRPC.
 type Service struct {
 	billingv1.UnimplementedBillingServiceServer
-	repo     db.BillingRepository
-	mu       sync.RWMutex
-	invoices map[string]*billingv1.Invoice
-	byIK     map[string]string            // IdempotencyKey -> invoice_id (fallback)
-	journals map[string]*db.JournalEntry  // JournalID -> JournalEntry (fallback)
+	repo         db.BillingRepository
+	financeRepo  db.FinanceRepository
+	customerRepo db.CustomerRepository
+	mu           sync.RWMutex
+	invoices     map[string]*billingv1.Invoice
+	byIK         map[string]string            // IdempotencyKey -> invoice_id (fallback)
+	journals     map[string]*db.JournalEntry  // JournalID -> JournalEntry (fallback)
+	accounts     map[string]*billingv1.Account
+	receipts     map[string]*billingv1.PaymentReceipt
+	payments     map[string]*billingv1.VendorPayment
+	claims       map[string]*billingv1.ExpenseClaim
 }
 
 // ServiceOption configures Billing domain service.
@@ -37,12 +43,43 @@ func WithRepository(repo db.BillingRepository) ServiceOption {
 	}
 }
 
+// WithFinanceRepo binds a persistent RDBMS Finance repository.
+func WithFinanceRepo(repo db.FinanceRepository) ServiceOption {
+	return func(s *Service) {
+		s.financeRepo = repo
+	}
+}
+
+// WithCustomerRepo binds a persistent RDBMS Customer repository.
+func WithCustomerRepo(repo db.CustomerRepository) ServiceOption {
+	return func(s *Service) {
+		s.customerRepo = repo
+	}
+}
+
 // NewService creates a new Billing domain service instance.
 func NewService(opts ...ServiceOption) *Service {
 	s := &Service{
 		invoices: make(map[string]*billingv1.Invoice),
 		byIK:     make(map[string]string),
 		journals: make(map[string]*db.JournalEntry),
+		accounts: make(map[string]*billingv1.Account),
+		receipts: make(map[string]*billingv1.PaymentReceipt),
+		payments: make(map[string]*billingv1.VendorPayment),
+		claims:   make(map[string]*billingv1.ExpenseClaim),
+	}
+	now := time.Now().Format(time.RFC3339)
+	defaultAccounts := []*billingv1.Account{
+		{Code: "1001", Name: "보통예금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now},
+		{Code: "1100", Name: "외상매출금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now},
+		{Code: "2100", Name: "외상매입금", Type: "LIABILITY", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now},
+		{Code: "4001", Name: "상품매출", Type: "REVENUE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now},
+		{Code: "5001", Name: "매출원가", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now},
+		{Code: "6001", Name: "여비교통비", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now},
+		{Code: "6002", Name: "복리후생비", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now},
+	}
+	for _, acc := range defaultAccounts {
+		s.accounts[acc.Code] = acc
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -451,4 +488,534 @@ func (s *Service) CreateReversal(ctx context.Context, req *billingv1.CreateRever
 		ReversalJournalId: revEntry.ID,
 	}, nil
 }
+
+// --- Finance: Chart of Accounts, AR/AP, Expense Claims ---
+
+func (s *Service) ListAccounts(ctx context.Context, req *billingv1.ListAccountsRequest) (*billingv1.ListAccountsResponse, error) {
+	limit := int32(50)
+	offset := int32(0)
+	var accType string
+	if req != nil {
+		if req.Limit > 0 {
+			limit = req.Limit
+		}
+		offset = req.Offset
+		accType = req.Type
+	}
+
+	if s.financeRepo != nil {
+		accs, total, err := s.financeRepo.ListAccounts(ctx, accType, limit, offset)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list accounts: %w", err)
+		}
+		protos := make([]*billingv1.Account, len(accs))
+		for i, a := range accs {
+			protos[i] = toProtoAccountFromDB(a)
+		}
+		return &billingv1.ListAccountsResponse{
+			Accounts: protos,
+			Total:    total,
+		}, nil
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var filtered []*billingv1.Account
+	for _, a := range s.accounts {
+		if accType == "" || a.Type == accType {
+			filtered = append(filtered, a)
+		}
+	}
+	return &billingv1.ListAccountsResponse{
+		Accounts: filtered,
+		Total:    int64(len(filtered)),
+	}, nil
+}
+
+func (s *Service) CreateAccount(ctx context.Context, req *billingv1.CreateAccountRequest) (*billingv1.CreateAccountResponse, error) {
+	if req == nil || req.Code == "" || req.Name == "" || req.Type == "" {
+		return nil, errors.New("code, name, and type are required")
+	}
+	op := req.Operator
+	if op == "" {
+		op = "billing_svc"
+	}
+	dbAcc := &db.Account{
+		Code:      req.Code,
+		Name:      req.Name,
+		Type:      req.Type,
+		Status:    "ACTIVE",
+		CreatedBy: op,
+		UpdatedBy: op,
+	}
+	if s.financeRepo != nil {
+		if err := s.financeRepo.CreateAccount(ctx, dbAcc); err != nil {
+			return nil, fmt.Errorf("failed to create account: %w", err)
+		}
+	} else {
+		s.mu.Lock()
+		s.accounts[req.Code] = toProtoAccountFromDB(dbAcc)
+		s.mu.Unlock()
+	}
+	return &billingv1.CreateAccountResponse{
+		Account: toProtoAccountFromDB(dbAcc),
+	}, nil
+}
+
+func (s *Service) RecordPaymentReceipt(ctx context.Context, req *billingv1.RecordPaymentReceiptRequest) (*billingv1.RecordPaymentReceiptResponse, error) {
+	if req == nil || req.CustomerId == "" || req.Amount <= 0 {
+		return nil, errors.New("customer_id and positive amount are required")
+	}
+	op := req.Operator
+	if op == "" {
+		op = "billing_svc"
+	}
+	method := req.PaymentMethod
+	if method == "" {
+		method = "BANK_TRANSFER"
+	}
+
+	rcptID := id.NewWithPrefix("rcpt_")
+	jeID := id.NewWithPrefix("je_")
+
+	// 1. Double-Entry Journal Entry
+	// Debit: 1001 보통예금 (자산 증가)
+	// Credit: 1100 외상매출금 (자산 감소 / 매출채권 회수)
+	journalEntry := &db.JournalEntry{
+		ID:          jeID,
+		InvoiceID:   req.InvoiceId,
+		Description: fmt.Sprintf("Payment receipt from customer %s", req.CustomerId),
+		TotalAmount: req.Amount,
+		CreatedBy:   op,
+		UpdatedBy:   op,
+	}
+	journalLines := []*db.JournalLine{
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "1001",
+			AccountName:    "보통예금 (Cash/Bank)",
+			DebitAmount:    req.Amount,
+			CreditAmount:   0,
+			CreatedBy:      op,
+			UpdatedBy:      op,
+		},
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "1100",
+			AccountName:    "외상매출금 (Accounts Receivable)",
+			DebitAmount:    0,
+			CreditAmount:   req.Amount,
+			CreatedBy:      op,
+			UpdatedBy:      op,
+		},
+	}
+	if err := db.ValidateJournalEntry(journalEntry, journalLines); err != nil {
+		return nil, fmt.Errorf("journal balancing invariant failed: %w", err)
+	}
+
+	if s.repo != nil {
+		if err := s.repo.CreateJournal(ctx, journalEntry, journalLines); err != nil {
+			return nil, fmt.Errorf("failed to record receipt journal: %w", err)
+		}
+	} else {
+		s.mu.Lock()
+		s.journals[journalEntry.ID] = journalEntry
+		s.mu.Unlock()
+	}
+
+	// 2. Adjust COA balances if financeRepo present
+	if s.financeRepo != nil {
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, "1001", req.Amount, op)
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, "1100", -req.Amount, op)
+	}
+
+	// 3. Customer balance deduction
+	if s.customerRepo != nil {
+		_, _ = s.customerRepo.AdjustBalance(ctx, req.CustomerId, -req.Amount, op)
+	}
+
+	// 4. Record Receipt
+	dbRcpt := &db.PaymentReceipt{
+		ID:             rcptID,
+		CustomerID:     req.CustomerId,
+		InvoiceID:      req.InvoiceId,
+		Amount:         req.Amount,
+		PaymentMethod:  method,
+		Reference:      req.Reference,
+		Status:         "POSTED",
+		JournalEntryID: jeID,
+		CreatedBy:      op,
+		UpdatedBy:      op,
+	}
+	if s.financeRepo != nil {
+		if err := s.financeRepo.CreatePaymentReceipt(ctx, dbRcpt); err != nil {
+			return nil, fmt.Errorf("failed to record payment receipt: %w", err)
+		}
+	} else {
+		s.mu.Lock()
+		s.receipts[rcptID] = toProtoReceiptFromDB(dbRcpt)
+		s.mu.Unlock()
+	}
+
+	return &billingv1.RecordPaymentReceiptResponse{
+		Success:        true,
+		Receipt:        toProtoReceiptFromDB(dbRcpt),
+		JournalEntryId: jeID,
+	}, nil
+}
+
+func (s *Service) RecordVendorPayment(ctx context.Context, req *billingv1.RecordVendorPaymentRequest) (*billingv1.RecordVendorPaymentResponse, error) {
+	if req == nil || req.VendorId == "" || req.Amount <= 0 {
+		return nil, errors.New("vendor_id and positive amount are required")
+	}
+	op := req.Operator
+	if op == "" {
+		op = "billing_svc"
+	}
+	method := req.PaymentMethod
+	if method == "" {
+		method = "BANK_TRANSFER"
+	}
+
+	pmtID := id.NewWithPrefix("pmt_")
+	jeID := id.NewWithPrefix("je_")
+
+	// 1. Double-Entry Journal Entry
+	// Debit: 2100 외상매입금 (부채 감소)
+	// Credit: 1001 보통예금 (자산 감소)
+	journalEntry := &db.JournalEntry{
+		ID:          jeID,
+		InvoiceID:   "",
+		Description: fmt.Sprintf("Vendor payment to %s", req.VendorId),
+		TotalAmount: req.Amount,
+		CreatedBy:   op,
+		UpdatedBy:   op,
+	}
+	journalLines := []*db.JournalLine{
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "2100",
+			AccountName:    "외상매입금 (Accounts Payable)",
+			DebitAmount:    req.Amount,
+			CreditAmount:   0,
+			CreatedBy:      op,
+			UpdatedBy:      op,
+		},
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "1001",
+			AccountName:    "보통예금 (Cash/Bank)",
+			DebitAmount:    0,
+			CreditAmount:   req.Amount,
+			CreatedBy:      op,
+			UpdatedBy:      op,
+		},
+	}
+	if err := db.ValidateJournalEntry(journalEntry, journalLines); err != nil {
+		return nil, fmt.Errorf("journal balancing invariant failed: %w", err)
+	}
+
+	if s.repo != nil {
+		if err := s.repo.CreateJournal(ctx, journalEntry, journalLines); err != nil {
+			return nil, fmt.Errorf("failed to record vendor payment journal: %w", err)
+		}
+	} else {
+		s.mu.Lock()
+		s.journals[journalEntry.ID] = journalEntry
+		s.mu.Unlock()
+	}
+
+	// 2. Adjust COA balances if financeRepo present
+	if s.financeRepo != nil {
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, "2100", -req.Amount, op)
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, "1001", -req.Amount, op)
+	}
+
+	// 3. Record Vendor Payment
+	dbPmt := &db.VendorPayment{
+		ID:             pmtID,
+		VendorID:       req.VendorId,
+		Amount:         req.Amount,
+		PaymentMethod:  method,
+		Reference:      req.Reference,
+		Status:         "POSTED",
+		JournalEntryID: jeID,
+		CreatedBy:      op,
+		UpdatedBy:      op,
+	}
+	if s.financeRepo != nil {
+		if err := s.financeRepo.CreateVendorPayment(ctx, dbPmt); err != nil {
+			return nil, fmt.Errorf("failed to record vendor payment: %w", err)
+		}
+	} else {
+		s.mu.Lock()
+		s.payments[pmtID] = toProtoVendorPaymentFromDB(dbPmt)
+		s.mu.Unlock()
+	}
+
+	return &billingv1.RecordVendorPaymentResponse{
+		Success:        true,
+		Payment:        toProtoVendorPaymentFromDB(dbPmt),
+		JournalEntryId: jeID,
+	}, nil
+}
+
+func (s *Service) SubmitExpenseClaim(ctx context.Context, req *billingv1.SubmitExpenseClaimRequest) (*billingv1.SubmitExpenseClaimResponse, error) {
+	if req == nil || req.EmployeeId == "" || req.AccountCode == "" || req.Amount <= 0 {
+		return nil, errors.New("employee_id, account_code, and positive amount are required")
+	}
+	op := req.Operator
+	if op == "" {
+		op = req.EmployeeId
+	}
+	claimID := id.NewWithPrefix("exp_")
+	dbClaim := &db.ExpenseClaim{
+		ID:          claimID,
+		EmployeeID:  req.EmployeeId,
+		AccountCode: req.AccountCode,
+		Amount:      req.Amount,
+		Description: req.Description,
+		Status:      "PENDING",
+		CreatedBy:   op,
+		UpdatedBy:   op,
+	}
+
+	if s.financeRepo != nil {
+		if err := s.financeRepo.CreateExpenseClaim(ctx, dbClaim); err != nil {
+			return nil, fmt.Errorf("failed to submit expense claim: %w", err)
+		}
+	} else {
+		s.mu.Lock()
+		s.claims[claimID] = toProtoExpenseClaimFromDB(dbClaim)
+		s.mu.Unlock()
+	}
+
+	return &billingv1.SubmitExpenseClaimResponse{
+		Claim: toProtoExpenseClaimFromDB(dbClaim),
+	}, nil
+}
+
+func (s *Service) ApproveExpenseClaim(ctx context.Context, req *billingv1.ApproveExpenseClaimRequest) (*billingv1.ApproveExpenseClaimResponse, error) {
+	if req == nil || req.Id == "" {
+		return nil, errors.New("expense claim id is required")
+	}
+	op := req.Operator
+	if op == "" {
+		op = "billing_svc"
+	}
+
+	var claim *db.ExpenseClaim
+	if s.financeRepo != nil {
+		c, err := s.financeRepo.GetExpenseClaim(ctx, req.Id)
+		if err != nil {
+			return nil, fmt.Errorf("failed to retrieve expense claim: %w", err)
+		}
+		claim = c
+	} else {
+		s.mu.RLock()
+		protoC, ok := s.claims[req.Id]
+		s.mu.RUnlock()
+		if !ok {
+			return nil, db.ErrNotFound
+		}
+		claim = &db.ExpenseClaim{
+			ID:          protoC.Id,
+			EmployeeID:  protoC.EmployeeId,
+			AccountCode: protoC.AccountCode,
+			Amount:      protoC.Amount,
+			Description: protoC.Description,
+			Status:      protoC.Status,
+		}
+	}
+
+	if claim.Status != "PENDING" {
+		return nil, fmt.Errorf("claim status is %s; only PENDING claims can be approved", claim.Status)
+	}
+
+	jeID := id.NewWithPrefix("je_")
+
+	// Double-entry accounting:
+	// Debit: claim.AccountCode (e.g. 6001 여비교통비)
+	// Credit: 1001 보통예금 (자산 감소 / 지출)
+	journalEntry := &db.JournalEntry{
+		ID:          jeID,
+		InvoiceID:   "",
+		Description: fmt.Sprintf("Expense claim %s: %s", claim.ID, claim.Description),
+		TotalAmount: claim.Amount,
+		CreatedBy:   op,
+		UpdatedBy:   op,
+	}
+	journalLines := []*db.JournalLine{
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    claim.AccountCode,
+			AccountName:    "Expense Account",
+			DebitAmount:    claim.Amount,
+			CreditAmount:   0,
+			CreatedBy:      op,
+			UpdatedBy:      op,
+		},
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "1001",
+			AccountName:    "보통예금 (Cash/Bank)",
+			DebitAmount:    0,
+			CreditAmount:   claim.Amount,
+			CreatedBy:      op,
+			UpdatedBy:      op,
+		},
+	}
+	if err := db.ValidateJournalEntry(journalEntry, journalLines); err != nil {
+		return nil, fmt.Errorf("expense balancing invariant failed: %w", err)
+	}
+
+	if s.repo != nil {
+		if err := s.repo.CreateJournal(ctx, journalEntry, journalLines); err != nil {
+			return nil, fmt.Errorf("failed to record expense journal: %w", err)
+		}
+	} else {
+		s.mu.Lock()
+		s.journals[journalEntry.ID] = journalEntry
+		s.mu.Unlock()
+	}
+
+	if s.financeRepo != nil {
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, claim.AccountCode, claim.Amount, op)
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, "1001", -claim.Amount, op)
+		updatedClaim, err := s.financeRepo.UpdateExpenseClaimStatus(ctx, claim.ID, "APPROVED", jeID, op)
+		if err != nil {
+			return nil, fmt.Errorf("failed to update expense claim status: %w", err)
+		}
+		claim = updatedClaim
+	} else {
+		s.mu.Lock()
+		claim.Status = "APPROVED"
+		claim.JournalEntryID = jeID
+		s.claims[claim.ID] = toProtoExpenseClaimFromDB(claim)
+		s.mu.Unlock()
+	}
+
+	return &billingv1.ApproveExpenseClaimResponse{
+		Success:        true,
+		Claim:          toProtoExpenseClaimFromDB(claim),
+		JournalEntryId: jeID,
+	}, nil
+}
+
+func (s *Service) ListExpenseClaims(ctx context.Context, req *billingv1.ListExpenseClaimsRequest) (*billingv1.ListExpenseClaimsResponse, error) {
+	limit := int32(50)
+	offset := int32(0)
+	var status string
+	if req != nil {
+		if req.Limit > 0 {
+			limit = req.Limit
+		}
+		offset = req.Offset
+		status = req.Status
+	}
+
+	if s.financeRepo != nil {
+		claims, total, err := s.financeRepo.ListExpenseClaims(ctx, status, limit, offset)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list expense claims: %w", err)
+		}
+		protos := make([]*billingv1.ExpenseClaim, len(claims))
+		for i, c := range claims {
+			protos[i] = toProtoExpenseClaimFromDB(c)
+		}
+		return &billingv1.ListExpenseClaimsResponse{
+			Claims: protos,
+			Total:  total,
+		}, nil
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var filtered []*billingv1.ExpenseClaim
+	for _, c := range s.claims {
+		if status == "" || c.Status == status {
+			filtered = append(filtered, c)
+		}
+	}
+	return &billingv1.ListExpenseClaimsResponse{
+		Claims: filtered,
+		Total:  int64(len(filtered)),
+	}, nil
+}
+
+func toProtoAccountFromDB(a *db.Account) *billingv1.Account {
+	if a == nil {
+		return nil
+	}
+	return &billingv1.Account{
+		Code:      a.Code,
+		Name:      a.Name,
+		Type:      a.Type,
+		Balance:   a.Balance,
+		Status:    a.Status,
+		CreatedAt: a.CreatedAt.Format(time.RFC3339),
+		UpdatedAt: a.UpdatedAt.Format(time.RFC3339),
+	}
+}
+
+func toProtoReceiptFromDB(r *db.PaymentReceipt) *billingv1.PaymentReceipt {
+	if r == nil {
+		return nil
+	}
+	return &billingv1.PaymentReceipt{
+		Id:             r.ID,
+		CustomerId:     r.CustomerID,
+		InvoiceId:      r.InvoiceID,
+		Amount:         r.Amount,
+		PaymentMethod:  r.PaymentMethod,
+		Reference:      r.Reference,
+		Status:         r.Status,
+		JournalEntryId: r.JournalEntryID,
+		CreatedAt:      r.CreatedAt.Format(time.RFC3339),
+		CreatedBy:      r.CreatedBy,
+	}
+}
+
+func toProtoVendorPaymentFromDB(p *db.VendorPayment) *billingv1.VendorPayment {
+	if p == nil {
+		return nil
+	}
+	return &billingv1.VendorPayment{
+		Id:             p.ID,
+		VendorId:       p.VendorID,
+		Amount:         p.Amount,
+		PaymentMethod:  p.PaymentMethod,
+		Reference:      p.Reference,
+		Status:         p.Status,
+		JournalEntryId: p.JournalEntryID,
+		CreatedAt:      p.CreatedAt.Format(time.RFC3339),
+		CreatedBy:      p.CreatedBy,
+	}
+}
+
+func toProtoExpenseClaimFromDB(c *db.ExpenseClaim) *billingv1.ExpenseClaim {
+	if c == nil {
+		return nil
+	}
+	return &billingv1.ExpenseClaim{
+		Id:             c.ID,
+		EmployeeId:     c.EmployeeID,
+		AccountCode:    c.AccountCode,
+		Amount:         c.Amount,
+		Description:    c.Description,
+		Status:         c.Status,
+		JournalEntryId: c.JournalEntryID,
+		CreatedAt:      c.CreatedAt.Format(time.RFC3339),
+		CreatedBy:      c.CreatedBy,
+		UpdatedAt:      c.UpdatedAt.Format(time.RFC3339),
+		UpdatedBy:      c.UpdatedBy,
+	}
+}
+
 

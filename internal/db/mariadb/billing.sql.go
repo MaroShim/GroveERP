@@ -147,7 +147,7 @@ func (q *Queries) GetInvoiceByIdempotencyKey(ctx context.Context, idempotencyKey
 }
 
 const getJournalEntry = `-- name: GetJournalEntry :one
-SELECT id, invoice_id, description, total_amount, created_at, created_by, updated_at, updated_by FROM journal_entries
+SELECT id, description, total_amount, created_at, created_by, updated_at, updated_by, invoice_id FROM journal_entries
 WHERE id = ? LIMIT 1
 `
 
@@ -156,13 +156,13 @@ func (q *Queries) GetJournalEntry(ctx context.Context, id string) (JournalEntry,
 	var i JournalEntry
 	err := row.Scan(
 		&i.ID,
-		&i.InvoiceID,
 		&i.Description,
 		&i.TotalAmount,
 		&i.CreatedAt,
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.InvoiceID,
 	)
 	return i, err
 }

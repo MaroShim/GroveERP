@@ -210,6 +210,34 @@ func (b *mockBillingBridge) CreateReversal(ctx context.Context, req *billingv1.C
 	return &billingv1.CreateReversalResponse{Success: true, ReversalJournalId: "je_rev_mock"}, nil
 }
 
+func (b *mockBillingBridge) ListAccounts(ctx context.Context, req *billingv1.ListAccountsRequest) (*billingv1.ListAccountsResponse, error) {
+	return &billingv1.ListAccountsResponse{}, nil
+}
+
+func (b *mockBillingBridge) CreateAccount(ctx context.Context, req *billingv1.CreateAccountRequest) (*billingv1.CreateAccountResponse, error) {
+	return &billingv1.CreateAccountResponse{}, nil
+}
+
+func (b *mockBillingBridge) RecordPaymentReceipt(ctx context.Context, req *billingv1.RecordPaymentReceiptRequest) (*billingv1.RecordPaymentReceiptResponse, error) {
+	return &billingv1.RecordPaymentReceiptResponse{Success: true}, nil
+}
+
+func (b *mockBillingBridge) RecordVendorPayment(ctx context.Context, req *billingv1.RecordVendorPaymentRequest) (*billingv1.RecordVendorPaymentResponse, error) {
+	return &billingv1.RecordVendorPaymentResponse{Success: true}, nil
+}
+
+func (b *mockBillingBridge) SubmitExpenseClaim(ctx context.Context, req *billingv1.SubmitExpenseClaimRequest) (*billingv1.SubmitExpenseClaimResponse, error) {
+	return &billingv1.SubmitExpenseClaimResponse{}, nil
+}
+
+func (b *mockBillingBridge) ApproveExpenseClaim(ctx context.Context, req *billingv1.ApproveExpenseClaimRequest) (*billingv1.ApproveExpenseClaimResponse, error) {
+	return &billingv1.ApproveExpenseClaimResponse{Success: true}, nil
+}
+
+func (b *mockBillingBridge) ListExpenseClaims(ctx context.Context, req *billingv1.ListExpenseClaimsRequest) (*billingv1.ListExpenseClaimsResponse, error) {
+	return &billingv1.ListExpenseClaimsResponse{}, nil
+}
+
 type mockCustomerBridge struct {
 	m *mockBridge
 }

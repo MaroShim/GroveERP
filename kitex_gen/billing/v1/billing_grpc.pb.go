@@ -19,10 +19,17 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	BillingService_CreateInvoice_FullMethodName  = "/grove.billing.v1.BillingService/CreateInvoice"
-	BillingService_GetInvoice_FullMethodName     = "/grove.billing.v1.BillingService/GetInvoice"
-	BillingService_ListInvoices_FullMethodName   = "/grove.billing.v1.BillingService/ListInvoices"
-	BillingService_CreateReversal_FullMethodName = "/grove.billing.v1.BillingService/CreateReversal"
+	BillingService_CreateInvoice_FullMethodName        = "/grove.billing.v1.BillingService/CreateInvoice"
+	BillingService_GetInvoice_FullMethodName           = "/grove.billing.v1.BillingService/GetInvoice"
+	BillingService_ListInvoices_FullMethodName         = "/grove.billing.v1.BillingService/ListInvoices"
+	BillingService_CreateReversal_FullMethodName       = "/grove.billing.v1.BillingService/CreateReversal"
+	BillingService_ListAccounts_FullMethodName         = "/grove.billing.v1.BillingService/ListAccounts"
+	BillingService_CreateAccount_FullMethodName        = "/grove.billing.v1.BillingService/CreateAccount"
+	BillingService_RecordPaymentReceipt_FullMethodName = "/grove.billing.v1.BillingService/RecordPaymentReceipt"
+	BillingService_RecordVendorPayment_FullMethodName  = "/grove.billing.v1.BillingService/RecordVendorPayment"
+	BillingService_SubmitExpenseClaim_FullMethodName   = "/grove.billing.v1.BillingService/SubmitExpenseClaim"
+	BillingService_ApproveExpenseClaim_FullMethodName  = "/grove.billing.v1.BillingService/ApproveExpenseClaim"
+	BillingService_ListExpenseClaims_FullMethodName    = "/grove.billing.v1.BillingService/ListExpenseClaims"
 )
 
 // BillingServiceClient is the client API for BillingService service.
@@ -33,6 +40,14 @@ type BillingServiceClient interface {
 	GetInvoice(ctx context.Context, in *GetInvoiceRequest, opts ...grpc.CallOption) (*GetInvoiceResponse, error)
 	ListInvoices(ctx context.Context, in *ListInvoicesRequest, opts ...grpc.CallOption) (*ListInvoicesResponse, error)
 	CreateReversal(ctx context.Context, in *CreateReversalRequest, opts ...grpc.CallOption) (*CreateReversalResponse, error)
+	// Finance: COA, Receipts, Payments, Expenses
+	ListAccounts(ctx context.Context, in *ListAccountsRequest, opts ...grpc.CallOption) (*ListAccountsResponse, error)
+	CreateAccount(ctx context.Context, in *CreateAccountRequest, opts ...grpc.CallOption) (*CreateAccountResponse, error)
+	RecordPaymentReceipt(ctx context.Context, in *RecordPaymentReceiptRequest, opts ...grpc.CallOption) (*RecordPaymentReceiptResponse, error)
+	RecordVendorPayment(ctx context.Context, in *RecordVendorPaymentRequest, opts ...grpc.CallOption) (*RecordVendorPaymentResponse, error)
+	SubmitExpenseClaim(ctx context.Context, in *SubmitExpenseClaimRequest, opts ...grpc.CallOption) (*SubmitExpenseClaimResponse, error)
+	ApproveExpenseClaim(ctx context.Context, in *ApproveExpenseClaimRequest, opts ...grpc.CallOption) (*ApproveExpenseClaimResponse, error)
+	ListExpenseClaims(ctx context.Context, in *ListExpenseClaimsRequest, opts ...grpc.CallOption) (*ListExpenseClaimsResponse, error)
 }
 
 type billingServiceClient struct {
@@ -83,6 +98,76 @@ func (c *billingServiceClient) CreateReversal(ctx context.Context, in *CreateRev
 	return out, nil
 }
 
+func (c *billingServiceClient) ListAccounts(ctx context.Context, in *ListAccountsRequest, opts ...grpc.CallOption) (*ListAccountsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAccountsResponse)
+	err := c.cc.Invoke(ctx, BillingService_ListAccounts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *billingServiceClient) CreateAccount(ctx context.Context, in *CreateAccountRequest, opts ...grpc.CallOption) (*CreateAccountResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateAccountResponse)
+	err := c.cc.Invoke(ctx, BillingService_CreateAccount_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *billingServiceClient) RecordPaymentReceipt(ctx context.Context, in *RecordPaymentReceiptRequest, opts ...grpc.CallOption) (*RecordPaymentReceiptResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RecordPaymentReceiptResponse)
+	err := c.cc.Invoke(ctx, BillingService_RecordPaymentReceipt_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *billingServiceClient) RecordVendorPayment(ctx context.Context, in *RecordVendorPaymentRequest, opts ...grpc.CallOption) (*RecordVendorPaymentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RecordVendorPaymentResponse)
+	err := c.cc.Invoke(ctx, BillingService_RecordVendorPayment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *billingServiceClient) SubmitExpenseClaim(ctx context.Context, in *SubmitExpenseClaimRequest, opts ...grpc.CallOption) (*SubmitExpenseClaimResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SubmitExpenseClaimResponse)
+	err := c.cc.Invoke(ctx, BillingService_SubmitExpenseClaim_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *billingServiceClient) ApproveExpenseClaim(ctx context.Context, in *ApproveExpenseClaimRequest, opts ...grpc.CallOption) (*ApproveExpenseClaimResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApproveExpenseClaimResponse)
+	err := c.cc.Invoke(ctx, BillingService_ApproveExpenseClaim_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *billingServiceClient) ListExpenseClaims(ctx context.Context, in *ListExpenseClaimsRequest, opts ...grpc.CallOption) (*ListExpenseClaimsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListExpenseClaimsResponse)
+	err := c.cc.Invoke(ctx, BillingService_ListExpenseClaims_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // BillingServiceServer is the server API for BillingService service.
 // All implementations must embed UnimplementedBillingServiceServer
 // for forward compatibility.
@@ -91,6 +176,14 @@ type BillingServiceServer interface {
 	GetInvoice(context.Context, *GetInvoiceRequest) (*GetInvoiceResponse, error)
 	ListInvoices(context.Context, *ListInvoicesRequest) (*ListInvoicesResponse, error)
 	CreateReversal(context.Context, *CreateReversalRequest) (*CreateReversalResponse, error)
+	// Finance: COA, Receipts, Payments, Expenses
+	ListAccounts(context.Context, *ListAccountsRequest) (*ListAccountsResponse, error)
+	CreateAccount(context.Context, *CreateAccountRequest) (*CreateAccountResponse, error)
+	RecordPaymentReceipt(context.Context, *RecordPaymentReceiptRequest) (*RecordPaymentReceiptResponse, error)
+	RecordVendorPayment(context.Context, *RecordVendorPaymentRequest) (*RecordVendorPaymentResponse, error)
+	SubmitExpenseClaim(context.Context, *SubmitExpenseClaimRequest) (*SubmitExpenseClaimResponse, error)
+	ApproveExpenseClaim(context.Context, *ApproveExpenseClaimRequest) (*ApproveExpenseClaimResponse, error)
+	ListExpenseClaims(context.Context, *ListExpenseClaimsRequest) (*ListExpenseClaimsResponse, error)
 	mustEmbedUnimplementedBillingServiceServer()
 }
 
@@ -112,6 +205,27 @@ func (UnimplementedBillingServiceServer) ListInvoices(context.Context, *ListInvo
 }
 func (UnimplementedBillingServiceServer) CreateReversal(context.Context, *CreateReversalRequest) (*CreateReversalResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateReversal not implemented")
+}
+func (UnimplementedBillingServiceServer) ListAccounts(context.Context, *ListAccountsRequest) (*ListAccountsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAccounts not implemented")
+}
+func (UnimplementedBillingServiceServer) CreateAccount(context.Context, *CreateAccountRequest) (*CreateAccountResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAccount not implemented")
+}
+func (UnimplementedBillingServiceServer) RecordPaymentReceipt(context.Context, *RecordPaymentReceiptRequest) (*RecordPaymentReceiptResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RecordPaymentReceipt not implemented")
+}
+func (UnimplementedBillingServiceServer) RecordVendorPayment(context.Context, *RecordVendorPaymentRequest) (*RecordVendorPaymentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RecordVendorPayment not implemented")
+}
+func (UnimplementedBillingServiceServer) SubmitExpenseClaim(context.Context, *SubmitExpenseClaimRequest) (*SubmitExpenseClaimResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SubmitExpenseClaim not implemented")
+}
+func (UnimplementedBillingServiceServer) ApproveExpenseClaim(context.Context, *ApproveExpenseClaimRequest) (*ApproveExpenseClaimResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApproveExpenseClaim not implemented")
+}
+func (UnimplementedBillingServiceServer) ListExpenseClaims(context.Context, *ListExpenseClaimsRequest) (*ListExpenseClaimsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListExpenseClaims not implemented")
 }
 func (UnimplementedBillingServiceServer) mustEmbedUnimplementedBillingServiceServer() {}
 func (UnimplementedBillingServiceServer) testEmbeddedByValue()                        {}
@@ -206,6 +320,132 @@ func _BillingService_CreateReversal_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _BillingService_ListAccounts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAccountsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServiceServer).ListAccounts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BillingService_ListAccounts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServiceServer).ListAccounts(ctx, req.(*ListAccountsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BillingService_CreateAccount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateAccountRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServiceServer).CreateAccount(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BillingService_CreateAccount_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServiceServer).CreateAccount(ctx, req.(*CreateAccountRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BillingService_RecordPaymentReceipt_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RecordPaymentReceiptRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServiceServer).RecordPaymentReceipt(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BillingService_RecordPaymentReceipt_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServiceServer).RecordPaymentReceipt(ctx, req.(*RecordPaymentReceiptRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BillingService_RecordVendorPayment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RecordVendorPaymentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServiceServer).RecordVendorPayment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BillingService_RecordVendorPayment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServiceServer).RecordVendorPayment(ctx, req.(*RecordVendorPaymentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BillingService_SubmitExpenseClaim_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SubmitExpenseClaimRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServiceServer).SubmitExpenseClaim(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BillingService_SubmitExpenseClaim_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServiceServer).SubmitExpenseClaim(ctx, req.(*SubmitExpenseClaimRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BillingService_ApproveExpenseClaim_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApproveExpenseClaimRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServiceServer).ApproveExpenseClaim(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BillingService_ApproveExpenseClaim_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServiceServer).ApproveExpenseClaim(ctx, req.(*ApproveExpenseClaimRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BillingService_ListExpenseClaims_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListExpenseClaimsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServiceServer).ListExpenseClaims(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BillingService_ListExpenseClaims_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServiceServer).ListExpenseClaims(ctx, req.(*ListExpenseClaimsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // BillingService_ServiceDesc is the grpc.ServiceDesc for BillingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -228,6 +468,34 @@ var BillingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateReversal",
 			Handler:    _BillingService_CreateReversal_Handler,
+		},
+		{
+			MethodName: "ListAccounts",
+			Handler:    _BillingService_ListAccounts_Handler,
+		},
+		{
+			MethodName: "CreateAccount",
+			Handler:    _BillingService_CreateAccount_Handler,
+		},
+		{
+			MethodName: "RecordPaymentReceipt",
+			Handler:    _BillingService_RecordPaymentReceipt_Handler,
+		},
+		{
+			MethodName: "RecordVendorPayment",
+			Handler:    _BillingService_RecordVendorPayment_Handler,
+		},
+		{
+			MethodName: "SubmitExpenseClaim",
+			Handler:    _BillingService_SubmitExpenseClaim_Handler,
+		},
+		{
+			MethodName: "ApproveExpenseClaim",
+			Handler:    _BillingService_ApproveExpenseClaim_Handler,
+		},
+		{
+			MethodName: "ListExpenseClaims",
+			Handler:    _BillingService_ListExpenseClaims_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

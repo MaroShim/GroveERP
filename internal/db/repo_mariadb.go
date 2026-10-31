@@ -58,6 +58,7 @@ type mariadbRegistry struct {
 	warehouses  *mariadbWarehouseRepo
 	orders      *mariadbOrderRepo
 	billing     *mariadbBillingRepo
+	finance     *mariadbFinanceRepo
 	customers   *mariadbCustomerRepo
 	outbox      *mariadbOutboxRepo
 }
@@ -76,6 +77,7 @@ func NewMariaDBRegistryWithReplica(db *sql.DB, replicas []*sql.DB) RepositoryReg
 		warehouses:  &mariadbWarehouseRepo{router: router},
 		orders:      &mariadbOrderRepo{router: router},
 		billing:     &mariadbBillingRepo{router: router},
+		finance:     &mariadbFinanceRepo{router: router},
 		customers:   &mariadbCustomerRepo{router: router},
 		outbox:      &mariadbOutboxRepo{router: router},
 	}
@@ -87,6 +89,7 @@ func (r *mariadbRegistry) InventoryTransactions() InventoryTransactionRepository
 func (r *mariadbRegistry) Warehouses() WarehouseRepository                         { return r.warehouses }
 func (r *mariadbRegistry) Orders() OrderRepository                                 { return r.orders }
 func (r *mariadbRegistry) Billing() BillingRepository                               { return r.billing }
+func (r *mariadbRegistry) Finance() FinanceRepository                               { return r.finance }
 func (r *mariadbRegistry) Customers() CustomerRepository                           { return r.customers }
 func (r *mariadbRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *mariadbRegistry) Close() error {
@@ -1110,5 +1113,327 @@ func toDomainMariaCustomer(c mariadb.Customer) *Customer {
 		UpdatedBy:          c.UpdatedBy,
 	}
 }
+
+type mariadbFinanceRepo struct {
+	router *mariadbRouter
+}
+
+func (r *mariadbFinanceRepo) GetAccount(ctx context.Context, code string) (*Account, error) {
+	row, err := r.router.readQueries().GetAccount(ctx, code)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaAccount(row), nil
+}
+
+func (r *mariadbFinanceRepo) ListAccounts(ctx context.Context, accountType string, limit, offset int32) ([]*Account, int64, error) {
+	total, err := r.router.readQueries().CountAccounts(ctx, mariadb.CountAccountsParams{
+		Column1: accountType,
+		Type:    accountType,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListAccounts(ctx, mariadb.ListAccountsParams{
+		Column1: accountType,
+		Type:    accountType,
+		Limit:   limit,
+		Offset:  offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Account, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaAccount(row)
+	}
+	return res, total, nil
+}
+
+func (r *mariadbFinanceRepo) CreateAccount(ctx context.Context, account *Account) error {
+	err := r.router.masterQueries.CreateAccount(ctx, mariadb.CreateAccountParams{
+		Code:      account.Code,
+		Name:      account.Name,
+		Type:      account.Type,
+		Balance:   account.Balance,
+		Status:    account.Status,
+		CreatedBy: account.CreatedBy,
+		UpdatedBy: account.UpdatedBy,
+	})
+	if err != nil {
+		var myErr *mysql.MySQLError
+		if errors.As(err, &myErr) && myErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	fetched, err := r.GetAccount(ctx, account.Code)
+	if err != nil {
+		return err
+	}
+	*account = *fetched
+	return nil
+}
+
+func (r *mariadbFinanceRepo) AdjustAccountBalance(ctx context.Context, code string, delta int64, updatedBy string) (*Account, error) {
+	err := r.router.masterQueries.AdjustAccountBalance(ctx, mariadb.AdjustAccountBalanceParams{
+		Balance:   delta,
+		UpdatedBy: updatedBy,
+		Code:      code,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.GetAccount(ctx, code)
+}
+
+func (r *mariadbFinanceRepo) CreatePaymentReceipt(ctx context.Context, receipt *PaymentReceipt) error {
+	err := r.router.masterQueries.CreatePaymentReceipt(ctx, mariadb.CreatePaymentReceiptParams{
+		ID:             receipt.ID,
+		CustomerID:     receipt.CustomerID,
+		InvoiceID:      receipt.InvoiceID,
+		Amount:         receipt.Amount,
+		PaymentMethod:  receipt.PaymentMethod,
+		Reference:      receipt.Reference,
+		Status:         receipt.Status,
+		JournalEntryID: receipt.JournalEntryID,
+		CreatedBy:      receipt.CreatedBy,
+		UpdatedBy:      receipt.UpdatedBy,
+	})
+	if err != nil {
+		var myErr *mysql.MySQLError
+		if errors.As(err, &myErr) && myErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	fetched, err := r.GetPaymentReceipt(ctx, receipt.ID)
+	if err != nil {
+		return err
+	}
+	*receipt = *fetched
+	return nil
+}
+
+func (r *mariadbFinanceRepo) GetPaymentReceipt(ctx context.Context, id string) (*PaymentReceipt, error) {
+	row, err := r.router.readQueries().GetPaymentReceipt(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaPaymentReceipt(row), nil
+}
+
+func (r *mariadbFinanceRepo) ListPaymentReceipts(ctx context.Context, limit, offset int32) ([]*PaymentReceipt, error) {
+	rows, err := r.router.readQueries().ListPaymentReceipts(ctx, mariadb.ListPaymentReceiptsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*PaymentReceipt, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaPaymentReceipt(row)
+	}
+	return res, nil
+}
+
+func (r *mariadbFinanceRepo) CreateVendorPayment(ctx context.Context, payment *VendorPayment) error {
+	err := r.router.masterQueries.CreateVendorPayment(ctx, mariadb.CreateVendorPaymentParams{
+		ID:             payment.ID,
+		VendorID:       payment.VendorID,
+		Amount:         payment.Amount,
+		PaymentMethod:  payment.PaymentMethod,
+		Reference:      payment.Reference,
+		Status:         payment.Status,
+		JournalEntryID: payment.JournalEntryID,
+		CreatedBy:      payment.CreatedBy,
+		UpdatedBy:      payment.UpdatedBy,
+	})
+	if err != nil {
+		var myErr *mysql.MySQLError
+		if errors.As(err, &myErr) && myErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	fetched, err := r.GetVendorPayment(ctx, payment.ID)
+	if err != nil {
+		return err
+	}
+	*payment = *fetched
+	return nil
+}
+
+func (r *mariadbFinanceRepo) GetVendorPayment(ctx context.Context, id string) (*VendorPayment, error) {
+	row, err := r.router.readQueries().GetVendorPayment(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaVendorPayment(row), nil
+}
+
+func (r *mariadbFinanceRepo) ListVendorPayments(ctx context.Context, limit, offset int32) ([]*VendorPayment, error) {
+	rows, err := r.router.readQueries().ListVendorPayments(ctx, mariadb.ListVendorPaymentsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*VendorPayment, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaVendorPayment(row)
+	}
+	return res, nil
+}
+
+func (r *mariadbFinanceRepo) CreateExpenseClaim(ctx context.Context, claim *ExpenseClaim) error {
+	err := r.router.masterQueries.CreateExpenseClaim(ctx, mariadb.CreateExpenseClaimParams{
+		ID:             claim.ID,
+		EmployeeID:     claim.EmployeeID,
+		AccountCode:    claim.AccountCode,
+		Amount:         claim.Amount,
+		Description:    claim.Description,
+		Status:         claim.Status,
+		JournalEntryID: claim.JournalEntryID,
+		CreatedBy:      claim.CreatedBy,
+		UpdatedBy:      claim.UpdatedBy,
+	})
+	if err != nil {
+		var myErr *mysql.MySQLError
+		if errors.As(err, &myErr) && myErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	fetched, err := r.GetExpenseClaim(ctx, claim.ID)
+	if err != nil {
+		return err
+	}
+	*claim = *fetched
+	return nil
+}
+
+func (r *mariadbFinanceRepo) GetExpenseClaim(ctx context.Context, id string) (*ExpenseClaim, error) {
+	row, err := r.router.readQueries().GetExpenseClaim(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaExpenseClaim(row), nil
+}
+
+func (r *mariadbFinanceRepo) UpdateExpenseClaimStatus(ctx context.Context, id, status, journalEntryID, updatedBy string) (*ExpenseClaim, error) {
+	err := r.router.masterQueries.UpdateExpenseClaimStatus(ctx, mariadb.UpdateExpenseClaimStatusParams{
+		Status:         status,
+		JournalEntryID: journalEntryID,
+		UpdatedBy:      updatedBy,
+		ID:             id,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.GetExpenseClaim(ctx, id)
+}
+
+func (r *mariadbFinanceRepo) ListExpenseClaims(ctx context.Context, status string, limit, offset int32) ([]*ExpenseClaim, int64, error) {
+	total, err := r.router.readQueries().CountExpenseClaims(ctx, mariadb.CountExpenseClaimsParams{
+		Column1: status,
+		Status:  status,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListExpenseClaims(ctx, mariadb.ListExpenseClaimsParams{
+		Column1: status,
+		Status:  status,
+		Limit:   limit,
+		Offset:  offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*ExpenseClaim, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaExpenseClaim(row)
+	}
+	return res, total, nil
+}
+
+func toDomainMariaAccount(a mariadb.ChartOfAccount) *Account {
+	return &Account{
+		Code:      a.Code,
+		Name:      a.Name,
+		Type:      a.Type,
+		Balance:   a.Balance,
+		Status:    a.Status,
+		CreatedAt: a.CreatedAt,
+		CreatedBy: a.CreatedBy,
+		UpdatedAt: a.UpdatedAt,
+		UpdatedBy: a.UpdatedBy,
+	}
+}
+
+func toDomainMariaPaymentReceipt(r mariadb.PaymentReceipt) *PaymentReceipt {
+	return &PaymentReceipt{
+		ID:             r.ID,
+		CustomerID:     r.CustomerID,
+		InvoiceID:      r.InvoiceID,
+		Amount:         r.Amount,
+		PaymentMethod:  r.PaymentMethod,
+		Reference:      r.Reference,
+		Status:         r.Status,
+		JournalEntryID: r.JournalEntryID,
+		CreatedAt:      r.CreatedAt,
+		CreatedBy:      r.CreatedBy,
+		UpdatedAt:      r.UpdatedAt,
+		UpdatedBy:      r.UpdatedBy,
+	}
+}
+
+func toDomainMariaVendorPayment(p mariadb.VendorPayment) *VendorPayment {
+	return &VendorPayment{
+		ID:             p.ID,
+		VendorID:       p.VendorID,
+		Amount:         p.Amount,
+		PaymentMethod:  p.PaymentMethod,
+		Reference:      p.Reference,
+		Status:         p.Status,
+		JournalEntryID: p.JournalEntryID,
+		CreatedAt:      p.CreatedAt,
+		CreatedBy:      p.CreatedBy,
+		UpdatedAt:      p.UpdatedAt,
+		UpdatedBy:      p.UpdatedBy,
+	}
+}
+
+func toDomainMariaExpenseClaim(e mariadb.ExpenseClaim) *ExpenseClaim {
+	return &ExpenseClaim{
+		ID:             e.ID,
+		EmployeeID:     e.EmployeeID,
+		AccountCode:    e.AccountCode,
+		Amount:         e.Amount,
+		Description:    e.Description,
+		Status:         e.Status,
+		JournalEntryID: e.JournalEntryID,
+		CreatedAt:      e.CreatedAt,
+		CreatedBy:      e.CreatedBy,
+		UpdatedAt:      e.UpdatedAt,
+		UpdatedBy:      e.UpdatedBy,
+	}
+}
+
 
 

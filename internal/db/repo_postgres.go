@@ -85,6 +85,7 @@ type postgresRegistry struct {
 	warehouses  *pgWarehouseRepo
 	orders      *pgOrderRepo
 	billing     *pgBillingRepo
+	finance     *pgFinanceRepo
 	customers   *pgCustomerRepo
 	outbox      *pgOutboxRepo
 }
@@ -103,6 +104,7 @@ func NewPostgresRegistryWithReplica(pool *pgxpool.Pool, replicas []*pgxpool.Pool
 		warehouses:  &pgWarehouseRepo{router: router},
 		orders:      &pgOrderRepo{router: router},
 		billing:     &pgBillingRepo{router: router},
+		finance:     &pgFinanceRepo{router: router},
 		customers:   &pgCustomerRepo{router: router},
 		outbox:      &pgOutboxRepo{router: router},
 	}
@@ -114,6 +116,7 @@ func (r *postgresRegistry) InventoryTransactions() InventoryTransactionRepositor
 func (r *postgresRegistry) Warehouses() WarehouseRepository                         { return r.warehouses }
 func (r *postgresRegistry) Orders() OrderRepository                                 { return r.orders }
 func (r *postgresRegistry) Billing() BillingRepository                               { return r.billing }
+func (r *postgresRegistry) Finance() FinanceRepository                               { return r.finance }
 func (r *postgresRegistry) Customers() CustomerRepository                           { return r.customers }
 func (r *postgresRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *postgresRegistry) Close() error {
@@ -1116,4 +1119,304 @@ func toDomainPostgresCustomer(c postgres.Customer) *Customer {
 		UpdatedBy:          c.UpdatedBy,
 	}
 }
+
+type pgFinanceRepo struct {
+	router *pgRouter
+}
+
+func (r *pgFinanceRepo) GetAccount(ctx context.Context, code string) (*Account, error) {
+	row, err := r.router.readQueries().GetAccount(ctx, code)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresAccount(row), nil
+}
+
+func (r *pgFinanceRepo) ListAccounts(ctx context.Context, accountType string, limit, offset int32) ([]*Account, int64, error) {
+	total, err := r.router.readQueries().CountAccounts(ctx, accountType)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListAccounts(ctx, postgres.ListAccountsParams{
+		Column1: accountType,
+		Limit:   limit,
+		Offset:  offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Account, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresAccount(row)
+	}
+	return res, total, nil
+}
+
+func (r *pgFinanceRepo) CreateAccount(ctx context.Context, account *Account) error {
+	row, err := r.router.masterQueries.CreateAccount(ctx, postgres.CreateAccountParams{
+		Code:      account.Code,
+		Name:      account.Name,
+		Type:      account.Type,
+		Balance:   account.Balance,
+		Status:    account.Status,
+		CreatedBy: account.CreatedBy,
+		UpdatedBy: account.UpdatedBy,
+	})
+	if err != nil {
+		if isPGUniqueViolation(err) {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*account = *toDomainPostgresAccount(row)
+	return nil
+}
+
+func (r *pgFinanceRepo) AdjustAccountBalance(ctx context.Context, code string, delta int64, updatedBy string) (*Account, error) {
+	row, err := r.router.masterQueries.AdjustAccountBalance(ctx, postgres.AdjustAccountBalanceParams{
+		Code:      code,
+		Balance:   delta,
+		UpdatedBy: updatedBy,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresAccount(row), nil
+}
+
+func (r *pgFinanceRepo) CreatePaymentReceipt(ctx context.Context, receipt *PaymentReceipt) error {
+	row, err := r.router.masterQueries.CreatePaymentReceipt(ctx, postgres.CreatePaymentReceiptParams{
+		ID:             receipt.ID,
+		CustomerID:     receipt.CustomerID,
+		InvoiceID:      receipt.InvoiceID,
+		Amount:         receipt.Amount,
+		PaymentMethod:  receipt.PaymentMethod,
+		Reference:      receipt.Reference,
+		Status:         receipt.Status,
+		JournalEntryID: receipt.JournalEntryID,
+		CreatedBy:      receipt.CreatedBy,
+		UpdatedBy:      receipt.UpdatedBy,
+	})
+	if err != nil {
+		if isPGUniqueViolation(err) {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*receipt = *toDomainPostgresPaymentReceipt(row)
+	return nil
+}
+
+func (r *pgFinanceRepo) GetPaymentReceipt(ctx context.Context, id string) (*PaymentReceipt, error) {
+	row, err := r.router.readQueries().GetPaymentReceipt(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresPaymentReceipt(row), nil
+}
+
+func (r *pgFinanceRepo) ListPaymentReceipts(ctx context.Context, limit, offset int32) ([]*PaymentReceipt, error) {
+	rows, err := r.router.readQueries().ListPaymentReceipts(ctx, postgres.ListPaymentReceiptsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*PaymentReceipt, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresPaymentReceipt(row)
+	}
+	return res, nil
+}
+
+func (r *pgFinanceRepo) CreateVendorPayment(ctx context.Context, payment *VendorPayment) error {
+	row, err := r.router.masterQueries.CreateVendorPayment(ctx, postgres.CreateVendorPaymentParams{
+		ID:             payment.ID,
+		VendorID:       payment.VendorID,
+		Amount:         payment.Amount,
+		PaymentMethod:  payment.PaymentMethod,
+		Reference:      payment.Reference,
+		Status:         payment.Status,
+		JournalEntryID: payment.JournalEntryID,
+		CreatedBy:      payment.CreatedBy,
+		UpdatedBy:      payment.UpdatedBy,
+	})
+	if err != nil {
+		if isPGUniqueViolation(err) {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*payment = *toDomainPostgresVendorPayment(row)
+	return nil
+}
+
+func (r *pgFinanceRepo) GetVendorPayment(ctx context.Context, id string) (*VendorPayment, error) {
+	row, err := r.router.readQueries().GetVendorPayment(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresVendorPayment(row), nil
+}
+
+func (r *pgFinanceRepo) ListVendorPayments(ctx context.Context, limit, offset int32) ([]*VendorPayment, error) {
+	rows, err := r.router.readQueries().ListVendorPayments(ctx, postgres.ListVendorPaymentsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*VendorPayment, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresVendorPayment(row)
+	}
+	return res, nil
+}
+
+func (r *pgFinanceRepo) CreateExpenseClaim(ctx context.Context, claim *ExpenseClaim) error {
+	row, err := r.router.masterQueries.CreateExpenseClaim(ctx, postgres.CreateExpenseClaimParams{
+		ID:             claim.ID,
+		EmployeeID:     claim.EmployeeID,
+		AccountCode:    claim.AccountCode,
+		Amount:         claim.Amount,
+		Description:    claim.Description,
+		Status:         claim.Status,
+		JournalEntryID: claim.JournalEntryID,
+		CreatedBy:      claim.CreatedBy,
+		UpdatedBy:      claim.UpdatedBy,
+	})
+	if err != nil {
+		if isPGUniqueViolation(err) {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*claim = *toDomainPostgresExpenseClaim(row)
+	return nil
+}
+
+func (r *pgFinanceRepo) GetExpenseClaim(ctx context.Context, id string) (*ExpenseClaim, error) {
+	row, err := r.router.readQueries().GetExpenseClaim(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresExpenseClaim(row), nil
+}
+
+func (r *pgFinanceRepo) UpdateExpenseClaimStatus(ctx context.Context, id, status, journalEntryID, updatedBy string) (*ExpenseClaim, error) {
+	row, err := r.router.masterQueries.UpdateExpenseClaimStatus(ctx, postgres.UpdateExpenseClaimStatusParams{
+		ID:             id,
+		Status:         status,
+		JournalEntryID: journalEntryID,
+		UpdatedBy:      updatedBy,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresExpenseClaim(row), nil
+}
+
+func (r *pgFinanceRepo) ListExpenseClaims(ctx context.Context, status string, limit, offset int32) ([]*ExpenseClaim, int64, error) {
+	total, err := r.router.readQueries().CountExpenseClaims(ctx, status)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListExpenseClaims(ctx, postgres.ListExpenseClaimsParams{
+		Column1: status,
+		Limit:   limit,
+		Offset:  offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*ExpenseClaim, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresExpenseClaim(row)
+	}
+	return res, total, nil
+}
+
+func toDomainPostgresAccount(a postgres.ChartOfAccount) *Account {
+	return &Account{
+		Code:      a.Code,
+		Name:      a.Name,
+		Type:      a.Type,
+		Balance:   a.Balance,
+		Status:    a.Status,
+		CreatedAt: a.CreatedAt.Time,
+		CreatedBy: a.CreatedBy,
+		UpdatedAt: a.UpdatedAt.Time,
+		UpdatedBy: a.UpdatedBy,
+	}
+}
+
+func toDomainPostgresPaymentReceipt(r postgres.PaymentReceipt) *PaymentReceipt {
+	return &PaymentReceipt{
+		ID:             r.ID,
+		CustomerID:     r.CustomerID,
+		InvoiceID:      r.InvoiceID,
+		Amount:         r.Amount,
+		PaymentMethod:  r.PaymentMethod,
+		Reference:      r.Reference,
+		Status:         r.Status,
+		JournalEntryID: r.JournalEntryID,
+		CreatedAt:      r.CreatedAt.Time,
+		CreatedBy:      r.CreatedBy,
+		UpdatedAt:      r.UpdatedAt.Time,
+		UpdatedBy:      r.UpdatedBy,
+	}
+}
+
+func toDomainPostgresVendorPayment(p postgres.VendorPayment) *VendorPayment {
+	return &VendorPayment{
+		ID:             p.ID,
+		VendorID:       p.VendorID,
+		Amount:         p.Amount,
+		PaymentMethod:  p.PaymentMethod,
+		Reference:      p.Reference,
+		Status:         p.Status,
+		JournalEntryID: p.JournalEntryID,
+		CreatedAt:      p.CreatedAt.Time,
+		CreatedBy:      p.CreatedBy,
+		UpdatedAt:      p.UpdatedAt.Time,
+		UpdatedBy:      p.UpdatedBy,
+	}
+}
+
+func toDomainPostgresExpenseClaim(e postgres.ExpenseClaim) *ExpenseClaim {
+	return &ExpenseClaim{
+		ID:             e.ID,
+		EmployeeID:     e.EmployeeID,
+		AccountCode:    e.AccountCode,
+		Amount:         e.Amount,
+		Description:    e.Description,
+		Status:         e.Status,
+		JournalEntryID: e.JournalEntryID,
+		CreatedAt:      e.CreatedAt.Time,
+		CreatedBy:      e.CreatedBy,
+		UpdatedAt:      e.UpdatedAt.Time,
+		UpdatedBy:      e.UpdatedBy,
+	}
+}
+
 

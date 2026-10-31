@@ -46,11 +46,11 @@
 - [x] 웹 대시보드 `[INV.04]` 패널에 `[WARNING: REORDER NEEDED]` 배지 점등 및 원클릭 입고/발주 버튼(`POST /api/inventory/:id/restock` & `/dashboard/inventory/:id/restock`) 구현
 - [x] Hermetic E2E 테스트에 안전재고 경보 감지 및 원클릭 보충 입고 10단계 시나리오 추가 (`318µs` 100% PASS)
 
-### [ ] 2.3 Phase 3: `finance` 모듈 (계정과목표·수금/지급·비용 정산) — **[3순위]**
-- [ ] 표준 계정과목표(`chart_of_accounts`: 자산/부채/자본/수익/비용) DDL 및 기본 시드 데이터 구성
-- [ ] 매출채권 수금(`Payment Receipt` / AR) 및 매입채무 지급(`Vendor Payment` / AP) 처리 서비스 구현
-- [ ] 비용 전표(`Expense Claim`) 신청·승인 워크플로 및 승인 시 WORM 복식부기 분개장(`journal_entries`) 자동 기표 연동
-- [ ] Hermetic E2E 테스트에 수금·지급·비용 정산 대차평형 검증 시나리오 추가
+### [x] 2.3 Phase 3: `finance` 모듈 (계정과목표·수금/지급·비용 정산) — **[완료]**
+- [x] 표준 계정과목표(`chart_of_accounts`: 자산/부채/자본/수익/비용) DDL (PostgreSQL/LionSQL & MariaDB 00008), 7대 표준 계정 기본 시드 데이터 및 Protobuf 계약 확장
+- [x] 매출채권 수금(`Payment Receipt` / AR) 및 매입채무 지급(`Vendor Payment` / AP) 처리 서비스 구현 (고객 미수금 자동 차감 연동)
+- [x] 비용 전표(`Expense Claim`) 신청·승인 워크플로 및 승인 시 WORM 복식부기 분개장(`journal_entries`) 자동 기표 연동 (`db.ValidateJournalEntry` 대차평형 검증)
+- [x] Hermetic E2E 테스트에 수금·지급·비용 정산 대차평형 검증 11단계 시나리오 추가 (`438µs` 100% PASS)
 
 ### [ ] 2.3.1 Milestone: Enterprise UI Framework & Navigation Overhaul (모듈별 전용 뷰 및 LNB/GNB 개편) — **[Phase 3 완료 직후 착수]**
 - [ ] 글로벌 네비게이션(상단 GNB 및 좌측 LNB 사이드바) 프레임워크 구축: Overview(관제 대시보드), CRM, 물류/창고, 재무/회계 전용 뷰 탭 분리

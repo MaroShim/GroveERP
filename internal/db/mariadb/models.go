@@ -10,6 +10,18 @@ import (
 	"time"
 )
 
+type ChartOfAccount struct {
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	Type      string    `json:"type"`
+	Balance   int64     `json:"balance"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+	CreatedBy string    `json:"created_by"`
+	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedBy string    `json:"updated_by"`
+}
+
 type Customer struct {
 	ID                 string    `json:"id"`
 	Name               string    `json:"name"`
@@ -25,6 +37,20 @@ type Customer struct {
 	CreatedBy          string    `json:"created_by"`
 	UpdatedAt          time.Time `json:"updated_at"`
 	UpdatedBy          string    `json:"updated_by"`
+}
+
+type ExpenseClaim struct {
+	ID             string    `json:"id"`
+	EmployeeID     string    `json:"employee_id"`
+	AccountCode    string    `json:"account_code"`
+	Amount         int64     `json:"amount"`
+	Description    string    `json:"description"`
+	Status         string    `json:"status"`
+	JournalEntryID string    `json:"journal_entry_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
 }
 
 type Inventory struct {
@@ -78,13 +104,13 @@ type Item struct {
 
 type JournalEntry struct {
 	ID          string    `json:"id"`
-	InvoiceID   string    `json:"invoice_id"`
 	Description string    `json:"description"`
 	TotalAmount int64     `json:"total_amount"`
 	CreatedAt   time.Time `json:"created_at"`
 	CreatedBy   string    `json:"created_by"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	UpdatedBy   string    `json:"updated_by"`
+	InvoiceID   string    `json:"invoice_id"`
 }
 
 type JournalLine struct {
@@ -136,6 +162,35 @@ type OutboxEvent struct {
 	CreatedBy     string          `json:"created_by"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 	UpdatedBy     string          `json:"updated_by"`
+}
+
+type PaymentReceipt struct {
+	ID             string    `json:"id"`
+	CustomerID     string    `json:"customer_id"`
+	InvoiceID      string    `json:"invoice_id"`
+	Amount         int64     `json:"amount"`
+	PaymentMethod  string    `json:"payment_method"`
+	Reference      string    `json:"reference"`
+	Status         string    `json:"status"`
+	JournalEntryID string    `json:"journal_entry_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
+}
+
+type VendorPayment struct {
+	ID             string    `json:"id"`
+	VendorID       string    `json:"vendor_id"`
+	Amount         int64     `json:"amount"`
+	PaymentMethod  string    `json:"payment_method"`
+	Reference      string    `json:"reference"`
+	Status         string    `json:"status"`
+	JournalEntryID string    `json:"journal_entry_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
 }
 
 type Warehouse struct {

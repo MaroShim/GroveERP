@@ -167,3 +167,63 @@ type JournalLine struct {
 	UpdatedBy      string    `json:"updated_by"`
 }
 
+// Account represents a Chart of Accounts entry.
+type Account struct {
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	Type      string    `json:"type"` // "ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"
+	Balance   int64     `json:"balance"`
+	Status    string    `json:"status"` // "ACTIVE", "INACTIVE"
+	CreatedAt time.Time `json:"created_at"`
+	CreatedBy string    `json:"created_by"`
+	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedBy string    `json:"updated_by"`
+}
+
+// PaymentReceipt represents an AR cash collection from a customer.
+type PaymentReceipt struct {
+	ID             string    `json:"id"`
+	CustomerID     string    `json:"customer_id"`
+	InvoiceID      string    `json:"invoice_id"`
+	Amount         int64     `json:"amount"`
+	PaymentMethod  string    `json:"payment_method"`
+	Reference      string    `json:"reference"`
+	Status         string    `json:"status"`
+	JournalEntryID string    `json:"journal_entry_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
+}
+
+// VendorPayment represents an AP cash disbursement to a vendor.
+type VendorPayment struct {
+	ID             string    `json:"id"`
+	VendorID       string    `json:"vendor_id"`
+	Amount         int64     `json:"amount"`
+	PaymentMethod  string    `json:"payment_method"`
+	Reference      string    `json:"reference"`
+	Status         string    `json:"status"`
+	JournalEntryID string    `json:"journal_entry_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
+}
+
+// ExpenseClaim represents an employee expense claim and approval.
+type ExpenseClaim struct {
+	ID             string    `json:"id"`
+	EmployeeID     string    `json:"employee_id"`
+	AccountCode    string    `json:"account_code"`
+	Amount         int64     `json:"amount"`
+	Description    string    `json:"description"`
+	Status         string    `json:"status"` // "PENDING", "APPROVED", "REJECTED"
+	JournalEntryID string    `json:"journal_entry_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
+}
+
+

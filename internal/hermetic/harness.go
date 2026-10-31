@@ -55,7 +55,11 @@ func NewHarness() (*Harness, error) {
 		inventory.WithWarehouseRepo(mem.Warehouses()),
 		inventory.WithOutbox(mem.Outbox()),
 	)
-	billSvc := billing.NewService(billing.WithRepository(mem.Billing()))
+	billSvc := billing.NewService(
+		billing.WithRepository(mem.Billing()),
+		billing.WithFinanceRepo(mem.Finance()),
+		billing.WithCustomerRepo(mem.Customers()),
+	)
 	orderSvc := order.NewService(mem.Orders(), mem.Outbox())
 	custSvc := customer.NewService(mem.Customers())
 
@@ -436,6 +440,72 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		return nil, fmt.Errorf("step 10.3 failed: restock failed or is_low_stock still true: %+v (err: %v)", restockRes, err)
 	}
 
+	// 11. Finance & Double-Entry Accounting Verification (COA, AR Receipts, AP Payments, Expense Claims)
+	// 11.1 Verify standard Chart of Accounts
+	coaList, err := h.Bridge.Billing().ListAccounts(ctx, &billingv1.ListAccountsRequest{})
+	if err != nil || coaList.Total < 7 {
+		return nil, fmt.Errorf("step 11.1 failed: expected >= 7 COA accounts, got %v (err: %v)", coaList.GetTotal(), err)
+	}
+
+	// 11.2 AR Cash Collection & Customer Balance Reduction
+	preCust, err := h.Bridge.Customer().GetCustomer(ctx, &customerv1.GetCustomerRequest{Id: "cust_hermetic_corp"})
+	if err != nil {
+		return nil, fmt.Errorf("step 11.2 failed: failed to get customer: %w", err)
+	}
+	preBalance := preCust.Item.OutstandingBalance
+
+	rcptRes, err := h.Bridge.Billing().RecordPaymentReceipt(ctx, &billingv1.RecordPaymentReceiptRequest{
+		CustomerId:    "cust_hermetic_corp",
+		InvoiceId:     invRes.Invoice.Id,
+		Amount:        250000,
+		PaymentMethod: "BANK_TRANSFER",
+		Reference:     "Hermetic Bank Transfer 001",
+		Operator:      "hermetic_runner",
+	})
+	if err != nil || !rcptRes.Success || rcptRes.JournalEntryId == "" {
+		return nil, fmt.Errorf("step 11.2 failed: record payment receipt failed: %+v (err: %v)", rcptRes, err)
+	}
+
+	postCust, err := h.Bridge.Customer().GetCustomer(ctx, &customerv1.GetCustomerRequest{Id: "cust_hermetic_corp"})
+	if err != nil {
+		return nil, fmt.Errorf("step 11.2 failed: failed to get customer post receipt: %w", err)
+	}
+	if postCust.Item.OutstandingBalance != preBalance-250000 {
+		return nil, fmt.Errorf("step 11.2 failed: customer balance expected %d, got %d", preBalance-250000, postCust.Item.OutstandingBalance)
+	}
+
+	// 11.3 AP Vendor Payment
+	pmtRes, err := h.Bridge.Billing().RecordVendorPayment(ctx, &billingv1.RecordVendorPaymentRequest{
+		VendorId:      "vnd_hermetic_supplier",
+		Amount:        100000,
+		PaymentMethod: "BANK_TRANSFER",
+		Reference:     "Supplier Invoice INV-9901",
+		Operator:      "hermetic_runner",
+	})
+	if err != nil || !pmtRes.Success || pmtRes.JournalEntryId == "" {
+		return nil, fmt.Errorf("step 11.3 failed: vendor payment failed: %+v (err: %v)", pmtRes, err)
+	}
+
+	// 11.4 Expense Claim Submission and Approval
+	expClaimRes, err := h.Bridge.Billing().SubmitExpenseClaim(ctx, &billingv1.SubmitExpenseClaimRequest{
+		EmployeeId:  "emp_sales_01",
+		AccountCode: "6001",
+		Amount:      35000,
+		Description: "Client Meeting Transportation",
+		Operator:    "emp_sales_01",
+	})
+	if err != nil || expClaimRes.Claim.Status != "PENDING" {
+		return nil, fmt.Errorf("step 11.4 failed: submit expense claim failed: %+v (err: %v)", expClaimRes, err)
+	}
+
+	apprClaimRes, err := h.Bridge.Billing().ApproveExpenseClaim(ctx, &billingv1.ApproveExpenseClaimRequest{
+		Id:       expClaimRes.Claim.Id,
+		Operator: "finance_manager",
+	})
+	if err != nil || !apprClaimRes.Success || apprClaimRes.Claim.Status != "APPROVED" || apprClaimRes.JournalEntryId == "" {
+		return nil, fmt.Errorf("step 11.4 failed: approve expense claim failed: %+v (err: %v)", apprClaimRes, err)
+	}
+
 	duration := time.Since(t0)
 	res := &Result{
 		Duration:    duration,
@@ -445,7 +515,7 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		TotalCredit: totalCredit,
 		ItemsCount:  len(orderRes.Order.Items),
 		Passed:      true,
-		Message:     fmt.Sprintf("Hermetic cycle (10-step E2E + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
+		Message:     fmt.Sprintf("Hermetic cycle (11-step E2E + COA/AR/AP/Expenses + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
 	}
 	return res, nil
 }

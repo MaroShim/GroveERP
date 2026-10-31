@@ -53,9 +53,154 @@ message CreateReversalResponse {
   string error_message = 3;
 }
 
+// --- Finance: Chart of Accounts, AR/AP, Expense Claims ---
+
+message Account {
+  string code = 1;
+  string name = 2;
+  string type = 3; // "ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"
+  int64 balance = 4;
+  string status = 5; // "ACTIVE", "INACTIVE"
+  string created_at = 6;
+  string updated_at = 7;
+}
+
+message ListAccountsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+  string type = 3;
+}
+
+message ListAccountsResponse {
+  repeated Account accounts = 1;
+  int64 total = 2;
+}
+
+message CreateAccountRequest {
+  string code = 1;
+  string name = 2;
+  string type = 3;
+  string operator = 4;
+}
+
+message CreateAccountResponse {
+  Account account = 1;
+}
+
+message PaymentReceipt {
+  string id = 1;
+  string customer_id = 2;
+  string invoice_id = 3;
+  int64 amount = 4;
+  string payment_method = 5; // "BANK_TRANSFER", "CARD", "CASH"
+  string reference = 6;
+  string status = 7; // "POSTED"
+  string journal_entry_id = 8;
+  string created_at = 9;
+  string created_by = 10;
+}
+
+message RecordPaymentReceiptRequest {
+  string customer_id = 1;
+  string invoice_id = 2;
+  int64 amount = 3;
+  string payment_method = 4;
+  string reference = 5;
+  string operator = 6;
+}
+
+message RecordPaymentReceiptResponse {
+  bool success = 1;
+  PaymentReceipt receipt = 2;
+  string journal_entry_id = 3;
+}
+
+message VendorPayment {
+  string id = 1;
+  string vendor_id = 2;
+  int64 amount = 3;
+  string payment_method = 4;
+  string reference = 5;
+  string status = 6; // "POSTED"
+  string journal_entry_id = 7;
+  string created_at = 8;
+  string created_by = 9;
+}
+
+message RecordVendorPaymentRequest {
+  string vendor_id = 1;
+  int64 amount = 2;
+  string payment_method = 3;
+  string reference = 4;
+  string operator = 5;
+}
+
+message RecordVendorPaymentResponse {
+  bool success = 1;
+  VendorPayment payment = 2;
+  string journal_entry_id = 3;
+}
+
+message ExpenseClaim {
+  string id = 1;
+  string employee_id = 2;
+  string account_code = 3;
+  int64 amount = 4;
+  string description = 5;
+  string status = 6; // "PENDING", "APPROVED", "REJECTED"
+  string journal_entry_id = 7;
+  string created_at = 8;
+  string created_by = 9;
+  string updated_at = 10;
+  string updated_by = 11;
+}
+
+message SubmitExpenseClaimRequest {
+  string employee_id = 1;
+  string account_code = 2;
+  int64 amount = 3;
+  string description = 4;
+  string operator = 5;
+}
+
+message SubmitExpenseClaimResponse {
+  ExpenseClaim claim = 1;
+}
+
+message ApproveExpenseClaimRequest {
+  string id = 1;
+  string operator = 2;
+}
+
+message ApproveExpenseClaimResponse {
+  bool success = 1;
+  ExpenseClaim claim = 2;
+  string journal_entry_id = 3;
+}
+
+message ListExpenseClaimsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+  string status = 3;
+}
+
+message ListExpenseClaimsResponse {
+  repeated ExpenseClaim claims = 1;
+  int64 total = 2;
+}
+
 service BillingService {
   rpc CreateInvoice(CreateInvoiceRequest) returns (CreateInvoiceResponse);
   rpc GetInvoice(GetInvoiceRequest) returns (GetInvoiceResponse);
   rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse);
   rpc CreateReversal(CreateReversalRequest) returns (CreateReversalResponse);
+
+  // Finance: COA, Receipts, Payments, Expenses
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse);
+  rpc RecordPaymentReceipt(RecordPaymentReceiptRequest) returns (RecordPaymentReceiptResponse);
+  rpc RecordVendorPayment(RecordVendorPaymentRequest) returns (RecordVendorPaymentResponse);
+  rpc SubmitExpenseClaim(SubmitExpenseClaimRequest) returns (SubmitExpenseClaimResponse);
+  rpc ApproveExpenseClaim(ApproveExpenseClaimRequest) returns (ApproveExpenseClaimResponse);
+  rpc ListExpenseClaims(ListExpenseClaimsRequest) returns (ListExpenseClaimsResponse);
 }
