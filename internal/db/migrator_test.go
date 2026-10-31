@@ -15,9 +15,11 @@ func TestGetMigrationFS(t *testing.T) {
 		expectErr     bool
 	}{
 		{name: "postgres", driver: "postgres", expectDialect: "postgres", expectErr: false},
+		{name: "lionsql", driver: "lionsql", expectDialect: "postgres", expectErr: false},
 		{name: "mariadb", driver: "mariadb", expectDialect: "mysql", expectErr: false},
 		{name: "mysql", driver: "mysql", expectDialect: "mysql", expectErr: false},
 		{name: "case insensitive", driver: "Postgres", expectDialect: "postgres", expectErr: false},
+		{name: "case insensitive lionsql", driver: "LionSQL", expectDialect: "postgres", expectErr: false},
 		{name: "unsupported", driver: "sqlite", expectDialect: "", expectErr: true},
 	}
 
@@ -70,6 +72,7 @@ func TestResolveDriverSQLDriver(t *testing.T) {
 		expectErr bool
 	}{
 		{driver: "postgres", expected: "pgx", expectErr: false},
+		{driver: "lionsql", expected: "pgx", expectErr: false},
 		{driver: "mariadb", expected: "mysql", expectErr: false},
 		{driver: "mysql", expected: "mysql", expectErr: false},
 		{driver: "unknown", expected: "", expectErr: true},
@@ -136,5 +139,37 @@ func TestRunWithDB_InvalidDriver(t *testing.T) {
 	err := RunWithDB(context.Background(), "unsupported", nil, "up")
 	if err == nil {
 		t.Fatal("expected error for unsupported driver, got nil")
+	}
+}
+
+func TestDriverCompatibilityHelpers(t *testing.T) {
+	// PostgreSQL family
+	for _, d := range []string{"postgres", "Postgres", "POSTGRES", "lionsql", "LionSQL", "LIONSQL"} {
+		if !IsPostgresCompatible(d) {
+			t.Errorf("expected %q to be Postgres-compatible", d)
+		}
+		if IsMySQLCompatible(d) {
+			t.Errorf("expected %q NOT to be MySQL-compatible", d)
+		}
+	}
+
+	// MySQL/MariaDB family
+	for _, d := range []string{"mariadb", "MariaDB", "mysql", "MySQL"} {
+		if !IsMySQLCompatible(d) {
+			t.Errorf("expected %q to be MySQL-compatible", d)
+		}
+		if IsPostgresCompatible(d) {
+			t.Errorf("expected %q NOT to be Postgres-compatible", d)
+		}
+	}
+
+	// Unsupported
+	for _, d := range []string{"sqlite", "oracle", "sqlserver", ""} {
+		if IsPostgresCompatible(d) {
+			t.Errorf("expected %q NOT to be Postgres-compatible", d)
+		}
+		if IsMySQLCompatible(d) {
+			t.Errorf("expected %q NOT to be MySQL-compatible", d)
+		}
 	}
 }

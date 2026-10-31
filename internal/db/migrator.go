@@ -23,7 +23,20 @@ const (
 	DriverPostgres = "postgres"
 	DriverMariaDB  = "mariadb"
 	DriverMySQL    = "mysql"
+	DriverLionSQL  = "lionsql"
 )
+
+// IsPostgresCompatible returns true if driver speaks PostgreSQL protocol and dialect (postgres, lionsql).
+func IsPostgresCompatible(driver string) bool {
+	norm := strings.ToLower(strings.TrimSpace(driver))
+	return norm == DriverPostgres || norm == DriverLionSQL
+}
+
+// IsMySQLCompatible returns true if driver speaks MySQL/MariaDB protocol and dialect (mariadb, mysql).
+func IsMySQLCompatible(driver string) bool {
+	norm := strings.ToLower(strings.TrimSpace(driver))
+	return norm == DriverMariaDB || norm == DriverMySQL
+}
 
 // MigrationConfig contains parameters to run goose database migrations.
 type MigrationConfig struct {
@@ -35,36 +48,32 @@ type MigrationConfig struct {
 
 // GetMigrationFS returns the embedded filesystem and relative path for the specified driver.
 func GetMigrationFS(driver string) (fs.FS, string, string, error) {
-	norm := strings.ToLower(strings.TrimSpace(driver))
-	switch norm {
-	case DriverPostgres:
+	if IsPostgresCompatible(driver) {
 		sub, err := fs.Sub(postgresMigrations, "migrations/postgres")
 		if err != nil {
 			return nil, "", "", fmt.Errorf("failed to get postgres migration fs: %w", err)
 		}
 		return sub, ".", "postgres", nil
-	case DriverMariaDB, DriverMySQL:
+	}
+	if IsMySQLCompatible(driver) {
 		sub, err := fs.Sub(mariadbMigrations, "migrations/mariadb")
 		if err != nil {
 			return nil, "", "", fmt.Errorf("failed to get mariadb migration fs: %w", err)
 		}
 		return sub, ".", "mysql", nil
-	default:
-		return nil, "", "", fmt.Errorf("unsupported database driver: %q (supported: postgres, mariadb, mysql)", driver)
 	}
+	return nil, "", "", fmt.Errorf("unsupported database driver: %q (supported: postgres, mariadb, mysql, lionsql)", driver)
 }
 
 // ResolveDriverSQLDriver maps the dialect string to the registered database/sql driver name.
 func ResolveDriverSQLDriver(driver string) (string, error) {
-	norm := strings.ToLower(strings.TrimSpace(driver))
-	switch norm {
-	case DriverPostgres:
+	if IsPostgresCompatible(driver) {
 		return "pgx", nil
-	case DriverMariaDB, DriverMySQL:
-		return "mysql", nil
-	default:
-		return "", fmt.Errorf("unsupported database driver: %q", driver)
 	}
+	if IsMySQLCompatible(driver) {
+		return "mysql", nil
+	}
+	return "", fmt.Errorf("unsupported database driver: %q (supported: postgres, mariadb, mysql, lionsql)", driver)
 }
 
 // Run executes the migration against a database connection string.

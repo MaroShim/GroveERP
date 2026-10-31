@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
+	"strings"
 	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
@@ -16,17 +16,29 @@ import (
 )
 
 type pgRouter struct {
-	masterPool    *pgxpool.Pool
-	replicaPools  []*pgxpool.Pool
-	masterQueries *postgres.Queries
-	replicaIndex  uint64
+	masterPool     *pgxpool.Pool
+	replicaPools   []*pgxpool.Pool
+	masterQueries  *postgres.Queries
+	replicaQueries []*postgres.Queries
+	replicaIndex   uint64
 }
 
 func newPGRouter(masterPool *pgxpool.Pool, replicaPools []*pgxpool.Pool) *pgRouter {
+	rQueries := make([]*postgres.Queries, len(replicaPools))
+	for i, pool := range replicaPools {
+		if pool != nil {
+			rQueries[i] = postgres.New(pool)
+		}
+	}
+	var mQueries *postgres.Queries
+	if masterPool != nil {
+		mQueries = postgres.New(masterPool)
+	}
 	return &pgRouter{
-		masterPool:    masterPool,
-		replicaPools:  replicaPools,
-		masterQueries: postgres.New(masterPool),
+		masterPool:     masterPool,
+		replicaPools:   replicaPools,
+		masterQueries:  mQueries,
+		replicaQueries: rQueries,
 	}
 }
 
@@ -43,11 +55,26 @@ func (r *pgRouter) readPool() *pgxpool.Pool {
 }
 
 func (r *pgRouter) readQueries() *postgres.Queries {
-	pool := r.readPool()
-	if pool == r.masterPool {
+	if len(r.replicaQueries) == 0 {
 		return r.masterQueries
 	}
-	return postgres.New(pool)
+	idx := atomic.AddUint64(&r.replicaIndex, 1) % uint64(len(r.replicaQueries))
+	if q := r.replicaQueries[idx]; q != nil {
+		return q
+	}
+	return r.masterQueries
+}
+
+func isPGUniqueViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "duplicate key") || strings.Contains(msg, "23505") || strings.Contains(msg, "UNIQUE constraint")
 }
 
 type postgresRegistry struct {
@@ -146,8 +173,7 @@ func (r *pgItemRepo) Create(ctx context.Context, item *Item) error {
 		UpdatedBy: item.UpdatedBy,
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if isPGUniqueViolation(err) {
 			return ErrDuplicateKey
 		}
 		return err
@@ -350,8 +376,7 @@ func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items 
 		UpdatedBy:      order.UpdatedBy,
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if isPGUniqueViolation(err) {
 			return ErrDuplicateKey
 		}
 		return err
@@ -668,8 +693,7 @@ func (r *pgBillingRepo) CreateInvoice(ctx context.Context, invoice *Invoice) err
 		UpdatedBy:      invoice.UpdatedBy,
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if isPGUniqueViolation(err) {
 			return ErrDuplicateKey
 		}
 		return err
@@ -902,8 +926,7 @@ func (r *pgCustomerRepo) Create(ctx context.Context, customer *Customer) error {
 		UpdatedBy:          customer.UpdatedBy,
 	})
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if isPGUniqueViolation(err) {
 			return ErrDuplicateKey
 		}
 		return err
@@ -929,8 +952,7 @@ func (r *pgCustomerRepo) Update(ctx context.Context, customer *Customer) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if isPGUniqueViolation(err) {
 			return ErrDuplicateKey
 		}
 		return err

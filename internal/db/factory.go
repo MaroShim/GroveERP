@@ -41,11 +41,10 @@ func NewRepository(ctx context.Context, driver string, dsn string) (RepositoryRe
 // NewRepositoryWithConfig creates a driver-specific RepositoryRegistry with optional Read Replica routing.
 func NewRepositoryWithConfig(ctx context.Context, cfg RepositoryConfig) (RepositoryRegistry, error) {
 	norm := strings.ToLower(strings.TrimSpace(cfg.Driver))
-	switch norm {
-	case DriverPostgres:
+	if IsPostgresCompatible(norm) {
 		poolConfig, err := pgxpool.ParseConfig(cfg.MasterDSN)
 		if err != nil {
-			return nil, fmt.Errorf("unable to parse postgres config: %w", err)
+			return nil, fmt.Errorf("unable to parse %s config: %w", norm, err)
 		}
 
 		poolConfig.MaxConns = DefaultPostgresMaxConns
@@ -53,16 +52,27 @@ func NewRepositoryWithConfig(ctx context.Context, cfg RepositoryConfig) (Reposit
 		poolConfig.MaxConnIdleTime = DefaultPostgresMaxConnIdle
 		poolConfig.MaxConnLifetime = DefaultPostgresMaxConnLife
 
+		// Application identification & connection hygiene for PostgreSQL & LionSQL
+		if poolConfig.ConnConfig.RuntimeParams == nil {
+			poolConfig.ConnConfig.RuntimeParams = make(map[string]string)
+		}
+		if _, ok := poolConfig.ConnConfig.RuntimeParams["application_name"]; !ok {
+			poolConfig.ConnConfig.RuntimeParams["application_name"] = "grove-erp"
+		}
+		if _, ok := poolConfig.ConnConfig.RuntimeParams["search_path"]; !ok {
+			poolConfig.ConnConfig.RuntimeParams["search_path"] = "public"
+		}
+
 		ctxTimeout, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 
 		masterPool, err := pgxpool.NewWithConfig(ctxTimeout, poolConfig)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create postgres pool: %w", err)
+			return nil, fmt.Errorf("failed to create %s pool: %w", norm, err)
 		}
 		if err := masterPool.Ping(ctxTimeout); err != nil {
 			masterPool.Close()
-			return nil, fmt.Errorf("postgres ping failed: %w", err)
+			return nil, fmt.Errorf("%s ping failed: %w", norm, err)
 		}
 
 		var replicaPools []*pgxpool.Pool
@@ -77,6 +87,12 @@ func NewRepositoryWithConfig(ctx context.Context, cfg RepositoryConfig) (Reposit
 			}
 			rConfig.MaxConns = DefaultPostgresMaxConns
 			rConfig.MinConns = DefaultPostgresMinConns
+			if rConfig.ConnConfig.RuntimeParams == nil {
+				rConfig.ConnConfig.RuntimeParams = make(map[string]string)
+			}
+			if _, ok := rConfig.ConnConfig.RuntimeParams["application_name"]; !ok {
+				rConfig.ConnConfig.RuntimeParams["application_name"] = "grove-erp-replica"
+			}
 			rPool, rErr := pgxpool.NewWithConfig(ctxTimeout, rConfig)
 			if rErr == nil && rPool.Ping(ctxTimeout) == nil {
 				replicaPools = append(replicaPools, rPool)
@@ -87,7 +103,7 @@ func NewRepositoryWithConfig(ctx context.Context, cfg RepositoryConfig) (Reposit
 
 		return NewPostgresRegistryWithReplica(masterPool, replicaPools), nil
 
-	case DriverMariaDB, DriverMySQL:
+	} else if IsMySQLCompatible(norm) {
 		db, err := sql.Open("mysql", cfg.MasterDSN)
 		if err != nil {
 			return nil, fmt.Errorf("failed to open mariadb connection: %w", err)
@@ -127,7 +143,7 @@ func NewRepositoryWithConfig(ctx context.Context, cfg RepositoryConfig) (Reposit
 
 		return NewMariaDBRegistryWithReplica(db, replicaDBs), nil
 
-	default:
-		return nil, fmt.Errorf("unsupported repository driver: %q (supported: postgres, mariadb, mysql)", cfg.Driver)
+	} else {
+		return nil, fmt.Errorf("unsupported repository driver: %q (supported: postgres, mariadb, mysql, lionsql)", cfg.Driver)
 	}
 }

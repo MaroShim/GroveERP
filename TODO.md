@@ -23,6 +23,7 @@
 - [x] **라우트 위임**: `gateway/router`에 집중된 도메인별 REST/UI 핸들러 등록을 각 모듈의 `Module.RegisterRoutes()`로 이관 완료
 - [x] **경계 검사 자동화**: `services/*` 패키지 간 직접 `import` 금지 및 Cross-Domain FK 재유입을 차단하는 아키텍처 단위 테스트(`internal/module/boundary_test.go`) 추가
 - [x] **모듈 스캐폴더 고도화**: `grove new service <name>` 실행 시 `internal/module` 호환 `module.go` 코드까지 함께 생성하도록 개선 (`internal/scaffold/service.go`)
+- [x] **LionSQL 드라이버 지원 (`internal/db`, `cmd/grove`)**: `mysql`/`mariadb`와 대칭으로 `postgres`/`lionsql`이 코드를 100% 공유하도록 구현 (`IsPostgresCompatible`, pgxpool 제로 알로케이션 라우터, DDL 마이그레이션 및 Seeder 호환)
 
 ---
 

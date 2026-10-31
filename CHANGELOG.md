@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **LionSQL Database Driver Support (`internal/db`, `cmd/grove`)**:
+  - Added `DriverLionSQL` ("lionsql") operating in PostgreSQL wire protocol mode, sharing PostgreSQL embedded goose DDL migrations (`migrations/postgres`), pgx/v5 connection pooling, and sqlc repository implementation with PostgreSQL (analogous to the MariaDB and MySQL pair).
+  - Introduced driver dialect compatibility helpers `IsPostgresCompatible` and `IsMySQLCompatible` across migration and repository factories.
+  - Optimized `pgRouter.readQueries` to pre-instantiate replica query pointers, eliminating dynamic heap allocations on read paths.
+  - Enhanced unique violation detection with defensive error wrapping and string matching across PostgreSQL and LionSQL engines.
+  - Enabled `--driver=lionsql` CLI flag support for `grove run`, `grove db migrate`, and `grove db seed` with automatic environment fallback to `LIONSQL_DSN`.
 - **CRM & B2B Customer Master and Credit Control (`services/customer`, `gateway`, `internal/db`, `internal/hermetic`)**:
   - Expanded Protobuf IDL contract (`idl/proto/customer/v1/customer.proto`) with Tax ID, tier, credit limit, outstanding balance, payment terms, and credit check RPCs (`CheckCreditLimit`, `AdjustBalance`).
   - Implemented dual RDBMS migrations (`00006_customers_and_credit.sql` for PostgreSQL and MariaDB) and sqlc queries with full multi-pool repository integration.

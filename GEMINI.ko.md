@@ -14,8 +14,8 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex, Netpoll, Sonic)과 HashiCorp �
   - 비즈니스 로직 수정 없이 설정 플래그 하나(`--mode=monolith` vs `--mode=microservice`)로 인메모리 함수 호출(0ms)과 분산 Netpoll RPC 네트워크 호출을 투명하게 전환합니다.
 - **Self-Contained Module Architecture (자급자족 모듈)**:
   - 각 도메인 모듈은 자체 생명주기(`Module`), 라우트 등록(`RegisterRoutes`), 백그라운드 워커(`StartWorkers`), 독립 RPC 서버(`RunRPCServer`)를 내장하여, 한 기계의 모놀리스 프로세스에서 돌다가도 설정만 바꾸면 다른 기계의 독립 마이크로서비스로 무수정 격리 배포됩니다.
-- **Dual RDBMS SSOT & Zero ORM**:
-  - PostgreSQL 16(pgx/v5)과 MariaDB 11(mysql) 듀얼 엔진을 sqlc로 100% 타입 안전하게 지원하며, goose `//go:embed`를 통해 단일 Go 바이너리에 DDL 마이그레이션을 내장합니다.
+- **Dual RDBMS SSOT & Zero ORM (PostgreSQL/LionSQL & MariaDB/MySQL)**:
+  - PostgreSQL 16 / LionSQL(pgx/v5)과 MariaDB 11 / MySQL(mysql) 듀얼 엔진을 sqlc로 100% 타입 안전하게 지원하며, goose `//go:embed`를 통해 단일 Go 바이너리에 DDL 마이그레이션을 내장합니다. LionSQL은 MariaDB와 MySQL의 관계처럼 PostgreSQL 방언/파이프라인 코드를 100% 공유하여 구동됩니다.
 
 ---
 

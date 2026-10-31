@@ -15,8 +15,8 @@ Grove is a cloud-native hybrid microservice ERP platform combining the Bytedance
   - Transparent switching between 0ms in-memory method dispatch and distributed Kitex Netpoll RPC without business logic changes via `--mode=monolith` or `--mode=microservice`.
 - **Self-Contained Module Architecture**:
   - Each domain module embeds its own lifecycle (`Module`), route delegation (`RegisterRoutes`), background workers (`StartWorkers`), and RPC server (`RunRPCServer`) for seamless deployment in monolith or isolated microservice mode.
-- **Dual RDBMS SSOT & Zero ORM**:
-  - PostgreSQL 16 (`pgx/v5`) and MariaDB 11 (`mysql`) dual-dialect sqlc code generation with goose `//go:embed` migration in a single self-contained Go binary.
+- **Dual RDBMS SSOT & Zero ORM (PostgreSQL/LionSQL & MariaDB/MySQL)**:
+  - PostgreSQL 16 / LionSQL (`pgx/v5`) and MariaDB 11 / MySQL (`mysql`) dual-dialect sqlc code generation with goose `//go:embed` migration in a single self-contained Go binary. LionSQL operates in high-throughput PostgreSQL-compatible mode sharing PostgreSQL schemas, migrations, and repository pipelines.
 
 ---
 

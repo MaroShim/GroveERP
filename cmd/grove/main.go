@@ -116,7 +116,7 @@ func handleRunCli(args []string) {
 	modeFlag := runCmd.String("mode", "monolith", "Run mode: monolith | microservice")
 	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing | customer)")
 	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884, customer=8885)")
-	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb)")
+	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql)")
 	dsnFlag := runCmd.String("dsn", "", "Database connection string")
 	natsFlag := runCmd.String("nats", defaultNatsURL, "NATS JetStream URL")
 	consulFlag := runCmd.String("consul", defaultConsulURL, "Consul agent URL")
@@ -139,8 +139,12 @@ func handleRunCli(args []string) {
 	if dsn == "" {
 		if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
 			dsn = envDSN
-		} else if driver == db.DriverPostgres {
-			dsn = defaultPostgresDSN
+		} else if db.IsPostgresCompatible(driver) {
+			if driver == db.DriverLionSQL && os.Getenv("LIONSQL_DSN") != "" {
+				dsn = os.Getenv("LIONSQL_DSN")
+			} else {
+				dsn = defaultPostgresDSN
+			}
 		} else {
 			dsn = defaultMariaDBDSN
 		}
@@ -633,7 +637,7 @@ func handleDBCli(args []string) {
 	switch args[0] {
 	case "migrate":
 		migrateCmd := flag.NewFlagSet("migrate", flag.ExitOnError)
-		driverFlag := migrateCmd.String("driver", "postgres", "Database driver (postgres | mariadb)")
+		driverFlag := migrateCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql)")
 		dsnFlag := migrateCmd.String("dsn", "", "Database DSN (optional, defaults to local dev container)")
 		actionFlag := migrateCmd.String("cmd", "up", "Goose action (up, down, status, reset, redo, version)")
 		timeoutFlag := migrateCmd.Duration("timeout", 30*time.Second, "Migration timeout duration")
@@ -648,16 +652,17 @@ func handleDBCli(args []string) {
 		if dsn == "" {
 			if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
 				dsn = envDSN
-			} else {
-				switch driver {
-				case db.DriverPostgres:
+			} else if db.IsPostgresCompatible(driver) {
+				if driver == db.DriverLionSQL && os.Getenv("LIONSQL_DSN") != "" {
+					dsn = os.Getenv("LIONSQL_DSN")
+				} else {
 					dsn = defaultPostgresDSN
-				case db.DriverMariaDB, db.DriverMySQL:
-					dsn = defaultMariaDBDSN
-				default:
-					fmt.Fprintf(os.Stderr, "Error: unsupported driver %q\n", driver)
-					os.Exit(1)
 				}
+			} else if db.IsMySQLCompatible(driver) {
+				dsn = defaultMariaDBDSN
+			} else {
+				fmt.Fprintf(os.Stderr, "Error: unsupported driver %q (supported: postgres, mariadb, mysql, lionsql)\n", driver)
+				os.Exit(1)
 			}
 		}
 
@@ -980,7 +985,7 @@ func handleBenchCli(args []string) {
 
 func handleSeedCli(args []string) {
 	seedCmd := flag.NewFlagSet("seed", flag.ExitOnError)
-	driverFlag := seedCmd.String("driver", "postgres", "Database driver (postgres | mariadb)")
+	driverFlag := seedCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql)")
 	dsnFlag := seedCmd.String("dsn", "", "Database DSN (optional, defaults to local dev container)")
 	timeoutFlag := seedCmd.Duration("timeout", 15*time.Second, "Seeding timeout duration")
 	_ = seedCmd.Parse(args)
@@ -993,16 +998,17 @@ func handleSeedCli(args []string) {
 	if dsn == "" {
 		if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
 			dsn = envDSN
-		} else {
-			switch driver {
-			case db.DriverPostgres:
+		} else if db.IsPostgresCompatible(driver) {
+			if driver == db.DriverLionSQL && os.Getenv("LIONSQL_DSN") != "" {
+				dsn = os.Getenv("LIONSQL_DSN")
+			} else {
 				dsn = defaultPostgresDSN
-			case db.DriverMariaDB, db.DriverMySQL:
-				dsn = defaultMariaDBDSN
-			default:
-				fmt.Fprintf(os.Stderr, "Error: unsupported driver %q\n", driver)
-				os.Exit(1)
 			}
+		} else if db.IsMySQLCompatible(driver) {
+			dsn = defaultMariaDBDSN
+		} else {
+			fmt.Fprintf(os.Stderr, "Error: unsupported driver %q (supported: postgres, mariadb, mysql, lionsql)\n", driver)
+			os.Exit(1)
 		}
 	}
 

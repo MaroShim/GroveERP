@@ -23,6 +23,11 @@ func TestRepositoriesE2E(t *testing.T) {
 			dsn:    "postgres://postgres:postgrespassword@localhost:5432/grove_db?sslmode=disable",
 		},
 		{
+			name:   "LionSQL",
+			driver: DriverLionSQL,
+			dsn:    "postgres://postgres:postgrespassword@localhost:5432/grove_db?sslmode=disable",
+		},
+		{
 			name:   "MariaDB",
 			driver: DriverMariaDB,
 			dsn:    "grove:grovepassword@tcp(localhost:3306)/grove_db?parseTime=true",
@@ -343,7 +348,7 @@ func runRepositoryTests(ctx context.Context, t *testing.T, repo RepositoryRegist
 
 	// 7. Ledger Immutability Verification (WORM: Triggers block UPDATE and DELETE)
 	switch driver {
-	case DriverPostgres:
+	case DriverPostgres, DriverLionSQL:
 		conn, err := pgx.Connect(ctx, dsn)
 		if err == nil {
 			defer conn.Close(ctx)
