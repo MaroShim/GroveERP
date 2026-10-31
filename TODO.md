@@ -224,15 +224,14 @@
 
 ---
 
-## 9. Grove x iota-sdk Hybrid Module Architecture (Proposed)
+## 9. Grove Module Architecture (In Progress)
 
-> 설계 문서: [`notes/GROVE_IOTA_HYBRID_PLAN.ko.md`](notes/GROVE_IOTA_HYBRID_PLAN.ko.md)
+> 설계 문서: [`notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md)
 
-### [ ] 9.1 모듈 아키텍처 도입
-- [ ] iota-sdk 소스 직접 조사 (모듈, 권한, locales, templ)
-- [ ] `Module` 인터페이스 및 `bridge.Registry` 확장, hermetic 시나리오 추가
-- [ ] `customer` 모듈 파일럿 이전
-- [ ] 모듈별 goose 마이그레이션 및 locales 적용
-- [ ] `product`, `inventory`, `order`, `billing` 순차 이전
-- [ ] `templ` 파일럿 평가 후 Rule 11 개정 여부 결정
-- [ ] import 경계 검사 CI 및 `grove new module` 스캐폴드
+### [ ] 9.1 모듈 아키텍처 도입 및 무수정 분산 배포 경계 확립
+- [x] `internal/module`: 자급자족 `Module` 인터페이스(`InitLocal`, `StartWorkers`, `RunRPCServer`, `RegisterRoutes`) 및 `Registry` 구현 (`product`, `inventory`, `order`, `billing`, `customer`)
+- [x] `cmd/grove/main.go`: `--modules` 선택적 모듈 로딩 플래그 추가 및 `runMicroservice`에서 NATS Outbox/Fulfillment 워커 자동 구동 복원
+- [x] `internal/db/migrations`: 교차 도메인 물리적 외래키(Cross-Domain FK) 분리 마이그레이션 추가 (`00005_decouple_cross_domain_fks.sql` for Postgres & MariaDB)
+- [ ] 게이트웨이 라우트(`gateway/router`)의 도메인별 핸들러를 각 `Module.RegisterRoutes`로 위임 확대
+- [ ] 모듈별 다국어(`locales`) 및 선언형 RBAC 권한 키 확장 검토
+- [ ] import 경계 검사 테스트 및 `grove new module` 스캐폴드 고도화

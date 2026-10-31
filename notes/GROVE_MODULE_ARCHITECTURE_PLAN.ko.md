@@ -1,4 +1,4 @@
-# Grove x iota-sdk 장점 통합 및 모듈형 하이브리드 아키텍처 설계안
+# Grove Module Architecture: 자급자족 모듈과 무수정 분산 배포 설계안
 
 > **핵심 명제**: "모듈성(Modularity)은 아키텍처의 본질이고, 마이크로서비스(Microservice)는 런타임 배포 옵션일 뿐이다."  
 > **프로젝트 모토**: Develop as a Modular Monolith, Deploy as Microservices
