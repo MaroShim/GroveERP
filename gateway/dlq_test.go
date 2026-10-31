@@ -173,10 +173,10 @@ func TestDLQDashboardEndpoints(t *testing.T) {
 		DLQManager: dlq,
 	})
 
-	// Test 1: Full dashboard Index rendering contains DLQ panel
-	wIndex := ut.PerformRequest(h.Engine, "GET", "/dashboard", nil)
+	// Test 1: Full dashboard Index rendering contains DLQ panel (tab=events)
+	wIndex := ut.PerformRequest(h.Engine, "GET", "/dashboard?tab=events", nil)
 	if wIndex.Result().StatusCode() != http.StatusOK {
-		t.Fatalf("expected 200 for /dashboard, got %d", wIndex.Result().StatusCode())
+		t.Fatalf("expected 200 for /dashboard?tab=events, got %d", wIndex.Result().StatusCode())
 	}
 	indexBody := string(wIndex.Result().Body())
 	if !strings.Contains(indexBody, "[DLQ.06] Dead Letter Queue") {

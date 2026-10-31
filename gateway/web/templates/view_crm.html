@@ -1,0 +1,51 @@
+{{define "view_crm"}}
+<div class="box-frame">
+    <div class="box-title">
+        <span>[CRM.01] B2B Customers &amp; Credit Limit Master</span>
+        <div style="display: flex; gap: 8px; align-items: center;">
+            <span class="badge badge-accent">Kitex CRM Bridge</span>
+            <span style="font-size: 11px; font-weight: normal; color: var(--box-title-fg);">Auto-Refresh: 5s</span>
+        </div>
+    </div>
+    <div class="box-body">
+        <form hx-post="/dashboard/customers" hx-target="#customer-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+            <div class="form-row">
+                <div class="form-group" style="flex: 2;">
+                    <label for="cust_name">Company / Partner Name</label>
+                    <input type="text" id="cust_name" name="name" placeholder="e.g. Acme Corporation" required>
+                </div>
+                <div class="form-group" style="flex: 1;">
+                    <label for="cust_tax_id">Tax ID</label>
+                    <input type="text" id="cust_tax_id" name="tax_id" placeholder="123-45-67890" required>
+                </div>
+                <div class="form-group" style="flex: 1;">
+                    <label for="cust_tier">Tier</label>
+                    <select id="cust_tier" name="tier">
+                        <option value="STANDARD">STANDARD</option>
+                        <option value="VIP" selected>VIP</option>
+                        <option value="ENTERPRISE">ENTERPRISE</option>
+                    </select>
+                </div>
+                <div class="form-group" style="flex: 1;">
+                    <label for="cust_credit_limit">Credit Limit (KRW)</label>
+                    <input type="number" id="cust_credit_limit" name="credit_limit" value="10000000" min="0" required>
+                </div>
+                <div class="form-group" style="flex: 1;">
+                    <label for="cust_terms">Payment Terms</label>
+                    <select id="cust_terms" name="payment_terms">
+                        <option value="NET30" selected>NET30</option>
+                        <option value="NET60">NET60</option>
+                        <option value="COD">COD</option>
+                    </select>
+                </div>
+                <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                    <button type="submit" class="btn" style="height: 31px;">Register Customer</button>
+                </div>
+            </div>
+        </form>
+        <div id="customer-list-container" hx-get="/dashboard/customers" hx-trigger="every 5s" hx-target="#customer-table-wrapper" hx-swap="outerHTML">
+            {{template "customer_table" .CustomerData}}
+        </div>
+    </div>
+</div>
+{{end}}

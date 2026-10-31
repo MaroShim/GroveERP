@@ -170,8 +170,15 @@ type CustomerTableViewData struct {
 	Alert     *AlertData
 }
 
+type FinanceTableViewData struct {
+	Accounts []*billingv1.Account
+	Claims   []*billingv1.ExpenseClaim
+	Alert    *AlertData
+}
+
 type DashboardFullViewData struct {
 	Mode          string
+	ActiveTab     string
 	Status        StatusViewData
 	ProductData   ProductTableViewData
 	OrderData     OrderTableViewData
@@ -180,11 +187,11 @@ type DashboardFullViewData struct {
 	DLQData       DLQTableViewData
 	DLQBadge      DLQBadgeViewData
 	CustomerData  CustomerTableViewData
+	FinanceData   FinanceTableViewData
 	User          *auth.UserClaims
 }
 
-// Index renders the full HTML dashboard shell and initial panels.
-func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
+func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string) DashboardFullViewData {
 	status := h.collectStatus(ctx)
 	products := h.fetchProducts(ctx)
 	orders := h.fetchOrders(ctx)
@@ -192,11 +199,13 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 	ledger := h.fetchLedger(ctx)
 	customers := h.fetchCustomers(ctx)
 	dlqRecords, dlqCount := h.fetchDLQRecords(ctx)
+	accounts, claims := h.fetchFinance(ctx)
 	user := middleware.GetCurrentUser(ctx)
 
-	data := DashboardFullViewData{
-		Mode:   strings.ToUpper(h.bridge.Mode()),
-		Status: status,
+	return DashboardFullViewData{
+		Mode:      strings.ToUpper(h.bridge.Mode()),
+		ActiveTab: tab,
+		Status:    status,
 		ProductData: ProductTableViewData{
 			Products: products,
 		},
@@ -218,8 +227,21 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 		DLQBadge: DLQBadgeViewData{
 			Count: dlqCount,
 		},
+		FinanceData: FinanceTableViewData{
+			Accounts: accounts,
+			Claims:   claims,
+		},
 		User: user,
 	}
+}
+
+// Index renders the full HTML dashboard shell and initial panels.
+func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
+	tab := strings.TrimSpace(c.Query("tab"))
+	if tab == "" {
+		tab = "overview"
+	}
+	data := h.collectFullViewData(ctx, tab)
 
 	if err := web.Render(c, h.templates, "layout", data); err != nil {
 		c.String(http.StatusInternalServerError, "Render error: %v", err)
@@ -908,5 +930,243 @@ func (h *DashboardHandler) PurgeDLQ(ctx context.Context, c *app.RequestContext) 
 		Alert:   &AlertData{Type: "success", Message: "Successfully purged all DLQ records"},
 	})
 }
+
+func (h *DashboardHandler) fetchFinance(ctx context.Context) ([]*billingv1.Account, []*billingv1.ExpenseClaim) {
+	var accounts []*billingv1.Account
+	var claims []*billingv1.ExpenseClaim
+	if h.bridge.Billing() != nil {
+		if res, err := h.bridge.Billing().ListAccounts(ctx, &billingv1.ListAccountsRequest{Limit: 50}); err == nil && res != nil {
+			accounts = res.Accounts
+		}
+		if res, err := h.bridge.Billing().ListExpenseClaims(ctx, &billingv1.ListExpenseClaimsRequest{Limit: 50}); err == nil && res != nil {
+			claims = res.Claims
+		}
+	}
+	return accounts, claims
+}
+
+// View Endpoints for htmx LNB partial swap
+
+func (h *DashboardHandler) GetViewOverview(ctx context.Context, c *app.RequestContext) {
+	data := h.collectFullViewData(ctx, "overview")
+	_ = web.Render(c, h.templates, "view_overview", data)
+}
+
+func (h *DashboardHandler) GetViewCRM(ctx context.Context, c *app.RequestContext) {
+	data := h.collectFullViewData(ctx, "crm")
+	_ = web.Render(c, h.templates, "view_crm", data)
+}
+
+func (h *DashboardHandler) GetViewLogistics(ctx context.Context, c *app.RequestContext) {
+	data := h.collectFullViewData(ctx, "logistics")
+	_ = web.Render(c, h.templates, "view_logistics", data)
+}
+
+func (h *DashboardHandler) GetViewFinance(ctx context.Context, c *app.RequestContext) {
+	data := h.collectFullViewData(ctx, "finance")
+	_ = web.Render(c, h.templates, "view_finance", data)
+}
+
+func (h *DashboardHandler) GetViewEvents(ctx context.Context, c *app.RequestContext) {
+	data := h.collectFullViewData(ctx, "events")
+	_ = web.Render(c, h.templates, "view_events", data)
+}
+
+// Dashboard Finance Actions
+
+func (h *DashboardHandler) CreateAccount(ctx context.Context, c *app.RequestContext) {
+	code := strings.TrimSpace(string(c.PostForm("code")))
+	name := strings.TrimSpace(string(c.PostForm("name")))
+	accType := strings.TrimSpace(string(c.PostForm("type")))
+
+	if code == "" || name == "" || accType == "" {
+		accounts, claims := h.fetchFinance(ctx)
+		_ = web.Render(c, h.templates, "accounts_table", FinanceTableViewData{
+			Accounts: accounts,
+			Claims:   claims,
+			Alert:    &AlertData{Type: "error", Message: "Account code, name, and type are required."},
+		})
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	operator := "web-dashboard"
+	if user != nil {
+		operator = user.Email
+	}
+
+	_, err := h.bridge.Billing().CreateAccount(ctx, &billingv1.CreateAccountRequest{
+		Code:     code,
+		Name:     name,
+		Type:     accType,
+		Operator: operator,
+	})
+
+	accounts, claims := h.fetchFinance(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "accounts_table", FinanceTableViewData{
+			Accounts: accounts,
+			Claims:   claims,
+			Alert:    &AlertData{Type: "error", Message: fmt.Sprintf("Failed to create account: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "accounts_table", FinanceTableViewData{
+		Accounts: accounts,
+		Claims:   claims,
+		Alert:    &AlertData{Type: "success", Message: fmt.Sprintf("Account %s (%s) registered successfully.", code, name)},
+	})
+}
+
+func (h *DashboardHandler) RecordPaymentReceipt(ctx context.Context, c *app.RequestContext) {
+	custID := strings.TrimSpace(string(c.PostForm("customer_id")))
+	amtStr := strings.TrimSpace(string(c.PostForm("amount")))
+	method := strings.TrimSpace(string(c.PostForm("payment_method")))
+
+	amt, err := strconv.ParseInt(amtStr, 10, 64)
+	if err != nil || custID == "" || amt <= 0 {
+		c.String(http.StatusOK, `<div class="alert alert-error">Valid Customer ID and positive amount required.</div>`)
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	operator := "web-dashboard"
+	if user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Billing().RecordPaymentReceipt(ctx, &billingv1.RecordPaymentReceiptRequest{
+		CustomerId:    custID,
+		Amount:        amt,
+		PaymentMethod: method,
+		Operator:      operator,
+	})
+	if err != nil {
+		c.String(http.StatusOK, fmt.Sprintf(`<div class="alert alert-error">Receipt failed: %v</div>`, err))
+		return
+	}
+
+	c.String(http.StatusOK, fmt.Sprintf(`<div class="alert alert-success">Payment Receipt %s posted! Journal: %s</div>`, res.Receipt.Id, res.JournalEntryId))
+}
+
+func (h *DashboardHandler) RecordVendorPayment(ctx context.Context, c *app.RequestContext) {
+	vendorID := strings.TrimSpace(string(c.PostForm("vendor_id")))
+	amtStr := strings.TrimSpace(string(c.PostForm("amount")))
+
+	amt, err := strconv.ParseInt(amtStr, 10, 64)
+	if err != nil || vendorID == "" || amt <= 0 {
+		c.String(http.StatusOK, `<div class="alert alert-error">Valid Vendor ID and positive amount required.</div>`)
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	operator := "web-dashboard"
+	if user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Billing().RecordVendorPayment(ctx, &billingv1.RecordVendorPaymentRequest{
+		VendorId:      vendorID,
+		Amount:        amt,
+		PaymentMethod: "BANK_TRANSFER",
+		Operator:      operator,
+	})
+	if err != nil {
+		c.String(http.StatusOK, fmt.Sprintf(`<div class="alert alert-error">Vendor payment failed: %v</div>`, err))
+		return
+	}
+
+	c.String(http.StatusOK, fmt.Sprintf(`<div class="alert alert-success">Vendor Payment %s disbursed! Journal: %s</div>`, res.Payment.Id, res.JournalEntryId))
+}
+
+func (h *DashboardHandler) SubmitExpenseClaim(ctx context.Context, c *app.RequestContext) {
+	empID := strings.TrimSpace(string(c.PostForm("employee_id")))
+	accCode := strings.TrimSpace(string(c.PostForm("account_code")))
+	desc := strings.TrimSpace(string(c.PostForm("description")))
+	amtStr := strings.TrimSpace(string(c.PostForm("amount")))
+
+	amt, err := strconv.ParseInt(amtStr, 10, 64)
+	if err != nil || empID == "" || accCode == "" || amt <= 0 {
+		accounts, claims := h.fetchFinance(ctx)
+		_ = web.Render(c, h.templates, "expenses_table", FinanceTableViewData{
+			Accounts: accounts,
+			Claims:   claims,
+			Alert:    &AlertData{Type: "error", Message: "Employee ID, account code, positive amount, and description are required."},
+		})
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	operator := empID
+	if user != nil {
+		operator = user.Email
+	}
+
+	_, err = h.bridge.Billing().SubmitExpenseClaim(ctx, &billingv1.SubmitExpenseClaimRequest{
+		EmployeeId:  empID,
+		AccountCode: accCode,
+		Amount:      amt,
+		Description: desc,
+		Operator:    operator,
+	})
+
+	accounts, claims := h.fetchFinance(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "expenses_table", FinanceTableViewData{
+			Accounts: accounts,
+			Claims:   claims,
+			Alert:    &AlertData{Type: "error", Message: fmt.Sprintf("Failed to submit claim: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "expenses_table", FinanceTableViewData{
+		Accounts: accounts,
+		Claims:   claims,
+		Alert:    &AlertData{Type: "success", Message: "Expense claim submitted successfully (status: PENDING)."},
+	})
+}
+
+func (h *DashboardHandler) ApproveExpenseClaim(ctx context.Context, c *app.RequestContext) {
+	id := c.Param("id")
+	if id == "" {
+		accounts, claims := h.fetchFinance(ctx)
+		_ = web.Render(c, h.templates, "expenses_table", FinanceTableViewData{
+			Accounts: accounts,
+			Claims:   claims,
+			Alert:    &AlertData{Type: "error", Message: "Claim ID is required."},
+		})
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	operator := "manager"
+	if user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Billing().ApproveExpenseClaim(ctx, &billingv1.ApproveExpenseClaimRequest{
+		Id:       id,
+		Operator: operator,
+	})
+
+	accounts, claims := h.fetchFinance(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "expenses_table", FinanceTableViewData{
+			Accounts: accounts,
+			Claims:   claims,
+			Alert:    &AlertData{Type: "error", Message: fmt.Sprintf("Failed to approve claim: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "expenses_table", FinanceTableViewData{
+		Accounts: accounts,
+		Claims:   claims,
+		Alert:    &AlertData{Type: "success", Message: fmt.Sprintf("Expense claim %s approved! Journal entry %s generated.", id, res.JournalEntryId)},
+	})
+}
+
 
 

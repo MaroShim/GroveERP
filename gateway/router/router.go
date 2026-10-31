@@ -89,6 +89,20 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		h.GET("/dashboard/customers", dashHandler.GetCustomers)
 		h.POST("/dashboard/customers", dashHandler.CreateCustomer)
 
+		// Dashboard Views (htmx LNB partial swap)
+		h.GET("/dashboard/views/overview", dashHandler.GetViewOverview)
+		h.GET("/dashboard/views/crm", dashHandler.GetViewCRM)
+		h.GET("/dashboard/views/logistics", dashHandler.GetViewLogistics)
+		h.GET("/dashboard/views/finance", dashHandler.GetViewFinance)
+		h.GET("/dashboard/views/events", dashHandler.GetViewEvents)
+
+		// Dashboard Finance Actions
+		h.POST("/dashboard/finance/accounts", dashHandler.CreateAccount)
+		h.POST("/dashboard/finance/receipts", dashHandler.RecordPaymentReceipt)
+		h.POST("/dashboard/finance/payments", dashHandler.RecordVendorPayment)
+		h.POST("/dashboard/finance/expenses", dashHandler.SubmitExpenseClaim)
+		h.POST("/dashboard/finance/expenses/:id/approve", dashHandler.ApproveExpenseClaim)
+
 		// Dashboard DLQ Management
 		h.GET("/dashboard/events/dlq", dashHandler.GetDLQTable)
 		h.GET("/dashboard/events/dlq/badge", dashHandler.GetDLQBadge)

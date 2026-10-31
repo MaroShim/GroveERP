@@ -435,3 +435,108 @@
 </div>
 {{end}}
 
+{{define "accounts_table"}}
+<div id="accounts-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Code</th>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Balance</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Accounts}}
+            <tr>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-accent);">{{.Code}}</td>
+                <td><strong>{{.Name}}</strong></td>
+                <td><span class="badge badge-accent">{{.Type}}</span></td>
+                <td style="font-family: monospace;">{{.Balance}}</td>
+                <td>
+                    {{if eq .Status "ACTIVE"}}
+                        <span class="badge badge-success">ACTIVE</span>
+                    {{else}}
+                        <span class="badge badge-warning">{{.Status}}</span>
+                    {{end}}
+                </td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="5" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No accounts found in chart of accounts.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+{{define "expenses_table"}}
+<div id="expenses-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Employee</th>
+                <th>Account</th>
+                <th>Amount</th>
+                <th>Description</th>
+                <th>Status</th>
+                <th>Journal Entry</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Claims}}
+            <tr>
+                <td style="font-family: monospace; font-size: 11px;">{{.Id}}</td>
+                <td><strong>{{.EmployeeId}}</strong></td>
+                <td><span class="badge badge-accent">{{.AccountCode}}</span></td>
+                <td style="font-family: monospace; font-weight: bold;">{{.Amount}}</td>
+                <td>{{.Description}}</td>
+                <td>
+                    {{if eq .Status "APPROVED"}}
+                        <span class="badge badge-success">APPROVED</span>
+                    {{else if eq .Status "PENDING"}}
+                        <span class="badge badge-warning">PENDING</span>
+                    {{else}}
+                        <span class="badge badge-danger">{{.Status}}</span>
+                    {{end}}
+                </td>
+                <td style="font-family: monospace; font-size: 11px; color: var(--text-success);">{{.JournalEntryId}}</td>
+                <td>
+                    {{if eq .Status "PENDING"}}
+                    <button class="btn" 
+                            hx-post="/dashboard/finance/expenses/{{.Id}}/approve" 
+                            hx-target="#expenses-table-wrapper" 
+                            hx-swap="outerHTML"
+                            style="padding: 2px 8px; font-size: 10px; background-color: var(--btn-accent-bg); color: var(--btn-accent-fg);">
+                        Approve
+                    </button>
+                    {{else}}
+                    <span style="font-size: 11px; color: var(--text-dim);">-</span>
+                    {{end}}
+                </td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="8" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No expense claims recorded.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+

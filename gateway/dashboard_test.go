@@ -348,7 +348,7 @@ func TestWebDashboardE2E(t *testing.T) {
 		t.Errorf("expected 302 redirect from root, got %d", wRoot.Result().StatusCode())
 	}
 
-	// 2. GET /dashboard (Full HTML view)
+	// 2. GET /dashboard (Full HTML view - Overview default)
 	wDash := ut.PerformRequest(h.Engine, "GET", "/dashboard", nil)
 	if wDash.Result().StatusCode() != http.StatusOK {
 		t.Fatalf("expected 200 from /dashboard, got %d, body: %s", wDash.Result().StatusCode(), string(wDash.Result().Body()))
@@ -360,11 +360,45 @@ func TestWebDashboardE2E(t *testing.T) {
 	if !strings.Contains(body, "htmx.org") {
 		t.Errorf("expected htmx script injection in dashboard")
 	}
-	if !strings.Contains(body, "Initial Server") {
-		t.Errorf("expected initial product in dashboard")
-	}
 	if !strings.Contains(body, "JAEGER :16686") {
 		t.Errorf("expected Jaeger link in dashboard header")
+	}
+	if !strings.Contains(body, "[NAVIGATION]") || !strings.Contains(body, "Logistics") {
+		t.Errorf("expected enterprise LNB navigation in dashboard shell")
+	}
+	if !strings.Contains(body, "toggleGroveTheme") {
+		t.Errorf("expected theme toggle script in dashboard")
+	}
+
+	// 2.1 GET /dashboard?tab=logistics (Full HTML view with logistics active)
+	wLogistics := ut.PerformRequest(h.Engine, "GET", "/dashboard?tab=logistics", nil)
+	if wLogistics.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from /dashboard?tab=logistics, got %d", wLogistics.Result().StatusCode())
+	}
+	logisticsBody := string(wLogistics.Result().Body())
+	if !strings.Contains(logisticsBody, "Initial Server") {
+		t.Errorf("expected initial product in logistics tab")
+	}
+
+	// 2.2 Verify Modular View Partials (hx-get /dashboard/views/*)
+	views := []struct {
+		url      string
+		expected string
+	}{
+		{"/dashboard/views/overview", "[SYS.01] Platform Operational Topology"},
+		{"/dashboard/views/crm", "[CRM.01] B2B Customers"},
+		{"/dashboard/views/logistics", "[PRD.02] Product Catalog SSOT"},
+		{"/dashboard/views/finance", "[FIN.01] Standard Chart of Accounts"},
+		{"/dashboard/views/events", "[DLQ.06] Dead Letter Queue"},
+	}
+	for _, v := range views {
+		wView := ut.PerformRequest(h.Engine, "GET", v.url, nil)
+		if wView.Result().StatusCode() != http.StatusOK {
+			t.Errorf("expected 200 from %s, got %d", v.url, wView.Result().StatusCode())
+		}
+		if !strings.Contains(string(wView.Result().Body()), v.expected) {
+			t.Errorf("expected %q in %s body", v.expected, v.url)
+		}
 	}
 
 	// 3. GET /dashboard/status (HTMX 5s polling fragment)

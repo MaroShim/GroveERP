@@ -52,10 +52,11 @@
 - [x] 비용 전표(`Expense Claim`) 신청·승인 워크플로 및 승인 시 WORM 복식부기 분개장(`journal_entries`) 자동 기표 연동 (`db.ValidateJournalEntry` 대차평형 검증)
 - [x] Hermetic E2E 테스트에 수금·지급·비용 정산 대차평형 검증 11단계 시나리오 추가 (`438µs` 100% PASS)
 
-### [ ] 2.3.1 Milestone: Enterprise UI Framework & Navigation Overhaul (모듈별 전용 뷰 및 LNB/GNB 개편) — **[Phase 3 완료 직후 착수]**
-- [ ] 글로벌 네비게이션(상단 GNB 및 좌측 LNB 사이드바) 프레임워크 구축: Overview(관제 대시보드), CRM, 물류/창고, 재무/회계 전용 뷰 탭 분리
-- [ ] htmx 기반 Buildless SPA 구조 적용 (`hx-target="#workspace"`, `hx-push-url="true"`)으로 전체 페이지 리로드 없는 고속 업무 화면 전환
-- [ ] `module.Module` 인터페이스의 `RegisterRoutes`와 연계하여 각 도메인 모듈이 독립 전용 뷰/템플릿을 서빙하도록 모듈 자급자족 UI 아키텍처 완성
+### [x] 2.3.1 Milestone: Enterprise UI Framework & Navigation Overhaul (모듈별 전용 뷰 및 LNB/GNB 개편) — **[Phase 3 완료 직후 착수]**
+- [x] 글로벌 네비게이션(상단 GNB 및 좌측 LNB 사이드바) 프레임워크 구축: Overview(관제 대시보드), CRM, 물류/창고, 재무/회계 전용 뷰 탭 분리
+- [x] htmx 기반 Buildless SPA 구조 적용 (`hx-target="#workspace"`, `hx-push-url="true"`)으로 전체 페이지 리로드 없는 고속 업무 화면 전환
+- [x] CSS 변수(시맨틱 디자인 토큰) 기반 다크/라이트 테마 시스템 및 실시간 토글 인라인 스크립트 영속화
+- [x] Phase 3 재무/회계 전표(COA 계정과목 등록, AR 수금/AP 지급, 비용 전표 신청·승인) 모듈 전용 뷰 연동
 
 ### [ ] 2.4 Phase 4: `hrm` 모듈 (조직·부서·사원 마스터 및 근태 기초) — **[4순위]**
 - [ ] `idl/proto/hrm/v1/hrm.proto`: 부서(`Department`), 직책(`Position`), 사원(`Employee`), 근태/휴가(`Attendance`) 계약 정의

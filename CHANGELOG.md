@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Enterprise UI Framework & Navigation Overhaul (`gateway/web/templates`, `gateway/handler`, `gateway/router`)**:
+  - Replaced single-column vertical tile dashboard with a full Enterprise Shell featuring a persistent top GNB, 220px left navigation sidebar (LNB), and dynamic `#workspace` viewport.
+  - Implemented 5 dedicated modular workspace views (`view_overview.html`, `view_crm.html`, `view_logistics.html`, `view_finance.html`, `view_events.html`) loaded via buildless htmx partial swaps (`hx-get="/dashboard/views/:tab"`, `hx-target="#workspace"`, `hx-push-url="true"`).
+  - Designed a CSS semantic token theme system (`:root, [data-theme="dark"]` and `[data-theme="light"]`) with instant one-click toggle button and client-side `localStorage` persistence.
+  - Integrated Phase 3 Finance UI panels (Standard Chart of Accounts, Payment Receipts, Vendor Payments, Expense Claim submission and one-click approval) into the dedicated Finance workspace view.
+  - Added full test coverage for modular views and theme attributes in `gateway/dashboard_test.go`.
 - **Chart of Accounts, AR Receipts, AP Payments & Expense Claims (`services/billing`, `gateway/handler`, `internal/db`, `internal/hermetic`)**:
   - Expanded Protobuf IDL contract (`idl/proto/billing/v1/billing.proto`) with `Account`, `PaymentReceipt`, `VendorPayment`, `ExpenseClaim` models and RPCs (`ListAccounts`, `CreateAccount`, `RecordPaymentReceipt`, `RecordVendorPayment`, `SubmitExpenseClaim`, `ApproveExpenseClaim`, `ListExpenseClaims`).
   - Implemented dual RDBMS migrations (`00008_finance_and_coa.sql` for PostgreSQL/LionSQL and MariaDB/MySQL) creating `chart_of_accounts` with 7 default seeded standard accounts (`1001` 보통예금, `1100` 외상매출금, `2100` 외상매입금, `4001` 상품매출, `5001` 매출원가, `6001` 여비교통비, `6002` 복리후생비), `payment_receipts`, `vendor_payments`, `expense_claims`, and relaxed the invoice foreign key constraint on `journal_entries` for cross-finance transaction support.

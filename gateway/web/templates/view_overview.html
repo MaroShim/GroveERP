@@ -1,0 +1,70 @@
+{{define "view_overview"}}
+<div class="box-frame">
+    <div class="box-title">
+        <span>[SYS.01] Platform Operational Topology &amp; Metrics</span>
+        <span style="font-size: 11px; font-weight: normal; color: var(--box-title-fg);">Auto-Refresh: 5s Interval</span>
+    </div>
+    <div class="box-body" hx-get="/dashboard/status" hx-trigger="every 5s" hx-indicator="#poll-indicator" hx-target="#status-card-inner" hx-swap="outerHTML">
+        {{template "status_card" .Status}}
+    </div>
+</div>
+
+<div class="dashboard-grid">
+    <!-- Quick KPI Overview -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[KPI.01] Real-Time Enterprise Metrics</span>
+            <span class="badge badge-accent">Live SSOT</span>
+        </div>
+        <div class="box-body">
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;">
+                <div style="border: 1px solid var(--border-dim); padding: 12px; background: var(--bg-input);">
+                    <div style="font-size: 11px; color: var(--text-dim); text-transform: uppercase;">Active Products</div>
+                    <div style="font-size: 20px; font-weight: bold; color: var(--text-accent); margin-top: 4px;">{{len .ProductData.Products}}</div>
+                    <div style="font-size: 11px; color: var(--text-dim); margin-top: 4px;">Managed Catalog Items</div>
+                </div>
+                <div style="border: 1px solid var(--border-dim); padding: 12px; background: var(--bg-input);">
+                    <div style="font-size: 11px; color: var(--text-dim); text-transform: uppercase;">Total Orders</div>
+                    <div style="font-size: 20px; font-weight: bold; color: var(--text-success); margin-top: 4px;">{{len .OrderData.Orders}}</div>
+                    <div style="font-size: 11px; color: var(--text-dim); margin-top: 4px;">Processed Transactions</div>
+                </div>
+                <div style="border: 1px solid var(--border-dim); padding: 12px; background: var(--bg-input);">
+                    <div style="font-size: 11px; color: var(--text-dim); text-transform: uppercase;">B2B Customers</div>
+                    <div style="font-size: 20px; font-weight: bold; color: var(--text-highlight); margin-top: 4px;">{{len .CustomerData.Customers}}</div>
+                    <div style="font-size: 11px; color: var(--text-dim); margin-top: 4px;">Active Commercial Accounts</div>
+                </div>
+                <div style="border: 1px solid var(--border-dim); padding: 12px; background: var(--bg-input);">
+                    <div style="font-size: 11px; color: var(--text-dim); text-transform: uppercase;">Dead Letter Queue</div>
+                    <div style="font-size: 20px; font-weight: bold; color: {{if gt .DLQBadge.Count 0}}var(--text-danger){{else}}var(--text-success){{end}}; margin-top: 4px;">{{.DLQBadge.Count}}</div>
+                    <div style="font-size: 11px; color: var(--text-dim); margin-top: 4px;">Isolated Failed Messages</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- System Architecture Summary -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[ARCH.02] Cloud-Native Stack Health</span>
+            <span class="badge badge-success">Nomad &amp; Consul Ready</span>
+        </div>
+        <div class="box-body" style="line-height: 1.8;">
+            <div style="border-bottom: 1px dashed var(--border-dim); padding-bottom: 6px; margin-bottom: 6px;">
+                <span style="color: var(--text-dim);">Gateway:</span> <strong>Bytedance Hertz (Netpoll I/O + Sonic SIMD JSON)</strong>
+            </div>
+            <div style="border-bottom: 1px dashed var(--border-dim); padding-bottom: 6px; margin-bottom: 6px;">
+                <span style="color: var(--text-dim);">RPC Mesh:</span> <strong>Kitex Netpoll &amp; Zero-Copy UDS / shmipc-go</strong>
+            </div>
+            <div style="border-bottom: 1px dashed var(--border-dim); padding-bottom: 6px; margin-bottom: 6px;">
+                <span style="color: var(--text-dim);">Database SSOT:</span> <strong>Dual-Engine (PostgreSQL/LionSQL &amp; MariaDB/MySQL)</strong>
+            </div>
+            <div style="border-bottom: 1px dashed var(--border-dim); padding-bottom: 6px; margin-bottom: 6px;">
+                <span style="color: var(--text-dim);">Distributed Lock:</span> <strong>Valkey RESP3 + Rueidis Client-Side Cache (~100ns)</strong>
+            </div>
+            <div>
+                <span style="color: var(--text-dim);">Event Bus:</span> <strong>NATS JetStream (At-Least-Once Delivery + DLQ AutoReplayer)</strong>
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

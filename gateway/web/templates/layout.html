@@ -266,6 +266,48 @@
         .alert-error { background-color: rgba(248, 113, 113, 0.1); border-color: var(--text-danger); color: var(--text-danger); }
 
         /* HTMX Indicator */
+        .enterprise-container {
+            display: flex;
+            gap: 16px;
+            align-items: flex-start;
+        }
+        .lnb-sidebar {
+            width: 220px;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .lnb-link {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 9px 12px;
+            background-color: var(--bg-panel);
+            border: 1px solid var(--border-dim);
+            color: var(--text-main);
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 12px;
+            box-shadow: 2px 2px 0px var(--shadow-color);
+            transition: all 120ms ease;
+            cursor: pointer;
+        }
+        .lnb-link:hover {
+            border-color: var(--border-panel);
+            background-color: var(--bg-panel-header);
+            color: var(--text-accent);
+        }
+        .lnb-link.active {
+            border: 2px solid var(--border-panel);
+            background-color: var(--btn-accent-bg);
+            color: var(--btn-accent-fg);
+            box-shadow: 3px 3px 0px var(--shadow-color);
+        }
+        .workspace-content {
+            flex: 1;
+            min-width: 0;
+        }
         .htmx-indicator {
             opacity: 0;
             transition: opacity 200ms ease-in;
@@ -328,7 +370,85 @@
         </div>
     </div>
 
-    {{template "content" .}}
+    <div class="enterprise-container">
+        <!-- Enterprise Left Navigation Bar (LNB) -->
+        <aside class="lnb-sidebar">
+            <div class="box-frame" style="margin-bottom: 0;">
+                <div class="box-title">
+                    <span>[NAVIGATION]</span>
+                    <span style="font-size: 10px;">LNB</span>
+                </div>
+                <div class="box-body" style="padding: 8px; display: flex; flex-direction: column; gap: 6px;">
+                    <a href="/dashboard?tab=overview"
+                       hx-get="/dashboard/views/overview"
+                       hx-target="#workspace"
+                       hx-push-url="/dashboard?tab=overview"
+                       class="lnb-link {{if or (eq .ActiveTab "overview") (not .ActiveTab)}}active{{end}}"
+                       onclick="setActiveLNB(this)">
+                        <span>📊 [01] Overview</span>
+                    </a>
+                    <a href="/dashboard?tab=crm"
+                       hx-get="/dashboard/views/crm"
+                       hx-target="#workspace"
+                       hx-push-url="/dashboard?tab=crm"
+                       class="lnb-link {{if eq .ActiveTab "crm"}}active{{end}}"
+                       onclick="setActiveLNB(this)">
+                        <span>👥 [02] CRM &amp; B2B</span>
+                    </a>
+                    <a href="/dashboard?tab=logistics"
+                       hx-get="/dashboard/views/logistics"
+                       hx-target="#workspace"
+                       hx-push-url="/dashboard?tab=logistics"
+                       class="lnb-link {{if eq .ActiveTab "logistics"}}active{{end}}"
+                       onclick="setActiveLNB(this)">
+                        <span>📦 [03] Logistics</span>
+                    </a>
+                    <a href="/dashboard?tab=finance"
+                       hx-get="/dashboard/views/finance"
+                       hx-target="#workspace"
+                       hx-push-url="/dashboard?tab=finance"
+                       class="lnb-link {{if eq .ActiveTab "finance"}}active{{end}}"
+                       onclick="setActiveLNB(this)">
+                        <span>💰 [04] Finance</span>
+                    </a>
+                    <a href="/dashboard?tab=events"
+                       hx-get="/dashboard/views/events"
+                       hx-target="#workspace"
+                       hx-push-url="/dashboard?tab=events"
+                       class="lnb-link {{if eq .ActiveTab "events"}}active{{end}}"
+                       onclick="setActiveLNB(this)">
+                        <span>⚡ [05] Events &amp; DLQ</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Quick Engine Status Box -->
+            <div class="box-frame" style="margin-bottom: 0; font-size: 11px;">
+                <div class="box-title">
+                    <span>[LOCALITY]</span>
+                </div>
+                <div class="box-body" style="padding: 8px; line-height: 1.6; color: var(--text-dim);">
+                    <div>Engine: <span style="color: var(--text-success);">{{.Status.DBDriver}}</span></div>
+                    <div>IPC: <span style="color: var(--text-accent);">{{.Status.Transport}}</span></div>
+                    <div>L1 CSC: <span style="color: var(--text-success);">{{.Status.CacheHitRatio}}</span></div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Workspace Swapped by htmx -->
+        <main id="workspace" class="workspace-content">
+            {{template "content" .}}
+        </main>
+    </div>
+
+    <script>
+    function setActiveLNB(el) {
+        document.querySelectorAll('.lnb-link').forEach(function(item) {
+            item.classList.remove('active');
+        });
+        el.classList.add('active');
+    }
+    </script>
 
     <div id="modal-container"></div>
 

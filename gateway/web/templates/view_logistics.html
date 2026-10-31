@@ -1,0 +1,49 @@
+{{define "view_logistics"}}
+<div class="dashboard-grid">
+    <!-- Product Catalog Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[PRD.02] Product Catalog SSOT</span>
+            <span class="badge badge-accent">Kitex RPC</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/products" hx-target="#product-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="sku">SKU Code</label>
+                        <input type="text" id="sku" name="sku" placeholder="e.g. LAPTOP-PRO" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="name">Product Name</label>
+                        <input type="text" id="name" name="name" placeholder="e.g. Pro Laptop 16" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="price">Price (KRW)</label>
+                        <input type="number" id="price" name="price" placeholder="2400000" min="0" required>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Catalog Item</button>
+                    </div>
+                </div>
+            </form>
+
+            <div id="product-list-container">
+                {{template "product_table" .ProductData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- Live Inventory Stock Levels Panel with Safety Stock Alerts & Restock -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[INV.04] Live Multi-Warehouse Stock &amp; Safety Thresholds</span>
+            <span class="badge badge-accent">Rueidis CSC L1</span>
+        </div>
+        <div class="box-body" hx-get="/dashboard/inventory" hx-trigger="every 5s" hx-target="#inventory-table-wrapper" hx-swap="outerHTML">
+            <div id="inventory-list-container">
+                {{template "inventory_table" .InventoryData}}
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

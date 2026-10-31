@@ -1,0 +1,146 @@
+{{define "view_finance"}}
+<div class="dashboard-grid">
+    <!-- Chart of Accounts (COA) Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[FIN.01] Standard Chart of Accounts (COA)</span>
+            <span class="badge badge-accent">Dual RDBMS SSOT</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/finance/accounts" hx-target="#accounts-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="acc_code">Account Code</label>
+                        <input type="text" id="acc_code" name="code" placeholder="e.g. 7001" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="acc_name">Account Name</label>
+                        <input type="text" id="acc_name" name="name" placeholder="e.g. Interest Revenue" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="acc_type">Type</label>
+                        <select id="acc_type" name="type">
+                            <option value="ASSET">ASSET (자산)</option>
+                            <option value="LIABILITY">LIABILITY (부채)</option>
+                            <option value="EQUITY">EQUITY (자본)</option>
+                            <option value="REVENUE">REVENUE (수익)</option>
+                            <option value="EXPENSE">EXPENSE (비용)</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Create Account</button>
+                    </div>
+                </div>
+            </form>
+            <div id="accounts-table-wrapper">
+                {{template "accounts_table" .FinanceData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- AR Cash Receipts & AP Vendor Payments Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[FIN.02] AR Cash Receipt &amp; AP Vendor Payment</span>
+            <span class="badge badge-success">Automated WORM Journal</span>
+        </div>
+        <div class="box-body">
+            <div style="margin-bottom: 12px; font-weight: bold; font-size: 11px; color: var(--text-accent);">1. Record Payment Receipt (AR 미수금 수금 및 거래처 잔액 차감)</div>
+            <form hx-post="/dashboard/finance/receipts" hx-target="#finance-feedback" hx-swap="innerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 2;">
+                        <label for="rcpt_customer_id">Customer ID</label>
+                        <input type="text" id="rcpt_customer_id" name="customer_id" placeholder="e.g. cust_corp_42" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="rcpt_amount">Amount (KRW)</label>
+                        <input type="number" id="rcpt_amount" name="amount" placeholder="500000" min="1" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="rcpt_method">Method</label>
+                        <select id="rcpt_method" name="payment_method">
+                            <option value="BANK_TRANSFER" selected>BANK_TRANSFER</option>
+                            <option value="CARD">CARD</option>
+                            <option value="CASH">CASH</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px; background-color: var(--btn-accent-bg); color: var(--btn-accent-fg);">Post Receipt</button>
+                    </div>
+                </div>
+            </form>
+
+            <div style="margin-bottom: 12px; font-weight: bold; font-size: 11px; color: var(--text-highlight);">2. Record Vendor Payment (AP 외상매입금 지급)</div>
+            <form hx-post="/dashboard/finance/payments" hx-target="#finance-feedback" hx-swap="innerHTML">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 2;">
+                        <label for="pmt_vendor_id">Vendor ID</label>
+                        <input type="text" id="pmt_vendor_id" name="vendor_id" placeholder="e.g. vnd_supplier_01" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="pmt_amount">Amount (KRW)</label>
+                        <input type="number" id="pmt_amount" name="amount" placeholder="250000" min="1" required>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Disburse Payment</button>
+                    </div>
+                </div>
+            </form>
+            <div id="finance-feedback" style="margin-top: 10px;"></div>
+        </div>
+    </div>
+
+    <!-- Expense Claims & Approval Workflow Panel -->
+    <div class="box-frame" style="grid-column: 1 / -1;">
+        <div class="box-title">
+            <span>[FIN.03] Expense Claims &amp; Approval Workflow</span>
+            <span class="badge badge-accent">Self-Service &gt; WORM Balancing</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/finance/expenses" hx-target="#expenses-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="exp_emp">Employee ID</label>
+                        <input type="text" id="exp_emp" name="employee_id" placeholder="e.g. emp_sales_01" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="exp_account">Account Code</label>
+                        <select id="exp_account" name="account_code">
+                            <option value="6001" selected>6001 - 여비교통비</option>
+                            <option value="6002">6002 - 복리후생비</option>
+                            <option value="5001">5001 - 매출원가</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="exp_amt">Amount (KRW)</label>
+                        <input type="number" id="exp_amt" name="amount" placeholder="45000" min="1" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="exp_desc">Description / Purpose</label>
+                        <input type="text" id="exp_desc" name="description" placeholder="e.g. Client meeting taxi" required>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Submit Claim</button>
+                    </div>
+                </div>
+            </form>
+            <div id="expenses-table-wrapper">
+                {{template "expenses_table" .FinanceData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- Double-Entry Accounting Ledger Panel -->
+    <div class="box-frame" style="grid-column: 1 / -1;">
+        <div class="box-title">
+            <span>[ACC.05] Double-Entry Accounting Ledger</span>
+            <span class="badge badge-success">Balanced Dr/Cr SSOT</span>
+        </div>
+        <div class="box-body" hx-get="/dashboard/ledger" hx-trigger="every 5s" hx-target="#ledger-table-wrapper" hx-swap="outerHTML">
+            <div id="ledger-list-container">
+                {{template "ledger_table" .LedgerData}}
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}
