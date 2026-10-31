@@ -1,6 +1,7 @@
 # Grove Task Backlog & Execution Roadmap (`TODO.md`)
 
 > **핵심 아키텍처 문서**:
+> - [`notes/GROVE_V1_TARGET_STATE.ko.md`](notes/GROVE_V1_TARGET_STATE.ko.md) (Grove v1.0 완성 시점의 기대 결과 및 플랫폼 위상)
 > - [`notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md) (자급자족 모듈 & 한 기계/다른 기계 무수정 전환)
 > - [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md) (ERP 도메인 모듈 클린룸 확장 계획)
 > - [`ROADMAP.md`](ROADMAP.md) (상위 전략 로드맵)
