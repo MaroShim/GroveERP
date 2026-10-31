@@ -9,11 +9,20 @@ import (
 )
 
 type Customer struct {
-	Id        string `protobuf:"bytes,1,opt,name=id" json:"id,omitempty"`
-	Name      string `protobuf:"bytes,2,opt,name=name" json:"name,omitempty"`
-	Status    string `protobuf:"bytes,3,opt,name=status" json:"status,omitempty"`
-	CreatedAt string `protobuf:"bytes,4,opt,name=created_at" json:"created_at,omitempty"`
-	UpdatedAt string `protobuf:"bytes,5,opt,name=updated_at" json:"updated_at,omitempty"`
+	Id                 string `protobuf:"bytes,1,opt,name=id" json:"id,omitempty"`
+	Name               string `protobuf:"bytes,2,opt,name=name" json:"name,omitempty"`
+	TaxId              string `protobuf:"bytes,3,opt,name=tax_id" json:"tax_id,omitempty"`
+	Tier               string `protobuf:"bytes,4,opt,name=tier" json:"tier,omitempty"`     // "STANDARD", "VIP", "ENTERPRISE"
+	Status             string `protobuf:"bytes,5,opt,name=status" json:"status,omitempty"` // "ACTIVE", "SUSPENDED"
+	CreditLimit        int64  `protobuf:"varint,6,opt,name=credit_limit" json:"credit_limit,omitempty"`
+	OutstandingBalance int64  `protobuf:"varint,7,opt,name=outstanding_balance" json:"outstanding_balance,omitempty"`
+	PaymentTerms       string `protobuf:"bytes,8,opt,name=payment_terms" json:"payment_terms,omitempty"` // "NET30", "NET60", "COD"
+	ContactEmail       string `protobuf:"bytes,9,opt,name=contact_email" json:"contact_email,omitempty"`
+	ContactPhone       string `protobuf:"bytes,10,opt,name=contact_phone" json:"contact_phone,omitempty"`
+	CreatedAt          string `protobuf:"bytes,11,opt,name=created_at" json:"created_at,omitempty"`
+	CreatedBy          string `protobuf:"bytes,12,opt,name=created_by" json:"created_by,omitempty"`
+	UpdatedAt          string `protobuf:"bytes,13,opt,name=updated_at" json:"updated_at,omitempty"`
+	UpdatedBy          string `protobuf:"bytes,14,opt,name=updated_by" json:"updated_by,omitempty"`
 }
 
 func (x *Customer) Reset() { *x = Customer{} }
@@ -36,9 +45,58 @@ func (x *Customer) GetName() string {
 	return ""
 }
 
+func (x *Customer) GetTaxId() string {
+	if x != nil {
+		return x.TaxId
+	}
+	return ""
+}
+
+func (x *Customer) GetTier() string {
+	if x != nil {
+		return x.Tier
+	}
+	return ""
+}
+
 func (x *Customer) GetStatus() string {
 	if x != nil {
 		return x.Status
+	}
+	return ""
+}
+
+func (x *Customer) GetCreditLimit() int64 {
+	if x != nil {
+		return x.CreditLimit
+	}
+	return 0
+}
+
+func (x *Customer) GetOutstandingBalance() int64 {
+	if x != nil {
+		return x.OutstandingBalance
+	}
+	return 0
+}
+
+func (x *Customer) GetPaymentTerms() string {
+	if x != nil {
+		return x.PaymentTerms
+	}
+	return ""
+}
+
+func (x *Customer) GetContactEmail() string {
+	if x != nil {
+		return x.ContactEmail
+	}
+	return ""
+}
+
+func (x *Customer) GetContactPhone() string {
+	if x != nil {
+		return x.ContactPhone
 	}
 	return ""
 }
@@ -50,9 +108,23 @@ func (x *Customer) GetCreatedAt() string {
 	return ""
 }
 
+func (x *Customer) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
 func (x *Customer) GetUpdatedAt() string {
 	if x != nil {
 		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *Customer) GetUpdatedBy() string {
+	if x != nil {
+		return x.UpdatedBy
 	}
 	return ""
 }
@@ -92,8 +164,14 @@ func (x *GetCustomerResponse) GetItem() *Customer {
 }
 
 type CreateCustomerRequest struct {
-	Name     string `protobuf:"bytes,1,opt,name=name" json:"name,omitempty"`
-	Operator string `protobuf:"bytes,2,opt,name=operator" json:"operator,omitempty"`
+	Name         string `protobuf:"bytes,1,opt,name=name" json:"name,omitempty"`
+	TaxId        string `protobuf:"bytes,2,opt,name=tax_id" json:"tax_id,omitempty"`
+	Tier         string `protobuf:"bytes,3,opt,name=tier" json:"tier,omitempty"`
+	CreditLimit  int64  `protobuf:"varint,4,opt,name=credit_limit" json:"credit_limit,omitempty"`
+	PaymentTerms string `protobuf:"bytes,5,opt,name=payment_terms" json:"payment_terms,omitempty"`
+	ContactEmail string `protobuf:"bytes,6,opt,name=contact_email" json:"contact_email,omitempty"`
+	ContactPhone string `protobuf:"bytes,7,opt,name=contact_phone" json:"contact_phone,omitempty"`
+	CreatedBy    string `protobuf:"bytes,8,opt,name=created_by" json:"created_by,omitempty"`
 }
 
 func (x *CreateCustomerRequest) Reset() { *x = CreateCustomerRequest{} }
@@ -111,9 +189,51 @@ func (x *CreateCustomerRequest) GetName() string {
 	return ""
 }
 
-func (x *CreateCustomerRequest) GetOperator() string {
+func (x *CreateCustomerRequest) GetTaxId() string {
 	if x != nil {
-		return x.Operator
+		return x.TaxId
+	}
+	return ""
+}
+
+func (x *CreateCustomerRequest) GetTier() string {
+	if x != nil {
+		return x.Tier
+	}
+	return ""
+}
+
+func (x *CreateCustomerRequest) GetCreditLimit() int64 {
+	if x != nil {
+		return x.CreditLimit
+	}
+	return 0
+}
+
+func (x *CreateCustomerRequest) GetPaymentTerms() string {
+	if x != nil {
+		return x.PaymentTerms
+	}
+	return ""
+}
+
+func (x *CreateCustomerRequest) GetContactEmail() string {
+	if x != nil {
+		return x.ContactEmail
+	}
+	return ""
+}
+
+func (x *CreateCustomerRequest) GetContactPhone() string {
+	if x != nil {
+		return x.ContactPhone
+	}
+	return ""
+}
+
+func (x *CreateCustomerRequest) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
 	}
 	return ""
 }
@@ -131,6 +251,116 @@ func (x *CreateCustomerResponse) Marshal(in []byte) ([]byte, error) {
 func (x *CreateCustomerResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
 
 func (x *CreateCustomerResponse) GetItem() *Customer {
+	if x != nil {
+		return x.Item
+	}
+	return nil
+}
+
+type UpdateCustomerRequest struct {
+	Id           string `protobuf:"bytes,1,opt,name=id" json:"id,omitempty"`
+	Name         string `protobuf:"bytes,2,opt,name=name" json:"name,omitempty"`
+	TaxId        string `protobuf:"bytes,3,opt,name=tax_id" json:"tax_id,omitempty"`
+	Tier         string `protobuf:"bytes,4,opt,name=tier" json:"tier,omitempty"`
+	Status       string `protobuf:"bytes,5,opt,name=status" json:"status,omitempty"`
+	CreditLimit  int64  `protobuf:"varint,6,opt,name=credit_limit" json:"credit_limit,omitempty"`
+	PaymentTerms string `protobuf:"bytes,7,opt,name=payment_terms" json:"payment_terms,omitempty"`
+	ContactEmail string `protobuf:"bytes,8,opt,name=contact_email" json:"contact_email,omitempty"`
+	ContactPhone string `protobuf:"bytes,9,opt,name=contact_phone" json:"contact_phone,omitempty"`
+	UpdatedBy    string `protobuf:"bytes,10,opt,name=updated_by" json:"updated_by,omitempty"`
+}
+
+func (x *UpdateCustomerRequest) Reset() { *x = UpdateCustomerRequest{} }
+
+func (x *UpdateCustomerRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *UpdateCustomerRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *UpdateCustomerRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateCustomerRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UpdateCustomerRequest) GetTaxId() string {
+	if x != nil {
+		return x.TaxId
+	}
+	return ""
+}
+
+func (x *UpdateCustomerRequest) GetTier() string {
+	if x != nil {
+		return x.Tier
+	}
+	return ""
+}
+
+func (x *UpdateCustomerRequest) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *UpdateCustomerRequest) GetCreditLimit() int64 {
+	if x != nil {
+		return x.CreditLimit
+	}
+	return 0
+}
+
+func (x *UpdateCustomerRequest) GetPaymentTerms() string {
+	if x != nil {
+		return x.PaymentTerms
+	}
+	return ""
+}
+
+func (x *UpdateCustomerRequest) GetContactEmail() string {
+	if x != nil {
+		return x.ContactEmail
+	}
+	return ""
+}
+
+func (x *UpdateCustomerRequest) GetContactPhone() string {
+	if x != nil {
+		return x.ContactPhone
+	}
+	return ""
+}
+
+func (x *UpdateCustomerRequest) GetUpdatedBy() string {
+	if x != nil {
+		return x.UpdatedBy
+	}
+	return ""
+}
+
+type UpdateCustomerResponse struct {
+	Item *Customer `protobuf:"bytes,1,opt,name=item" json:"item,omitempty"`
+}
+
+func (x *UpdateCustomerResponse) Reset() { *x = UpdateCustomerResponse{} }
+
+func (x *UpdateCustomerResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *UpdateCustomerResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *UpdateCustomerResponse) GetItem() *Customer {
 	if x != nil {
 		return x.Item
 	}
@@ -189,8 +419,165 @@ func (x *ListCustomersResponse) GetTotal() int64 {
 	return 0
 }
 
+type CheckCreditLimitRequest struct {
+	CustomerId  string `protobuf:"bytes,1,opt,name=customer_id" json:"customer_id,omitempty"`
+	OrderAmount int64  `protobuf:"varint,2,opt,name=order_amount" json:"order_amount,omitempty"`
+}
+
+func (x *CheckCreditLimitRequest) Reset() { *x = CheckCreditLimitRequest{} }
+
+func (x *CheckCreditLimitRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *CheckCreditLimitRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CheckCreditLimitRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *CheckCreditLimitRequest) GetOrderAmount() int64 {
+	if x != nil {
+		return x.OrderAmount
+	}
+	return 0
+}
+
+type CheckCreditLimitResponse struct {
+	Allowed          bool   `protobuf:"varint,1,opt,name=allowed" json:"allowed,omitempty"`
+	CreditLimit      int64  `protobuf:"varint,2,opt,name=credit_limit" json:"credit_limit,omitempty"`
+	CurrentBalance   int64  `protobuf:"varint,3,opt,name=current_balance" json:"current_balance,omitempty"`
+	ProjectedBalance int64  `protobuf:"varint,4,opt,name=projected_balance" json:"projected_balance,omitempty"`
+	Reason           string `protobuf:"bytes,5,opt,name=reason" json:"reason,omitempty"`
+}
+
+func (x *CheckCreditLimitResponse) Reset() { *x = CheckCreditLimitResponse{} }
+
+func (x *CheckCreditLimitResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *CheckCreditLimitResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CheckCreditLimitResponse) GetAllowed() bool {
+	if x != nil {
+		return x.Allowed
+	}
+	return false
+}
+
+func (x *CheckCreditLimitResponse) GetCreditLimit() int64 {
+	if x != nil {
+		return x.CreditLimit
+	}
+	return 0
+}
+
+func (x *CheckCreditLimitResponse) GetCurrentBalance() int64 {
+	if x != nil {
+		return x.CurrentBalance
+	}
+	return 0
+}
+
+func (x *CheckCreditLimitResponse) GetProjectedBalance() int64 {
+	if x != nil {
+		return x.ProjectedBalance
+	}
+	return 0
+}
+
+func (x *CheckCreditLimitResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type AdjustBalanceRequest struct {
+	CustomerId  string `protobuf:"bytes,1,opt,name=customer_id" json:"customer_id,omitempty"`
+	DeltaAmount int64  `protobuf:"varint,2,opt,name=delta_amount" json:"delta_amount,omitempty"` // 양수: 미수금 증가(송장 발행), 음수: 미수금 감소(수금/취소)
+	ReferenceId string `protobuf:"bytes,3,opt,name=reference_id" json:"reference_id,omitempty"`
+	UpdatedBy   string `protobuf:"bytes,4,opt,name=updated_by" json:"updated_by,omitempty"`
+}
+
+func (x *AdjustBalanceRequest) Reset() { *x = AdjustBalanceRequest{} }
+
+func (x *AdjustBalanceRequest) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *AdjustBalanceRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *AdjustBalanceRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *AdjustBalanceRequest) GetDeltaAmount() int64 {
+	if x != nil {
+		return x.DeltaAmount
+	}
+	return 0
+}
+
+func (x *AdjustBalanceRequest) GetReferenceId() string {
+	if x != nil {
+		return x.ReferenceId
+	}
+	return ""
+}
+
+func (x *AdjustBalanceRequest) GetUpdatedBy() string {
+	if x != nil {
+		return x.UpdatedBy
+	}
+	return ""
+}
+
+type AdjustBalanceResponse struct {
+	Item            *Customer `protobuf:"bytes,1,opt,name=item" json:"item,omitempty"`
+	PreviousBalance int64     `protobuf:"varint,2,opt,name=previous_balance" json:"previous_balance,omitempty"`
+	NewBalance      int64     `protobuf:"varint,3,opt,name=new_balance" json:"new_balance,omitempty"`
+}
+
+func (x *AdjustBalanceResponse) Reset() { *x = AdjustBalanceResponse{} }
+
+func (x *AdjustBalanceResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *AdjustBalanceResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *AdjustBalanceResponse) GetItem() *Customer {
+	if x != nil {
+		return x.Item
+	}
+	return nil
+}
+
+func (x *AdjustBalanceResponse) GetPreviousBalance() int64 {
+	if x != nil {
+		return x.PreviousBalance
+	}
+	return 0
+}
+
+func (x *AdjustBalanceResponse) GetNewBalance() int64 {
+	if x != nil {
+		return x.NewBalance
+	}
+	return 0
+}
+
 type CustomerService interface {
 	GetCustomer(ctx context.Context, req *GetCustomerRequest) (res *GetCustomerResponse, err error)
 	CreateCustomer(ctx context.Context, req *CreateCustomerRequest) (res *CreateCustomerResponse, err error)
+	UpdateCustomer(ctx context.Context, req *UpdateCustomerRequest) (res *UpdateCustomerResponse, err error)
 	ListCustomers(ctx context.Context, req *ListCustomersRequest) (res *ListCustomersResponse, err error)
+	CheckCreditLimit(ctx context.Context, req *CheckCreditLimitRequest) (res *CheckCreditLimitResponse, err error)
+	AdjustBalance(ctx context.Context, req *AdjustBalanceRequest) (res *AdjustBalanceResponse, err error)
 }

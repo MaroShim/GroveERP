@@ -57,6 +57,7 @@ type mariadbRegistry struct {
 	invTx       *mariadbInventoryTxRepo
 	orders      *mariadbOrderRepo
 	billing     *mariadbBillingRepo
+	customers   *mariadbCustomerRepo
 	outbox      *mariadbOutboxRepo
 }
 
@@ -73,6 +74,7 @@ func NewMariaDBRegistryWithReplica(db *sql.DB, replicas []*sql.DB) RepositoryReg
 		invTx:       &mariadbInventoryTxRepo{router: router},
 		orders:      &mariadbOrderRepo{router: router},
 		billing:     &mariadbBillingRepo{router: router},
+		customers:   &mariadbCustomerRepo{router: router},
 		outbox:      &mariadbOutboxRepo{router: router},
 	}
 }
@@ -82,6 +84,7 @@ func (r *mariadbRegistry) Inventories() InventoryRepository                     
 func (r *mariadbRegistry) InventoryTransactions() InventoryTransactionRepository   { return r.invTx }
 func (r *mariadbRegistry) Orders() OrderRepository                                 { return r.orders }
 func (r *mariadbRegistry) Billing() BillingRepository                               { return r.billing }
+func (r *mariadbRegistry) Customers() CustomerRepository                           { return r.customers }
 func (r *mariadbRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *mariadbRegistry) Close() error {
 	var firstErr error
@@ -848,6 +851,137 @@ func (r *mariadbBillingRepo) GetJournal(ctx context.Context, id string) (*Journa
 	}
 
 	return entry, nil
+}
+
+// --- Customers ---
+
+type mariadbCustomerRepo struct {
+	router *mariadbRouter
+}
+
+func (r *mariadbCustomerRepo) Get(ctx context.Context, id string) (*Customer, error) {
+	row, err := r.router.readQueries().GetCustomer(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaCustomer(row), nil
+}
+
+func (r *mariadbCustomerRepo) GetByTaxID(ctx context.Context, taxID string) (*Customer, error) {
+	row, err := r.router.readQueries().GetCustomerByTaxID(ctx, taxID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaCustomer(row), nil
+}
+
+func (r *mariadbCustomerRepo) List(ctx context.Context, limit, offset int32) ([]*Customer, error) {
+	rows, err := r.router.readQueries().ListCustomers(ctx, mariadb.ListCustomersParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*Customer, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaCustomer(row)
+	}
+	return res, nil
+}
+
+func (r *mariadbCustomerRepo) Create(ctx context.Context, customer *Customer) error {
+	err := r.router.masterQueries.CreateCustomer(ctx, mariadb.CreateCustomerParams{
+		ID:                 customer.ID,
+		Name:               customer.Name,
+		TaxID:              customer.TaxID,
+		Tier:               customer.Tier,
+		Status:             customer.Status,
+		CreditLimit:        customer.CreditLimit,
+		OutstandingBalance: customer.OutstandingBalance,
+		PaymentTerms:       customer.PaymentTerms,
+		ContactEmail:       customer.ContactEmail,
+		ContactPhone:       customer.ContactPhone,
+		CreatedBy:          customer.CreatedBy,
+		UpdatedBy:          customer.UpdatedBy,
+	})
+	if err != nil {
+		var myErr *mysql.MySQLError
+		if errors.As(err, &myErr) && myErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	fetched, err := r.Get(ctx, customer.ID)
+	if err == nil {
+		*customer = *fetched
+	}
+	return nil
+}
+
+func (r *mariadbCustomerRepo) Update(ctx context.Context, customer *Customer) error {
+	err := r.router.masterQueries.UpdateCustomer(ctx, mariadb.UpdateCustomerParams{
+		Name:         customer.Name,
+		TaxID:        customer.TaxID,
+		Tier:         customer.Tier,
+		Status:       customer.Status,
+		CreditLimit:  customer.CreditLimit,
+		PaymentTerms: customer.PaymentTerms,
+		ContactEmail: customer.ContactEmail,
+		ContactPhone: customer.ContactPhone,
+		UpdatedBy:    customer.UpdatedBy,
+		ID:           customer.ID,
+	})
+	if err != nil {
+		var myErr *mysql.MySQLError
+		if errors.As(err, &myErr) && myErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	fetched, err := r.Get(ctx, customer.ID)
+	if err != nil {
+		return err
+	}
+	*customer = *fetched
+	return nil
+}
+
+func (r *mariadbCustomerRepo) AdjustBalance(ctx context.Context, id string, deltaAmount int64, updatedBy string) (*Customer, error) {
+	err := r.router.masterQueries.AdjustCustomerBalance(ctx, mariadb.AdjustCustomerBalanceParams{
+		OutstandingBalance: deltaAmount,
+		UpdatedBy:          updatedBy,
+		ID:                 id,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.Get(ctx, id)
+}
+
+func toDomainMariaCustomer(c mariadb.Customer) *Customer {
+	return &Customer{
+		ID:                 c.ID,
+		Name:               c.Name,
+		TaxID:              c.TaxID,
+		Tier:               c.Tier,
+		Status:             c.Status,
+		CreditLimit:        c.CreditLimit,
+		OutstandingBalance: c.OutstandingBalance,
+		PaymentTerms:       c.PaymentTerms,
+		ContactEmail:       c.ContactEmail,
+		ContactPhone:       c.ContactPhone,
+		CreatedAt:          c.CreatedAt,
+		CreatedBy:          c.CreatedBy,
+		UpdatedAt:          c.UpdatedAt,
+		UpdatedBy:          c.UpdatedBy,
+	}
 }
 
 

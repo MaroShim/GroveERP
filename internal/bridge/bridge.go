@@ -8,6 +8,8 @@ import (
 	"github.com/cloudwego/kitex/client"
 	billingv1 "grove/kitex_gen/billing/v1"
 	"grove/kitex_gen/billing/v1/billingservice"
+	customerv1 "grove/kitex_gen/customer/v1"
+	"grove/kitex_gen/customer/v1/customerservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	"grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1"
@@ -54,6 +56,15 @@ type BillingBridge interface {
 	CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error)
 }
 
+// CustomerBridge abstracts in-memory vs Kitex RPC calls for customer/CRM domain.
+type CustomerBridge interface {
+	GetCustomer(ctx context.Context, req *customerv1.GetCustomerRequest) (*customerv1.GetCustomerResponse, error)
+	CreateCustomer(ctx context.Context, req *customerv1.CreateCustomerRequest) (*customerv1.CreateCustomerResponse, error)
+	UpdateCustomer(ctx context.Context, req *customerv1.UpdateCustomerRequest) (*customerv1.UpdateCustomerResponse, error)
+	ListCustomers(ctx context.Context, req *customerv1.ListCustomersRequest) (*customerv1.ListCustomersResponse, error)
+	CheckCreditLimit(ctx context.Context, req *customerv1.CheckCreditLimitRequest) (*customerv1.CheckCreditLimitResponse, error)
+	AdjustBalance(ctx context.Context, req *customerv1.AdjustBalanceRequest) (*customerv1.AdjustBalanceResponse, error)
+}
 
 // BridgeRegistry aggregates all service bridges for the API Gateway and consumers.
 type BridgeRegistry interface {
@@ -61,6 +72,7 @@ type BridgeRegistry interface {
 	Inventory() InventoryBridge
 	Order() OrderBridge
 	Billing() BillingBridge
+	Customer() CustomerBridge
 	Mode() string
 }
 
@@ -72,18 +84,21 @@ type Config struct {
 	LocalInventory inventoryv1.InventoryService
 	LocalOrder     orderv1.OrderService
 	LocalBilling   billingv1.BillingService
+	LocalCustomer  customerv1.CustomerService
 
 	// Remote endpoints for Microservice distributed Kitex calls
 	ProductAddr   string
 	InventoryAddr string
 	OrderAddr     string
 	BillingAddr   string
+	CustomerAddr  string
 
 	// Client options allowing custom IPC transport (UDS, shmipc) or middleware
 	ProductClientOpts   []client.Option
 	InventoryClientOpts []client.Option
 	OrderClientOpts     []client.Option
 	BillingClientOpts   []client.Option
+	CustomerClientOpts  []client.Option
 }
 
 type bridgeRegistry struct {
@@ -92,12 +107,14 @@ type bridgeRegistry struct {
 	inventory InventoryBridge
 	order     OrderBridge
 	billing   BillingBridge
+	customer  CustomerBridge
 }
 
 func (b *bridgeRegistry) Product() ProductBridge     { return b.product }
 func (b *bridgeRegistry) Inventory() InventoryBridge { return b.inventory }
 func (b *bridgeRegistry) Order() OrderBridge         { return b.order }
 func (b *bridgeRegistry) Billing() BillingBridge     { return b.billing }
+func (b *bridgeRegistry) Customer() CustomerBridge   { return b.customer }
 func (b *bridgeRegistry) Mode() string               { return b.mode }
 
 // NewBridge creates a new BridgeRegistry switching seamlessly between local in-memory and remote Kitex RPC.
@@ -121,6 +138,9 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 		}
 		if cfg.LocalBilling != nil {
 			reg.billing = &localBillingBridge{svc: cfg.LocalBilling}
+		}
+		if cfg.LocalCustomer != nil {
+			reg.customer = &localCustomerBridge{svc: cfg.LocalCustomer}
 		}
 		return reg, nil
 	}
@@ -160,6 +180,15 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 			return nil, fmt.Errorf("failed to create remote billing client: %w", err)
 		}
 		reg.billing = &remoteBillingBridge{cli: cli}
+	}
+
+	if cfg.CustomerAddr != "" {
+		opts := append([]client.Option{client.WithHostPorts(cfg.CustomerAddr)}, cfg.CustomerClientOpts...)
+		cli, err := customerservice.NewClient("customer-service", opts...)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create remote customer client: %w", err)
+		}
+		reg.customer = &remoteCustomerBridge{cli: cli}
 	}
 
 	return reg, nil
@@ -295,4 +324,47 @@ func (b *remoteBillingBridge) ListInvoices(ctx context.Context, req *billingv1.L
 func (b *remoteBillingBridge) CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error) {
 	return b.cli.CreateReversal(ctx, req)
 }
+
+type localCustomerBridge struct{ svc customerv1.CustomerService }
+
+func (b *localCustomerBridge) GetCustomer(ctx context.Context, req *customerv1.GetCustomerRequest) (*customerv1.GetCustomerResponse, error) {
+	return b.svc.GetCustomer(ctx, req)
+}
+func (b *localCustomerBridge) CreateCustomer(ctx context.Context, req *customerv1.CreateCustomerRequest) (*customerv1.CreateCustomerResponse, error) {
+	return b.svc.CreateCustomer(ctx, req)
+}
+func (b *localCustomerBridge) UpdateCustomer(ctx context.Context, req *customerv1.UpdateCustomerRequest) (*customerv1.UpdateCustomerResponse, error) {
+	return b.svc.UpdateCustomer(ctx, req)
+}
+func (b *localCustomerBridge) ListCustomers(ctx context.Context, req *customerv1.ListCustomersRequest) (*customerv1.ListCustomersResponse, error) {
+	return b.svc.ListCustomers(ctx, req)
+}
+func (b *localCustomerBridge) CheckCreditLimit(ctx context.Context, req *customerv1.CheckCreditLimitRequest) (*customerv1.CheckCreditLimitResponse, error) {
+	return b.svc.CheckCreditLimit(ctx, req)
+}
+func (b *localCustomerBridge) AdjustBalance(ctx context.Context, req *customerv1.AdjustBalanceRequest) (*customerv1.AdjustBalanceResponse, error) {
+	return b.svc.AdjustBalance(ctx, req)
+}
+
+type remoteCustomerBridge struct{ cli customerservice.Client }
+
+func (b *remoteCustomerBridge) GetCustomer(ctx context.Context, req *customerv1.GetCustomerRequest) (*customerv1.GetCustomerResponse, error) {
+	return b.cli.GetCustomer(ctx, req)
+}
+func (b *remoteCustomerBridge) CreateCustomer(ctx context.Context, req *customerv1.CreateCustomerRequest) (*customerv1.CreateCustomerResponse, error) {
+	return b.cli.CreateCustomer(ctx, req)
+}
+func (b *remoteCustomerBridge) UpdateCustomer(ctx context.Context, req *customerv1.UpdateCustomerRequest) (*customerv1.UpdateCustomerResponse, error) {
+	return b.cli.UpdateCustomer(ctx, req)
+}
+func (b *remoteCustomerBridge) ListCustomers(ctx context.Context, req *customerv1.ListCustomersRequest) (*customerv1.ListCustomersResponse, error) {
+	return b.cli.ListCustomers(ctx, req)
+}
+func (b *remoteCustomerBridge) CheckCreditLimit(ctx context.Context, req *customerv1.CheckCreditLimitRequest) (*customerv1.CheckCreditLimitResponse, error) {
+	return b.cli.CheckCreditLimit(ctx, req)
+}
+func (b *remoteCustomerBridge) AdjustBalance(ctx context.Context, req *customerv1.AdjustBalanceRequest) (*customerv1.AdjustBalanceResponse, error) {
+	return b.cli.AdjustBalance(ctx, req)
+}
+
 

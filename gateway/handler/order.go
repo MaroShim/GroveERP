@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
@@ -9,6 +10,7 @@ import (
 	"grove/gateway/middleware"
 	"grove/internal/apperror"
 	"grove/internal/bridge"
+	customerv1 "grove/kitex_gen/customer/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
@@ -50,6 +52,7 @@ func (h *OrderHandler) CreateOrder(ctx context.Context, c *app.RequestContext) {
 
 	// 1. Fetch products to get pricing and verify existence
 	orderItems := make([]*orderv1.CreateOrderItemInput, len(payload.Items))
+	var orderTotal int64
 	for i, it := range payload.Items {
 		prodRes, err := h.bridge.Product().GetProduct(ctx, &productv1.GetProductRequest{Id: it.ItemID})
 		if err != nil {
@@ -62,9 +65,28 @@ func (h *OrderHandler) CreateOrder(ctx context.Context, c *app.RequestContext) {
 			Quantity:  it.Quantity,
 			UnitPrice: prodRes.Product.Price,
 		}
+		orderTotal += prodRes.Product.Price * int64(it.Quantity)
 	}
 
-	// 2. Reserve Stock for all items (Compensating transaction pattern if any fails)
+	// 2. Validate customer credit limit (Rule: Credit Control B2B)
+	if h.bridge.Customer() != nil {
+		creditRes, err := h.bridge.Customer().CheckCreditLimit(ctx, &customerv1.CheckCreditLimitRequest{
+			CustomerId:  payload.CustomerID,
+			OrderAmount: orderTotal,
+		})
+		if err != nil {
+			c.Error(apperror.Wrap(apperror.ErrInternalServer, "failed to check customer credit limit", consts.StatusInternalServerError, err))
+			return
+		}
+		if creditRes != nil && !creditRes.Allowed {
+			if !strings.Contains(creditRes.Reason, "not found") {
+				c.Error(apperror.New(apperror.ErrInvalidInput, "credit limit exceeded: "+creditRes.Reason, consts.StatusBadRequest))
+				return
+			}
+		}
+	}
+
+	// 3. Reserve Stock for all items (Compensating transaction pattern if any fails)
 	var reservedItems []OrderItemInput
 	for _, it := range payload.Items {
 		resvRes, err := h.bridge.Inventory().ReserveStock(ctx, &inventoryv1.ReserveStockRequest{

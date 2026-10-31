@@ -213,8 +213,6 @@ grove/
 │   ├── GROVE_MODULES_PLAN.ko.md
 │   └── ...
 ├── reference/        # 레거시 소스(MS2) 및 초기 설계 초안 아카이브
-│   ├── design/       # 초기 설계 초안 아카이브
-│   └── MS2-*/        # 레거시 시스템 소스
 ├── go.mod            # 루트 단일 Go 모듈
 ├── GEMINI.md         # 프로젝트 엔지니어링 그라운드 룰 (영문 압축 버전)
 ├── GEMINI.ko.md      # 프로젝트 엔지니어링 그라운드 룰 (국문 상세 원본)

@@ -15,6 +15,7 @@ import (
 	"grove/internal/bridge"
 	"grove/internal/logger"
 	billingv1 "grove/kitex_gen/billing/v1"
+	customerv1 "grove/kitex_gen/customer/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 )
 
@@ -41,6 +42,7 @@ type OrderFulfillmentConsumer struct {
 	js          nats.JetStreamContext
 	inventory   bridge.InventoryBridge
 	billing     bridge.BillingBridge
+	customer    bridge.CustomerBridge
 	sub         *nats.Subscription
 	stopCh      chan struct{}
 	msgCh       chan *nats.Msg
@@ -52,6 +54,13 @@ type OrderFulfillmentConsumer struct {
 
 // ConsumerOption configures OrderFulfillmentConsumer.
 type ConsumerOption func(*OrderFulfillmentConsumer)
+
+// WithCustomer configures customer bridge to track customer outstanding balance upon invoice creation.
+func WithCustomer(cb bridge.CustomerBridge) ConsumerOption {
+	return func(c *OrderFulfillmentConsumer) {
+		c.customer = cb
+	}
+}
 
 // WithWorkerCount sets the number of concurrent worker goroutines.
 func WithWorkerCount(workers int) ConsumerOption {
@@ -315,6 +324,16 @@ func (c *OrderFulfillmentConsumer) HandleMessage(ctx context.Context, msg *nats.
 	})
 	if err != nil {
 		return fmt.Errorf("failed to create invoice for order %s: %w", payload.OrderID, err)
+	}
+
+	// 3. Update customer outstanding balance if customer bridge is configured
+	if c.customer != nil && payload.CustomerID != "" && payload.TotalAmount > 0 {
+		_, _ = c.customer.AdjustBalance(ctx, &customerv1.AdjustBalanceRequest{
+			CustomerId:  payload.CustomerID,
+			DeltaAmount: payload.TotalAmount,
+			ReferenceId: payload.OrderID,
+			UpdatedBy:   "worker:fulfillment",
+		})
 	}
 
 	return nil

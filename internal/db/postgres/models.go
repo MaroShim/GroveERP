@@ -8,6 +8,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Customer struct {
+	ID                 string             `json:"id"`
+	Name               string             `json:"name"`
+	TaxID              string             `json:"tax_id"`
+	Tier               string             `json:"tier"`
+	Status             string             `json:"status"`
+	CreditLimit        int64              `json:"credit_limit"`
+	OutstandingBalance int64              `json:"outstanding_balance"`
+	PaymentTerms       string             `json:"payment_terms"`
+	ContactEmail       string             `json:"contact_email"`
+	ContactPhone       string             `json:"contact_phone"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	CreatedBy          string             `json:"created_by"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy          string             `json:"updated_by"`
+}
+
 type Inventory struct {
 	ItemID           string             `json:"item_id"`
 	Quantity         int32              `json:"quantity"`

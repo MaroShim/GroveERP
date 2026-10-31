@@ -7,9 +7,18 @@ option go_package = "grove/kitex_gen/customer/v1;v1";
 message Customer {
   string id = 1;
   string name = 2;
-  string status = 3;
-  string created_at = 4;
-  string updated_at = 5;
+  string tax_id = 3;
+  string tier = 4; // "STANDARD", "VIP", "ENTERPRISE"
+  string status = 5; // "ACTIVE", "SUSPENDED"
+  int64 credit_limit = 6;
+  int64 outstanding_balance = 7;
+  string payment_terms = 8; // "NET30", "NET60", "COD"
+  string contact_email = 9;
+  string contact_phone = 10;
+  string created_at = 11;
+  string created_by = 12;
+  string updated_at = 13;
+  string updated_by = 14;
 }
 
 message GetCustomerRequest {
@@ -22,10 +31,33 @@ message GetCustomerResponse {
 
 message CreateCustomerRequest {
   string name = 1;
-  string operator = 2;
+  string tax_id = 2;
+  string tier = 3;
+  int64 credit_limit = 4;
+  string payment_terms = 5;
+  string contact_email = 6;
+  string contact_phone = 7;
+  string created_by = 8;
 }
 
 message CreateCustomerResponse {
+  Customer item = 1;
+}
+
+message UpdateCustomerRequest {
+  string id = 1;
+  string name = 2;
+  string tax_id = 3;
+  string tier = 4;
+  string status = 5;
+  int64 credit_limit = 6;
+  string payment_terms = 7;
+  string contact_email = 8;
+  string contact_phone = 9;
+  string updated_by = 10;
+}
+
+message UpdateCustomerResponse {
   Customer item = 1;
 }
 
@@ -39,8 +71,37 @@ message ListCustomersResponse {
   int64 total = 2;
 }
 
+message CheckCreditLimitRequest {
+  string customer_id = 1;
+  int64 order_amount = 2;
+}
+
+message CheckCreditLimitResponse {
+  bool allowed = 1;
+  int64 credit_limit = 2;
+  int64 current_balance = 3;
+  int64 projected_balance = 4;
+  string reason = 5;
+}
+
+message AdjustBalanceRequest {
+  string customer_id = 1;
+  int64 delta_amount = 2; // 양수: 미수금 증가(송장 발행), 음수: 미수금 감소(수금/취소)
+  string reference_id = 3;
+  string updated_by = 4;
+}
+
+message AdjustBalanceResponse {
+  Customer item = 1;
+  int64 previous_balance = 2;
+  int64 new_balance = 3;
+}
+
 service CustomerService {
   rpc GetCustomer(GetCustomerRequest) returns (GetCustomerResponse);
   rpc CreateCustomer(CreateCustomerRequest) returns (CreateCustomerResponse);
+  rpc UpdateCustomer(UpdateCustomerRequest) returns (UpdateCustomerResponse);
   rpc ListCustomers(ListCustomersRequest) returns (ListCustomersResponse);
+  rpc CheckCreditLimit(CheckCreditLimitRequest) returns (CheckCreditLimitResponse);
+  rpc AdjustBalance(AdjustBalanceRequest) returns (AdjustBalanceResponse);
 }

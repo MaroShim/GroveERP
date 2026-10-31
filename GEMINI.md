@@ -161,7 +161,7 @@ grove/
 ├── deploy/           # Infrastructure manifests (docker-compose.yml, Nomad HCL jobs)
 ├── doc/              # Official specifications & operational runbooks (SSOT, PRODUCTION_SKELETONS.md)
 ├── notes/            # Engineering context, pitfalls, and handover plans (GROVE_MODULES_PLAN.ko.md, etc.)
-├── reference/        # Archived legacy code (MS2) and initial design drafts (reference/design/)
+├── reference/        # Archived legacy code (MS2) and initial design drafts
 ├── go.mod            # Single root Go module
 ├── GEMINI.md         # Compact English ground rules for AI context optimization (this document)
 ├── GEMINI.ko.md      # Full Korean engineering guidelines & design rationale

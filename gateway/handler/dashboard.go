@@ -23,6 +23,7 @@ import (
 	"grove/internal/event"
 	"grove/internal/ipc"
 	billingv1 "grove/kitex_gen/billing/v1"
+	customerv1 "grove/kitex_gen/customer/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
@@ -152,6 +153,23 @@ type DLQBadgeViewData struct {
 	Count int
 }
 
+type CustomerViewData struct {
+	ID                 string
+	Name               string
+	TaxID              string
+	Tier               string
+	Status             string
+	CreditLimit        string
+	OutstandingBalance string
+	AvailableCredit    string
+	PaymentTerms       string
+}
+
+type CustomerTableViewData struct {
+	Customers []*CustomerViewData
+	Alert     *AlertData
+}
+
 type DashboardFullViewData struct {
 	Mode          string
 	Status        StatusViewData
@@ -161,6 +179,7 @@ type DashboardFullViewData struct {
 	LedgerData    LedgerTableViewData
 	DLQData       DLQTableViewData
 	DLQBadge      DLQBadgeViewData
+	CustomerData  CustomerTableViewData
 	User          *auth.UserClaims
 }
 
@@ -171,6 +190,7 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 	orders := h.fetchOrders(ctx)
 	inventory := h.fetchInventory(ctx)
 	ledger := h.fetchLedger(ctx)
+	customers := h.fetchCustomers(ctx)
 	dlqRecords, dlqCount := h.fetchDLQRecords(ctx)
 	user := middleware.GetCurrentUser(ctx)
 
@@ -188,6 +208,9 @@ func (h *DashboardHandler) Index(ctx context.Context, c *app.RequestContext) {
 		},
 		LedgerData: LedgerTableViewData{
 			Entries: ledger,
+		},
+		CustomerData: CustomerTableViewData{
+			Customers: customers,
 		},
 		DLQData: DLQTableViewData{
 			Records: dlqRecords,
@@ -554,6 +577,99 @@ func (h *DashboardHandler) fetchLedger(ctx context.Context) []*LedgerEntryViewDa
 		})
 	}
 	return entries
+}
+
+func (h *DashboardHandler) fetchCustomers(ctx context.Context) []*CustomerViewData {
+	if h.bridge.Customer() == nil {
+		return nil
+	}
+	res, err := h.bridge.Customer().ListCustomers(ctx, &customerv1.ListCustomersRequest{Limit: 50})
+	if err != nil || res == nil {
+		return nil
+	}
+	views := make([]*CustomerViewData, 0, len(res.Items))
+	for _, c := range res.Items {
+		avail := c.CreditLimit - c.OutstandingBalance
+		if avail < 0 {
+			avail = 0
+		}
+		views = append(views, &CustomerViewData{
+			ID:                 c.Id,
+			Name:               c.Name,
+			TaxID:              c.TaxId,
+			Tier:               c.Tier,
+			Status:             c.Status,
+			CreditLimit:        fmt.Sprintf("₩%d", c.CreditLimit),
+			OutstandingBalance: fmt.Sprintf("₩%d", c.OutstandingBalance),
+			AvailableCredit:    fmt.Sprintf("₩%d", avail),
+			PaymentTerms:       c.PaymentTerms,
+		})
+	}
+	return views
+}
+
+// GetCustomers returns the customer table HTML fragment for htmx live polling.
+func (h *DashboardHandler) GetCustomers(ctx context.Context, c *app.RequestContext) {
+	customers := h.fetchCustomers(ctx)
+	data := CustomerTableViewData{Customers: customers}
+	if err := web.Render(c, h.templates, "customer_table", data); err != nil {
+		c.String(http.StatusInternalServerError, "Render error: %v", err)
+	}
+}
+
+// CreateCustomer registers a new B2B customer from web dashboard.
+func (h *DashboardHandler) CreateCustomer(ctx context.Context, c *app.RequestContext) {
+	name := strings.TrimSpace(string(c.PostForm("name")))
+	taxID := strings.TrimSpace(string(c.PostForm("tax_id")))
+	tier := strings.TrimSpace(string(c.PostForm("tier")))
+	terms := strings.TrimSpace(string(c.PostForm("payment_terms")))
+	limitStr := strings.TrimSpace(string(c.PostForm("credit_limit")))
+
+	if tier == "" {
+		tier = "STANDARD"
+	}
+	if terms == "" {
+		terms = "NET30"
+	}
+
+	limit, err := strconv.ParseInt(limitStr, 10, 64)
+	if err != nil || name == "" || taxID == "" {
+		customers := h.fetchCustomers(ctx)
+		_ = web.Render(c, h.templates, "customer_table", CustomerTableViewData{
+			Customers: customers,
+			Alert:     &AlertData{Type: "error", Message: "Company name, valid Tax ID, and numeric credit limit are required."},
+		})
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	creator := "web-dashboard"
+	if user != nil {
+		creator = user.Email
+	}
+
+	res, err := h.bridge.Customer().CreateCustomer(ctx, &customerv1.CreateCustomerRequest{
+		Name:         name,
+		TaxId:        taxID,
+		Tier:         tier,
+		CreditLimit:  limit,
+		PaymentTerms: terms,
+		CreatedBy:    creator,
+	})
+
+	customers := h.fetchCustomers(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "customer_table", CustomerTableViewData{
+			Customers: customers,
+			Alert:     &AlertData{Type: "error", Message: fmt.Sprintf("Failed to register customer: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "customer_table", CustomerTableViewData{
+		Customers: customers,
+		Alert:     &AlertData{Type: "success", Message: fmt.Sprintf("Customer %s (Tax ID: %s) registered successfully with ID %s.", name, taxID, res.Item.Id)},
+	})
 }
 
 // CancelOrder handles POST /dashboard/orders/:id/cancel and executes compensating transactions.

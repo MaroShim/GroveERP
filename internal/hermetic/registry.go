@@ -17,6 +17,7 @@ type MemoryRegistry struct {
 	invTx        *memoryInventoryTxRepo
 	orders       *memoryOrderRepo
 	billing      *memoryBillingRepo
+	customers    *memoryCustomerRepo
 	outbox       *memoryOutboxRepo
 	dlq          *event.MemoryDLQManager
 }
@@ -45,6 +46,10 @@ func NewMemoryRegistry() *MemoryRegistry {
 			journals: make(map[string]*db.JournalEntry),
 			lines:    make(map[string][]*db.JournalLine),
 		},
+		customers: &memoryCustomerRepo{
+			data:    make(map[string]*db.Customer),
+			byTaxID: make(map[string]*db.Customer),
+		},
 		outbox: outboxRepo,
 		dlq:    event.NewMemoryDLQManager(),
 	}
@@ -55,6 +60,7 @@ func (r *MemoryRegistry) Inventories() db.InventoryRepository                   
 func (r *MemoryRegistry) InventoryTransactions() db.InventoryTransactionRepository { return r.invTx }
 func (r *MemoryRegistry) Orders() db.OrderRepository                               { return r.orders }
 func (r *MemoryRegistry) Billing() db.BillingRepository                             { return r.billing }
+func (r *MemoryRegistry) Customers() db.CustomerRepository                         { return r.customers }
 func (r *MemoryRegistry) Outbox() db.OutboxRepository                               { return r.outbox }
 func (r *MemoryRegistry) DLQ() *event.MemoryDLQManager                             { return r.dlq }
 func (r *MemoryRegistry) Close() error                                              { return nil }
@@ -541,4 +547,129 @@ func (r *memoryOutboxRepo) IncrementRetry(ctx context.Context, id string, update
 		}
 	}
 	return db.ErrNotFound
+}
+
+// --- In-Memory Customers ---
+
+type memoryCustomerRepo struct {
+	mu      sync.RWMutex
+	data    map[string]*db.Customer
+	byTaxID map[string]*db.Customer
+}
+
+func (r *memoryCustomerRepo) Get(ctx context.Context, id string) (*db.Customer, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	cust, ok := r.data[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *cust
+	return &cp, nil
+}
+
+func (r *memoryCustomerRepo) GetByTaxID(ctx context.Context, taxID string) (*db.Customer, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	cust, ok := r.byTaxID[taxID]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *cust
+	return &cp, nil
+}
+
+func (r *memoryCustomerRepo) List(ctx context.Context, limit, offset int32) ([]*db.Customer, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var list []*db.Customer
+	for _, c := range r.data {
+		cp := *c
+		list = append(list, &cp)
+	}
+	for i := 0; i < len(list); i++ {
+		for j := i + 1; j < len(list); j++ {
+			if list[i].ID > list[j].ID {
+				list[i], list[j] = list[j], list[i]
+			}
+		}
+	}
+	start := int(offset)
+	if start > len(list) {
+		return []*db.Customer{}, nil
+	}
+	end := start + int(limit)
+	if end > len(list) {
+		end = len(list)
+	}
+	return list[start:end], nil
+}
+
+func (r *memoryCustomerRepo) Create(ctx context.Context, customer *db.Customer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if customer.ID == "" {
+		customer.ID = id.NewWithPrefix("cust_")
+	}
+	if _, exists := r.data[customer.ID]; exists {
+		return db.ErrDuplicateKey
+	}
+	if customer.TaxID != "" {
+		if _, exists := r.byTaxID[customer.TaxID]; exists {
+			return db.ErrDuplicateKey
+		}
+	}
+	now := time.Now()
+	customer.CreatedAt = now
+	customer.UpdatedAt = now
+	if customer.Status == "" {
+		customer.Status = "ACTIVE"
+	}
+	if customer.Tier == "" {
+		customer.Tier = "STANDARD"
+	}
+	cp := *customer
+	r.data[customer.ID] = &cp
+	if customer.TaxID != "" {
+		r.byTaxID[customer.TaxID] = &cp
+	}
+	return nil
+}
+
+func (r *memoryCustomerRepo) Update(ctx context.Context, customer *db.Customer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	existing, ok := r.data[customer.ID]
+	if !ok {
+		return db.ErrNotFound
+	}
+	if customer.TaxID != "" && customer.TaxID != existing.TaxID {
+		if _, exists := r.byTaxID[customer.TaxID]; exists {
+			return db.ErrDuplicateKey
+		}
+		delete(r.byTaxID, existing.TaxID)
+		r.byTaxID[customer.TaxID] = existing
+	}
+	customer.UpdatedAt = time.Now()
+	customer.CreatedAt = existing.CreatedAt
+	cp := *customer
+	r.data[customer.ID] = &cp
+	if customer.TaxID != "" {
+		r.byTaxID[customer.TaxID] = &cp
+	}
+	return nil
+}
+
+func (r *memoryCustomerRepo) AdjustBalance(ctx context.Context, id string, deltaAmount int64, updatedBy string) (*db.Customer, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cust, ok := r.data[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cust.OutstandingBalance += deltaAmount
+	cust.UpdatedAt = time.Now()
+	cust.UpdatedBy = updatedBy
+	cp := *cust
+	return &cp, nil
 }

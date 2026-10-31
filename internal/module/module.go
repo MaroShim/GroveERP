@@ -328,6 +328,9 @@ func (m *billingModule) StartWorkers(ctx context.Context, deps Dependencies) (Wo
 		autoReplayer.Start(ctx)
 		stoppers = append(stoppers, autoReplayer.Stop)
 	}
+	if deps.Bridge != nil && deps.Bridge.Customer() != nil {
+		consumerOpts = append(consumerOpts, event.WithCustomer(deps.Bridge.Customer()))
+	}
 
 	consumer, err := event.NewOrderFulfillmentConsumer(deps.NATS, deps.Bridge.Inventory(), deps.Bridge.Billing(), consumerOpts...)
 	if err != nil {
@@ -378,8 +381,13 @@ func NewCustomerModule() Module { return &customerModule{} }
 func (m *customerModule) Name() string        { return "customer" }
 func (m *customerModule) DefaultPort() string { return "8885" }
 
-func (m *customerModule) InitLocal(_ Dependencies, _ *bridge.Config) error {
-	m.svc = customer.NewService()
+func (m *customerModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
+	var opts []customer.Option
+	if deps.Cache != nil {
+		opts = append(opts, customer.WithCache(deps.Cache))
+	}
+	m.svc = customer.NewService(deps.Repo.Customers(), opts...)
+	cfg.LocalCustomer = m.svc
 	return nil
 }
 
@@ -387,12 +395,29 @@ func (m *customerModule) StartWorkers(_ context.Context, _ Dependencies) (Worker
 	return func() {}, nil
 }
 
-func (m *customerModule) RunRPCServer(_ context.Context, _ Dependencies, srvCfg *ipc.ServerTransportResult) error {
-	svc := customer.NewService()
+func (m *customerModule) RunRPCServer(_ context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	var opts []customer.Option
+	if deps.Cache != nil {
+		opts = append(opts, customer.WithCache(deps.Cache))
+	}
+	svc := customer.NewService(deps.Repo.Customers(), opts...)
 	svr := customerv1.NewServer(svc, srvCfg.Options...)
 	fmt.Printf("[Kitex CustomerService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
 	return svr.Run()
 }
 
-func (m *customerModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+func (m *customerModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
+	if b == nil || b.Customer() == nil {
+		return
+	}
+	custHandler := handler.NewCustomerHandler(b.Customer())
+	api := h.Group("/api")
+	{
+		api.GET("/customers", custHandler.ListCustomers)
+		api.GET("/customers/:id", custHandler.GetCustomer)
+		api.POST("/customers", middleware.RequireRole(auth.RoleOperator), custHandler.CreateCustomer)
+		api.PUT("/customers/:id", middleware.RequireRole(auth.RoleOperator), custHandler.UpdateCustomer)
+		api.POST("/customers/:id/check-credit", custHandler.CheckCreditLimit)
+	}
+}
 

@@ -5,6 +5,7 @@ sql:
       - "internal/db/migrations/postgres/00001_init_schema.sql"
       - "internal/db/migrations/postgres/00002_ledger_and_transactions.sql"
       - "internal/db/migrations/postgres/00003_outbox_partial_index.sql"
+      - "internal/db/migrations/postgres/00006_customers_and_credit.sql"
     queries: "internal/db/queries/postgres"
     gen:
       go:
@@ -21,6 +22,7 @@ sql:
       - "internal/db/migrations/mariadb/00001_init_schema.sql"
       - "internal/db/migrations/mariadb/00002_ledger_and_transactions.sql"
       - "internal/db/migrations/mariadb/00003_outbox_partial_index.sql"
+      - "internal/db/migrations/mariadb/00006_customers_and_credit.sql"
     queries: "internal/db/queries/mariadb"
     gen:
       go:

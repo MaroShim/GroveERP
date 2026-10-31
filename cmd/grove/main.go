@@ -28,14 +28,17 @@ import (
 	"grove/internal/event"
 	"grove/internal/hermetic"
 	"grove/internal/ipc"
+	"grove/internal/module"
 	"grove/internal/registry"
 	"grove/internal/scaffold"
 	"grove/internal/tracer"
 	billingv1 "grove/kitex_gen/billing/v1/billingservice"
+	customerv1 "grove/kitex_gen/customer/v1/customerservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
 	productv1 "grove/kitex_gen/product/v1/productservice"
 	"grove/services/billing"
+	"grove/services/customer"
 	"grove/services/inventory"
 	"grove/services/order"
 	"grove/services/product"
@@ -111,8 +114,8 @@ func printUsage() {
 func handleRunCli(args []string) {
 	runCmd := flag.NewFlagSet("run", flag.ExitOnError)
 	modeFlag := runCmd.String("mode", "monolith", "Run mode: monolith | microservice")
-	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing)")
-	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884)")
+	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing | customer)")
+	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884, customer=8885)")
 	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb)")
 	dsnFlag := runCmd.String("dsn", "", "Database connection string")
 	natsFlag := runCmd.String("nats", defaultNatsURL, "NATS JetStream URL")
@@ -239,6 +242,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	inventorySvc := inventory.NewService(repo.Inventories(), inventory.WithTransactionRepo(repo.InventoryTransactions()), inventory.WithCache(appCache))
 	orderSvc := order.NewService(repo.Orders(), repo.Outbox())
 	billingSvc := billing.NewService(billing.WithRepository(repo.Billing()))
+	customerSvc := customer.NewService(repo.Customers(), customer.WithCache(appCache))
 
 	// 3. Configure In-Memory Hybrid Bridge
 	b, err := bridge.NewBridge(bridge.Config{
@@ -247,6 +251,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 		LocalInventory: inventorySvc,
 		LocalOrder:     orderSvc,
 		LocalBilling:   billingSvc,
+		LocalCustomer:  customerSvc,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Fatal: failed to initialize hybrid bridge: %v\n", err)
@@ -301,6 +306,9 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 		DLQManager: dlqManager,
 		Cache:      appCache,
 	})
+	for _, m := range module.DefaultRegistry().List() {
+		m.RegisterRoutes(h, b)
+	}
 
 	fmt.Printf("[Grove] Hertz API Gateway listening on http://localhost:%s (Direct Ingress)\n", port)
 	fmt.Println("[Grove] Endpoints:")
@@ -308,6 +316,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	fmt.Println("  - Dashboard: GET  /dashboard, GET /")
 	fmt.Println("  - Swagger:   GET  /swagger")
 	fmt.Println("  - Catalog:   GET  /api/products, POST /api/products, GET /api/products/:id")
+	fmt.Println("  - Customers: GET  /api/customers, POST /api/customers, GET /api/customers/:id")
 	fmt.Println("  - Orders:    POST /api/orders, GET /api/orders/:id")
 	fmt.Println("  - DLQ API:   GET  /api/events/dlq, POST /api/events/dlq/:id/replay")
 	fmt.Println("------------------------------------------------------------------")
@@ -423,6 +432,18 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			os.Exit(1)
 		}
 
+		custCli, err := ipc.ConfigureClient(ipc.ClientConfig{
+			ServiceName:     "customer",
+			DefaultHostPort: "127.0.0.1:8885",
+			Transport:       transport,
+			EnableShm:       enableShm,
+			SocketDir:       ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure customer client: %v\n", err)
+			os.Exit(1)
+		}
+
 		b, err := bridge.NewBridge(bridge.Config{
 			Mode:                bridge.ModeMicroservice,
 			ProductAddr:         prodCli.Endpoint,
@@ -433,6 +454,8 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			OrderClientOpts:     ordCli.Options,
 			BillingAddr:         billCli.Endpoint,
 			BillingClientOpts:   billCli.Options,
+			CustomerAddr:        custCli.Endpoint,
+			CustomerClientOpts:  custCli.Options,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: failed to create microservice bridge: %v\n", err)
@@ -440,12 +463,16 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		}
 		h := server.Default(server.WithHostPorts(":" + port))
 		router.RegisterRoutes(h, b)
+		for _, m := range module.DefaultRegistry().List() {
+			m.RegisterRoutes(h, b)
+		}
 		fmt.Printf("[Grove Gateway] Listening on http://localhost:%s (Direct Ingress, IPC transport=%s)\n", port, prodCli.Transport)
 		fmt.Println("[Grove Gateway] Endpoints:")
 		fmt.Println("  - Health:    GET  /livez, GET /readyz")
 		fmt.Println("  - Dashboard: GET  /dashboard, GET /")
 		fmt.Println("  - Swagger:   GET  /swagger")
 		fmt.Println("  - Catalog:   GET  /api/products, POST /api/products, GET /api/products/:id")
+		fmt.Println("  - Customers: GET  /api/customers, POST /api/customers, GET /api/customers/:id")
 		fmt.Println("  - Orders:    POST /api/orders, GET /api/orders/:id")
 		fmt.Println("------------------------------------------------------------------")
 		h.Spin()
@@ -562,8 +589,36 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
 		}
 
+	case "customer":
+		repo, err := initRepository(ctx, driver, dsn)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
+			os.Exit(1)
+		}
+		defer repo.Close()
+		svc := customer.NewService(repo.Customers())
+
+		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
+			ServiceName: "customer",
+			TCPPort:     port,
+			Transport:   transport,
+			EnableShm:   enableShm,
+			SocketDir:   ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure server transport: %v\n", err)
+			os.Exit(1)
+		}
+		defer srvCfg.Cleanup()
+
+		svr := customerv1.NewServer(svc, srvCfg.Options...)
+		fmt.Printf("[Kitex CustomerService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+		if err := svr.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
+		}
+
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown service %q (supported: gateway, product, inventory, order, billing)\n", svcName)
+		fmt.Fprintf(os.Stderr, "Unknown service %q (supported: gateway, product, inventory, order, billing, customer)\n", svcName)
 		os.Exit(1)
 	}
 }

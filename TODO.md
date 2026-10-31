@@ -31,12 +31,12 @@
 > 설계 문서: [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md)  
 > 방식: 외부 코드는 복사하지 않고 도메인 개념·필드 구성·검증 규칙만 참고하여 Grove 표준 파이프라인(`.proto` ➔ `hermetic` 0.5ms 검증 ➔ `sqlc` 듀얼 DB ➔ `Module` & `Bridge` ➔ `htmx` UI)으로 100% 새로 작성합니다.
 
-### [ ] 2.1 Phase 1: `crm` & `b2b` 모듈 (거래처·파트너·여신 한도 관리) — **[1순위]**
-- [ ] `idl/proto/customer/v1/customer.proto` 확장: 사업자번호(`tax_id`), 등급(`tier`), 여신 한도(`credit_limit`), 미수금 잔액(`outstanding_balance`), 결제 조건, 리드/딜(Lead/Deal) 정의 및 `grove idl gen`
-- [ ] `internal/db` & `internal/hermetic`: `CustomerRepository` 인터페이스, 인메모리 구현체, goose 듀얼 마이그레이션(Postgres/MariaDB, Cross-FK 없음) 및 `sqlc` 쿼리 작성
-- [ ] `services/customer` & `internal/bridge`: `CustomerBridge` 연결, 여신 한도 검사(`CheckCreditLimit`) 및 청구/취소 연동 미수금 증감 로직 구현
-- [ ] `gateway/handler/order.go`: 주문 승인 단계에서 `outstanding_balance + order_amount <= credit_limit` 검증 및 초과 시 `400 Credit Limit Exceeded` 거절
-- [ ] 웹 대시보드 CRM/거래처 관리 패널(`htmx`) 및 Hermetic E2E 여신 통제 시나리오 추가
+### [x] 2.1 Phase 1: `crm` & `b2b` 모듈 (거래처·파트너·여신 한도 관리) — **[1순위]**
+- [x] `idl/proto/customer/v1/customer.proto` 확장: 사업자번호(`tax_id`), 등급(`tier`), 여신 한도(`credit_limit`), 미수금 잔액(`outstanding_balance`), 결제 조건, 리드/딜(Lead/Deal) 정의 및 `grove idl gen`
+- [x] `internal/db` & `internal/hermetic`: `CustomerRepository` 인터페이스, 인메모리 구현체, goose 듀얼 마이그레이션(Postgres/MariaDB 00006, Cross-FK 없음) 및 `sqlc` 쿼리 작성
+- [x] `services/customer` & `internal/bridge`: `CustomerBridge` 연결, 여신 한도 검사(`CheckCreditLimit`) 및 청구/취소 연동 미수금 증감 로직 구현
+- [x] `gateway/handler/order.go`: 주문 승인 단계에서 `outstanding_balance + order_amount <= credit_limit` 검증 및 초과 시 `400 Credit Limit Exceeded` 거절
+- [x] 웹 대시보드 CRM/거래처 관리 패널(`htmx`) 및 Hermetic E2E 여신 통제 시나리오 추가 (`753µs` 100% PASS)
 
 ### [ ] 2.2 Phase 2: `warehouse` 모듈 (다중 창고·로케이션·안전재고 및 자동 보충 발주) — **[2순위]**
 - [ ] 창고(`warehouses`), 로케이션(`locations`), 품목별 안전재고 임계치(`safety_stock_threshold`) DDL 및 Protobuf 계약 확장

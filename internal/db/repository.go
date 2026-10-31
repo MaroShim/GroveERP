@@ -11,6 +11,9 @@ var (
 	ErrInsufficientStock = errors.New("insufficient inventory stock")
 	ErrUnbalancedJournal = errors.New("unbalanced journal entry: total debits must equal total credits")
 	ErrInvalidJournal    = errors.New("invalid journal entry: entry must be non-nil with positive amount and at least two valid lines")
+	ErrCreditLimitExceeded = errors.New("credit limit exceeded: outstanding balance plus order amount exceeds credit limit")
+	ErrCustomerNotFound    = errors.New("customer not found")
+	ErrCustomerAlreadyExists = errors.New("customer with given tax_id already exists")
 )
 
 // ValidateJournalEntry enforces the fundamental double-entry balancing laws (WORM invariants):
@@ -111,6 +114,17 @@ type OutboxRepository interface {
 	IncrementRetry(ctx context.Context, id string, updatedBy string) error
 }
 
+// CustomerRepository defines operations for the customer & B2B credit domain.
+type CustomerRepository interface {
+	Get(ctx context.Context, id string) (*Customer, error)
+	GetByTaxID(ctx context.Context, taxID string) (*Customer, error)
+	List(ctx context.Context, limit, offset int32) ([]*Customer, error)
+	Create(ctx context.Context, customer *Customer) error
+	Update(ctx context.Context, customer *Customer) error
+	// AdjustBalance atomicaly increases or decreases the customer's outstanding balance.
+	AdjustBalance(ctx context.Context, id string, deltaAmount int64, updatedBy string) (*Customer, error)
+}
+
 // RepositoryRegistry aggregates all domain repository interfaces (SSOT).
 type RepositoryRegistry interface {
 	Items() ItemRepository
@@ -118,6 +132,7 @@ type RepositoryRegistry interface {
 	InventoryTransactions() InventoryTransactionRepository
 	Orders() OrderRepository
 	Billing() BillingRepository
+	Customers() CustomerRepository
 	Outbox() OutboxRepository
 	Close() error
 }

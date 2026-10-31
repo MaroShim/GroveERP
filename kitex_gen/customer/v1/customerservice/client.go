@@ -13,7 +13,10 @@ import (
 type Client interface {
 	GetCustomer(ctx context.Context, Req *v1.GetCustomerRequest, callOptions ...callopt.Option) (r *v1.GetCustomerResponse, err error)
 	CreateCustomer(ctx context.Context, Req *v1.CreateCustomerRequest, callOptions ...callopt.Option) (r *v1.CreateCustomerResponse, err error)
+	UpdateCustomer(ctx context.Context, Req *v1.UpdateCustomerRequest, callOptions ...callopt.Option) (r *v1.UpdateCustomerResponse, err error)
 	ListCustomers(ctx context.Context, Req *v1.ListCustomersRequest, callOptions ...callopt.Option) (r *v1.ListCustomersResponse, err error)
+	CheckCreditLimit(ctx context.Context, Req *v1.CheckCreditLimitRequest, callOptions ...callopt.Option) (r *v1.CheckCreditLimitResponse, err error)
+	AdjustBalance(ctx context.Context, Req *v1.AdjustBalanceRequest, callOptions ...callopt.Option) (r *v1.AdjustBalanceResponse, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -55,7 +58,22 @@ func (p *kCustomerServiceClient) CreateCustomer(ctx context.Context, Req *v1.Cre
 	return p.kClient.CreateCustomer(ctx, Req)
 }
 
+func (p *kCustomerServiceClient) UpdateCustomer(ctx context.Context, Req *v1.UpdateCustomerRequest, callOptions ...callopt.Option) (r *v1.UpdateCustomerResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.UpdateCustomer(ctx, Req)
+}
+
 func (p *kCustomerServiceClient) ListCustomers(ctx context.Context, Req *v1.ListCustomersRequest, callOptions ...callopt.Option) (r *v1.ListCustomersResponse, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.ListCustomers(ctx, Req)
+}
+
+func (p *kCustomerServiceClient) CheckCreditLimit(ctx context.Context, Req *v1.CheckCreditLimitRequest, callOptions ...callopt.Option) (r *v1.CheckCreditLimitResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CheckCreditLimit(ctx, Req)
+}
+
+func (p *kCustomerServiceClient) AdjustBalance(ctx context.Context, Req *v1.AdjustBalanceRequest, callOptions ...callopt.Option) (r *v1.AdjustBalanceResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.AdjustBalance(ctx, Req)
 }

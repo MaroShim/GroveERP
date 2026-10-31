@@ -29,10 +29,31 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingUnary),
 	),
+	"UpdateCustomer": kitex.NewMethodInfo(
+		updateCustomerHandler,
+		newUpdateCustomerArgs,
+		newUpdateCustomerResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
 	"ListCustomers": kitex.NewMethodInfo(
 		listCustomersHandler,
 		newListCustomersArgs,
 		newListCustomersResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"CheckCreditLimit": kitex.NewMethodInfo(
+		checkCreditLimitHandler,
+		newCheckCreditLimitArgs,
+		newCheckCreditLimitResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"AdjustBalance": kitex.NewMethodInfo(
+		adjustBalanceHandler,
+		newAdjustBalanceArgs,
+		newAdjustBalanceResult,
 		false,
 		kitex.WithStreamingMode(kitex.StreamingUnary),
 	),
@@ -324,6 +345,117 @@ func (p *CreateCustomerResult) GetResult() interface{} {
 	return p.Success
 }
 
+func updateCustomerHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.UpdateCustomerRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(v1.CustomerService).UpdateCustomer(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *UpdateCustomerArgs:
+		success, err := handler.(v1.CustomerService).UpdateCustomer(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*UpdateCustomerResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newUpdateCustomerArgs() interface{} {
+	return &UpdateCustomerArgs{}
+}
+
+func newUpdateCustomerResult() interface{} {
+	return &UpdateCustomerResult{}
+}
+
+type UpdateCustomerArgs struct {
+	Req *v1.UpdateCustomerRequest
+}
+
+func (p *UpdateCustomerArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *UpdateCustomerArgs) Unmarshal(in []byte) error {
+	msg := new(v1.UpdateCustomerRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var UpdateCustomerArgs_Req_DEFAULT *v1.UpdateCustomerRequest
+
+func (p *UpdateCustomerArgs) GetReq() *v1.UpdateCustomerRequest {
+	if !p.IsSetReq() {
+		return UpdateCustomerArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *UpdateCustomerArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *UpdateCustomerArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type UpdateCustomerResult struct {
+	Success *v1.UpdateCustomerResponse
+}
+
+var UpdateCustomerResult_Success_DEFAULT *v1.UpdateCustomerResponse
+
+func (p *UpdateCustomerResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *UpdateCustomerResult) Unmarshal(in []byte) error {
+	msg := new(v1.UpdateCustomerResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *UpdateCustomerResult) GetSuccess() *v1.UpdateCustomerResponse {
+	if !p.IsSetSuccess() {
+		return UpdateCustomerResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *UpdateCustomerResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.UpdateCustomerResponse)
+}
+
+func (p *UpdateCustomerResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *UpdateCustomerResult) GetResult() interface{} {
+	return p.Success
+}
+
 func listCustomersHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
 	switch s := arg.(type) {
 	case *streaming.Args:
@@ -435,6 +567,228 @@ func (p *ListCustomersResult) GetResult() interface{} {
 	return p.Success
 }
 
+func checkCreditLimitHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.CheckCreditLimitRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(v1.CustomerService).CheckCreditLimit(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *CheckCreditLimitArgs:
+		success, err := handler.(v1.CustomerService).CheckCreditLimit(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*CheckCreditLimitResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newCheckCreditLimitArgs() interface{} {
+	return &CheckCreditLimitArgs{}
+}
+
+func newCheckCreditLimitResult() interface{} {
+	return &CheckCreditLimitResult{}
+}
+
+type CheckCreditLimitArgs struct {
+	Req *v1.CheckCreditLimitRequest
+}
+
+func (p *CheckCreditLimitArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *CheckCreditLimitArgs) Unmarshal(in []byte) error {
+	msg := new(v1.CheckCreditLimitRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var CheckCreditLimitArgs_Req_DEFAULT *v1.CheckCreditLimitRequest
+
+func (p *CheckCreditLimitArgs) GetReq() *v1.CheckCreditLimitRequest {
+	if !p.IsSetReq() {
+		return CheckCreditLimitArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *CheckCreditLimitArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CheckCreditLimitArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type CheckCreditLimitResult struct {
+	Success *v1.CheckCreditLimitResponse
+}
+
+var CheckCreditLimitResult_Success_DEFAULT *v1.CheckCreditLimitResponse
+
+func (p *CheckCreditLimitResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *CheckCreditLimitResult) Unmarshal(in []byte) error {
+	msg := new(v1.CheckCreditLimitResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *CheckCreditLimitResult) GetSuccess() *v1.CheckCreditLimitResponse {
+	if !p.IsSetSuccess() {
+		return CheckCreditLimitResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *CheckCreditLimitResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.CheckCreditLimitResponse)
+}
+
+func (p *CheckCreditLimitResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CheckCreditLimitResult) GetResult() interface{} {
+	return p.Success
+}
+
+func adjustBalanceHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.AdjustBalanceRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(v1.CustomerService).AdjustBalance(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *AdjustBalanceArgs:
+		success, err := handler.(v1.CustomerService).AdjustBalance(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*AdjustBalanceResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newAdjustBalanceArgs() interface{} {
+	return &AdjustBalanceArgs{}
+}
+
+func newAdjustBalanceResult() interface{} {
+	return &AdjustBalanceResult{}
+}
+
+type AdjustBalanceArgs struct {
+	Req *v1.AdjustBalanceRequest
+}
+
+func (p *AdjustBalanceArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *AdjustBalanceArgs) Unmarshal(in []byte) error {
+	msg := new(v1.AdjustBalanceRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var AdjustBalanceArgs_Req_DEFAULT *v1.AdjustBalanceRequest
+
+func (p *AdjustBalanceArgs) GetReq() *v1.AdjustBalanceRequest {
+	if !p.IsSetReq() {
+		return AdjustBalanceArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *AdjustBalanceArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *AdjustBalanceArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type AdjustBalanceResult struct {
+	Success *v1.AdjustBalanceResponse
+}
+
+var AdjustBalanceResult_Success_DEFAULT *v1.AdjustBalanceResponse
+
+func (p *AdjustBalanceResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *AdjustBalanceResult) Unmarshal(in []byte) error {
+	msg := new(v1.AdjustBalanceResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *AdjustBalanceResult) GetSuccess() *v1.AdjustBalanceResponse {
+	if !p.IsSetSuccess() {
+		return AdjustBalanceResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *AdjustBalanceResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.AdjustBalanceResponse)
+}
+
+func (p *AdjustBalanceResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *AdjustBalanceResult) GetResult() interface{} {
+	return p.Success
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -465,11 +819,41 @@ func (p *kClient) CreateCustomer(ctx context.Context, Req *v1.CreateCustomerRequ
 	return _result.GetSuccess(), nil
 }
 
+func (p *kClient) UpdateCustomer(ctx context.Context, Req *v1.UpdateCustomerRequest) (r *v1.UpdateCustomerResponse, err error) {
+	var _args UpdateCustomerArgs
+	_args.Req = Req
+	var _result UpdateCustomerResult
+	if err = p.c.Call(ctx, "UpdateCustomer", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
 func (p *kClient) ListCustomers(ctx context.Context, Req *v1.ListCustomersRequest) (r *v1.ListCustomersResponse, err error) {
 	var _args ListCustomersArgs
 	_args.Req = Req
 	var _result ListCustomersResult
 	if err = p.c.Call(ctx, "ListCustomers", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CheckCreditLimit(ctx context.Context, Req *v1.CheckCreditLimitRequest) (r *v1.CheckCreditLimitResponse, err error) {
+	var _args CheckCreditLimitArgs
+	_args.Req = Req
+	var _result CheckCreditLimitResult
+	if err = p.c.Call(ctx, "CheckCreditLimit", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) AdjustBalance(ctx context.Context, Req *v1.AdjustBalanceRequest) (r *v1.AdjustBalanceResponse, err error) {
+	var _args AdjustBalanceArgs
+	_args.Req = Req
+	var _result AdjustBalanceResult
+	if err = p.c.Call(ctx, "AdjustBalance", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

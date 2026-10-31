@@ -28,6 +28,24 @@ type Inventory struct {
 	UpdatedBy        string    `json:"updated_by"`
 }
 
+// Customer represents a B2B partner or customer entity.
+type Customer struct {
+	ID                 string    `json:"id"`
+	Name               string    `json:"name"`
+	TaxID              string    `json:"tax_id"`
+	Tier               string    `json:"tier"` // "STANDARD", "VIP", "ENTERPRISE"
+	Status             string    `json:"status"` // "ACTIVE", "SUSPENDED"
+	CreditLimit        int64     `json:"credit_limit"`
+	OutstandingBalance int64     `json:"outstanding_balance"`
+	PaymentTerms       string    `json:"payment_terms"` // "NET30", "NET60", "COD"
+	ContactEmail       string    `json:"contact_email"`
+	ContactPhone       string    `json:"contact_phone"`
+	CreatedAt          time.Time `json:"created_at"`
+	CreatedBy          string    `json:"created_by"`
+	UpdatedAt          time.Time `json:"updated_at"`
+	UpdatedBy          string    `json:"updated_by"`
+}
+
 // Order represents a sales order.
 type Order struct {
 	ID             string    `json:"id"`

@@ -320,6 +320,56 @@
 </div>
 {{end}}
 
+{{define "customer_table"}}
+<div id="customer-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Customer ID</th>
+                <th>Company / Name</th>
+                <th>Tax ID</th>
+                <th>Tier</th>
+                <th>Status</th>
+                <th>Credit Limit</th>
+                <th>Outstanding</th>
+                <th>Available</th>
+                <th>Terms</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Customers}}
+            <tr>
+                <td style="font-family: monospace; font-size: 11px;">{{.ID}}</td>
+                <td><strong>{{.Name}}</strong></td>
+                <td style="font-family: monospace; font-size: 11px;">{{.TaxID}}</td>
+                <td><span class="badge badge-accent">{{.Tier}}</span></td>
+                <td>
+                    {{if eq .Status "ACTIVE"}}
+                        <span class="badge badge-success">ACTIVE</span>
+                    {{else}}
+                        <span class="badge badge-warning">{{.Status}}</span>
+                    {{end}}
+                </td>
+                <td style="font-family: monospace;">{{.CreditLimit}}</td>
+                <td style="font-family: monospace; color: var(--text-warning);">{{.OutstandingBalance}}</td>
+                <td style="font-family: monospace; color: var(--text-success);">{{.AvailableCredit}}</td>
+                <td><span class="badge">{{.PaymentTerms}}</span></td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="9" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No customers registered yet.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
 {{define "auth-modal"}}
 <div id="login-modal" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.7); display: flex; justify-content: center; align-items: center; z-index: 9999;">
     <div class="box-frame" style="width: 380px; max-width: 90vw; background: var(--bg-panel); border: 2px solid var(--border-panel); box-shadow: 6px 6px 0px var(--shadow-color);">

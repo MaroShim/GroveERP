@@ -10,6 +10,8 @@ import (
 )
 
 type Querier interface {
+	AdjustCustomerBalance(ctx context.Context, arg AdjustCustomerBalanceParams) error
+	CreateCustomer(ctx context.Context, arg CreateCustomerParams) error
 	CreateInventory(ctx context.Context, arg CreateInventoryParams) error
 	CreateInventoryTransaction(ctx context.Context, arg CreateInventoryTransactionParams) error
 	CreateInvoice(ctx context.Context, arg CreateInvoiceParams) error
@@ -21,6 +23,8 @@ type Querier interface {
 	CreateOutboxEvent(ctx context.Context, arg CreateOutboxEventParams) error
 	DeductInventory(ctx context.Context, arg DeductInventoryParams) (sql.Result, error)
 	ExistsInventoryTransactionByReference(ctx context.Context, arg ExistsInventoryTransactionByReferenceParams) (bool, error)
+	GetCustomer(ctx context.Context, id string) (Customer, error)
+	GetCustomerByTaxID(ctx context.Context, taxID string) (Customer, error)
 	GetInventory(ctx context.Context, itemID string) (Inventory, error)
 	GetInvoice(ctx context.Context, id string) (Invoice, error)
 	GetInvoiceByIdempotencyKey(ctx context.Context, idempotencyKey string) (Invoice, error)
@@ -30,6 +34,7 @@ type Querier interface {
 	GetOrder(ctx context.Context, id string) (Order, error)
 	GetOrderByIdempotencyKey(ctx context.Context, idempotencyKey sql.NullString) (Order, error)
 	IncrementOutboxEventRetry(ctx context.Context, arg IncrementOutboxEventRetryParams) error
+	ListCustomers(ctx context.Context, arg ListCustomersParams) ([]Customer, error)
 	ListInventoryTransactionsByItem(ctx context.Context, arg ListInventoryTransactionsByItemParams) ([]InventoryTransaction, error)
 	ListItems(ctx context.Context, arg ListItemsParams) ([]Item, error)
 	ListJournalLinesByEntry(ctx context.Context, journalEntryID string) ([]JournalLine, error)
@@ -40,6 +45,7 @@ type Querier interface {
 	ReleaseInventory(ctx context.Context, arg ReleaseInventoryParams) (sql.Result, error)
 	ReserveInventory(ctx context.Context, arg ReserveInventoryParams) (sql.Result, error)
 	RestoreInventory(ctx context.Context, arg RestoreInventoryParams) (sql.Result, error)
+	UpdateCustomer(ctx context.Context, arg UpdateCustomerParams) error
 	UpdateItem(ctx context.Context, arg UpdateItemParams) error
 	UpdateOrderStatus(ctx context.Context, arg UpdateOrderStatusParams) error
 }

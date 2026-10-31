@@ -5,6 +5,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+- **CRM & B2B Customer Master and Credit Control (`services/customer`, `gateway`, `internal/db`, `internal/hermetic`)**:
+  - Expanded Protobuf IDL contract (`idl/proto/customer/v1/customer.proto`) with Tax ID, tier, credit limit, outstanding balance, payment terms, and credit check RPCs (`CheckCreditLimit`, `AdjustBalance`).
+  - Implemented dual RDBMS migrations (`00006_customers_and_credit.sql` for PostgreSQL and MariaDB) and sqlc queries with full multi-pool repository integration.
+  - Implemented `services/customer` with ULID IDs (`cust_...`), Rueidis L1 CSC caching, singleflight stampede suppression, and in-memory hermetic repository.
+  - Extended `internal/bridge` with `CustomerBridge` supporting both 0ms in-memory dispatch and distributed Kitex Netpoll RPC.
+  - Integrated customer credit enforcement into order creation (`OrderHandler.CreateOrder`): verifies `outstanding_balance + order_amount <= credit_limit` and rejects with `400 Credit Limit Exceeded` when exceeded.
+  - Integrated customer balance adjustment into order fulfillment consumer (`OrderFulfillmentConsumer`) and distributed Saga compensation reversal.
+  - Added Web Mission Control Dashboard panel `[CRM.07] B2B Customers & Credit Limit Master` with htmx customer registration and 5s polling.
+  - Extended hermetic test harness (`./bin/grove test --hermetic`) with a 9-step E2E lifecycle verifying B2B credit approval, invoice balance increase, cancellation reversal, and credit limit breach refusal in < 1ms (~668µs).
+
 ### Fixed
 - **Order fulfillment under load (`internal/event`, `services/inventory`, `gateway/handler`)**:
   - Dashboard orders now fail when stock reservation fails and release the reservation if order persistence fails (previously the reserve result was ignored).

@@ -11,10 +11,12 @@ import (
 	"grove/internal/event"
 	"grove/internal/id"
 	billingv1 "grove/kitex_gen/billing/v1"
+	customerv1 "grove/kitex_gen/customer/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/services/billing"
+	"grove/services/customer"
 	"grove/services/inventory"
 	"grove/services/order"
 	"grove/services/product"
@@ -28,6 +30,7 @@ type Harness struct {
 	Inv      *inventory.Service
 	Order    *order.Service
 	Billing  *billing.Service
+	Customer *customer.Service
 }
 
 // Result records the latency and validation details of a hermetic run.
@@ -50,6 +53,7 @@ func NewHarness() (*Harness, error) {
 	invSvc := inventory.NewService(mem.Inventories(), inventory.WithTransactionRepo(mem.InventoryTransactions()))
 	billSvc := billing.NewService(billing.WithRepository(mem.Billing()))
 	orderSvc := order.NewService(mem.Orders(), mem.Outbox())
+	custSvc := customer.NewService(mem.Customers())
 
 	b, err := bridge.NewBridge(bridge.Config{
 		Mode:           bridge.ModeMonolith,
@@ -57,6 +61,7 @@ func NewHarness() (*Harness, error) {
 		LocalInventory: invSvc,
 		LocalOrder:     orderSvc,
 		LocalBilling:   billSvc,
+		LocalCustomer:  custSvc,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bridge: %w", err)
@@ -69,6 +74,7 @@ func NewHarness() (*Harness, error) {
 		Inv:      invSvc,
 		Order:    orderSvc,
 		Billing:  billSvc,
+		Customer: custSvc,
 	}, nil
 }
 
@@ -94,7 +100,23 @@ func (h *Harness) SeedDemoData(ctx context.Context) error {
 		CreatedBy:         "hermetic_seed",
 		UpdatedBy:         "hermetic_seed",
 	}
-	return h.Registry.Inventories().Create(ctx, inv)
+	if err := h.Registry.Inventories().Create(ctx, inv); err != nil {
+		return err
+	}
+
+	cust := &db.Customer{
+		ID:                 "cust_hermetic_corp",
+		Name:               "Hermetic Partner Corp",
+		TaxID:              "123-45-67890",
+		Tier:               "VIP",
+		CreditLimit:        5000000,
+		OutstandingBalance: 0,
+		PaymentTerms:       "NET30",
+		Status:             "ACTIVE",
+		CreatedBy:          "hermetic_seed",
+		UpdatedBy:          "hermetic_seed",
+	}
+	return h.Registry.Customers().Create(ctx, cust)
 }
 
 // RunCycle executes a full 5-step E2E transactional cycle in memory.
@@ -117,6 +139,15 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 	})
 	if err != nil || !resStock.Success {
 		return nil, fmt.Errorf("step 2 failed: stock reservation rejected: %w", err)
+	}
+
+	// 2.1 Customer credit limit verification (Rule: B2B CRM Credit Control)
+	creditRes, err := h.Bridge.Customer().CheckCreditLimit(ctx, &customerv1.CheckCreditLimitRequest{
+		CustomerId:  "cust_hermetic_corp",
+		OrderAmount: 2 * catRes.Product.Price, // 2,500,000 KRW <= 5,000,000 KRW limit
+	})
+	if err != nil || !creditRes.Allowed {
+		return nil, fmt.Errorf("step 2.1 failed: customer credit check rejected: %v, reason: %s", err, creditRes.GetReason())
 	}
 
 	// 3. Atomic Order + Outbox creation
@@ -190,6 +221,17 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 	})
 	if err != nil || invRes.Invoice == nil {
 		return nil, fmt.Errorf("step 5 failed: invoice issuance error: %w", err)
+	}
+
+	// 5.1 Adjust customer outstanding balance for invoice
+	adjRes, err := h.Bridge.Customer().AdjustBalance(ctx, &customerv1.AdjustBalanceRequest{
+		CustomerId:  payload.CustomerID,
+		DeltaAmount: payload.TotalAmount,
+		ReferenceId: fmt.Sprintf("hermetic invoice %s", invRes.Invoice.Id),
+		UpdatedBy:   "hermetic_runner",
+	})
+	if err != nil || adjRes.NewBalance != payload.TotalAmount {
+		return nil, fmt.Errorf("step 5.1 failed: customer balance adjust error: %v (expected %d, got %d)", err, payload.TotalAmount, adjRes.GetNewBalance())
 	}
 
 	// 6. Double-entry balancing assertion check
@@ -268,6 +310,17 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		return nil, fmt.Errorf("step 7 failed: reversal journal unbalanced (debit: %d, credit: %d)", revDebit, revCredit)
 	}
 
+	// 7.1 Revert customer outstanding balance on cancellation
+	revAdjRes, err := h.Bridge.Customer().AdjustBalance(ctx, &customerv1.AdjustBalanceRequest{
+		CustomerId:  payload.CustomerID,
+		DeltaAmount: -payload.TotalAmount,
+		ReferenceId: fmt.Sprintf("hermetic cancellation reversal for order %s", orderRes.Order.Id),
+		UpdatedBy:   "hermetic_runner",
+	})
+	if err != nil || revAdjRes.NewBalance != 0 {
+		return nil, fmt.Errorf("step 7.1 failed: customer balance reversal error: %v (expected 0, got %d)", err, revAdjRes.GetNewBalance())
+	}
+
 	// 8. Dead Letter Queue (DLQ) & Delayed Auto-Replay Verification
 	dlqPayload := []byte(fmt.Sprintf(`{"order_id":"%s_dlq_test","customer_id":"cust_dlq"}`, orderRes.Order.Id))
 	dlqRec, err := h.Registry.DLQ().Isolate(
@@ -298,6 +351,18 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		return nil, fmt.Errorf("step 8 failed: expected DLQ record status REPLAYED, got %+v", updatedRec)
 	}
 
+	// 9. Credit Limit Enforcement Verification (Exceeding limit must be rejected)
+	overCheck, err := h.Bridge.Customer().CheckCreditLimit(ctx, &customerv1.CheckCreditLimitRequest{
+		CustomerId:  "cust_hermetic_corp",
+		OrderAmount: 6000000, // 6,000,000 KRW > 5,000,000 KRW limit
+	})
+	if err != nil {
+		return nil, fmt.Errorf("step 9 failed: credit check error: %w", err)
+	}
+	if overCheck.Allowed {
+		return nil, fmt.Errorf("step 9 failed: expected credit check refusal for 6,000,000 KRW, but was allowed")
+	}
+
 	duration := time.Since(t0)
 	res := &Result{
 		Duration:    duration,
@@ -307,7 +372,7 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		TotalCredit: totalCredit,
 		ItemsCount:  len(orderRes.Order.Items),
 		Passed:      true,
-		Message:     fmt.Sprintf("Hermetic cycle (8-step E2E + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
+		Message:     fmt.Sprintf("Hermetic cycle (9-step E2E + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
 	}
 	return res, nil
 }

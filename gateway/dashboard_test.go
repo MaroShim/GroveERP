@@ -19,6 +19,7 @@ import (
 	"grove/gateway/router"
 	"grove/internal/bridge"
 	billingv1 "grove/kitex_gen/billing/v1"
+	customerv1 "grove/kitex_gen/customer/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
@@ -27,15 +28,17 @@ import (
 
 // mockBridge implements bridge.BridgeRegistry for isolated unit testing
 type mockBridge struct {
-	products  []*productv1.Product
-	orders    []*orderv1.Order
+	products    []*productv1.Product
+	orders      []*orderv1.Order
 	inventories map[string]int32
+	customers   []*customerv1.Customer
 }
 
 func (m *mockBridge) Product() bridge.ProductBridge     { return &mockProductBridge{m} }
 func (m *mockBridge) Inventory() bridge.InventoryBridge { return &mockInventoryBridge{m} }
 func (m *mockBridge) Order() bridge.OrderBridge         { return &mockOrderBridge{m} }
 func (m *mockBridge) Billing() bridge.BillingBridge     { return &mockBillingBridge{} }
+func (m *mockBridge) Customer() bridge.CustomerBridge   { return &mockCustomerBridge{m} }
 func (m *mockBridge) Mode() string                      { return "monolith" }
 
 type mockProductBridge struct{ m *mockBridge }
@@ -173,6 +176,98 @@ func (b *mockBillingBridge) ListInvoices(ctx context.Context, req *billingv1.Lis
 
 func (b *mockBillingBridge) CreateReversal(ctx context.Context, req *billingv1.CreateReversalRequest) (*billingv1.CreateReversalResponse, error) {
 	return &billingv1.CreateReversalResponse{Success: true, ReversalJournalId: "je_rev_mock"}, nil
+}
+
+type mockCustomerBridge struct {
+	m *mockBridge
+}
+
+func (c *mockCustomerBridge) GetCustomer(ctx context.Context, req *customerv1.GetCustomerRequest) (*customerv1.GetCustomerResponse, error) {
+	for _, cust := range c.m.customers {
+		if cust.Id == req.Id {
+			return &customerv1.GetCustomerResponse{Item: cust}, nil
+		}
+	}
+	return nil, errors.New("customer not found")
+}
+
+func (c *mockCustomerBridge) CreateCustomer(ctx context.Context, req *customerv1.CreateCustomerRequest) (*customerv1.CreateCustomerResponse, error) {
+	cust := &customerv1.Customer{
+		Id:           "cust_" + req.Name,
+		Name:         req.Name,
+		TaxId:        req.TaxId,
+		Tier:         req.Tier,
+		CreditLimit:  req.CreditLimit,
+		PaymentTerms: req.PaymentTerms,
+		Status:       "ACTIVE",
+	}
+	c.m.customers = append(c.m.customers, cust)
+	return &customerv1.CreateCustomerResponse{Item: cust}, nil
+}
+
+func (c *mockCustomerBridge) UpdateCustomer(ctx context.Context, req *customerv1.UpdateCustomerRequest) (*customerv1.UpdateCustomerResponse, error) {
+	for _, cust := range c.m.customers {
+		if cust.Id == req.Id {
+			if req.Name != "" {
+				cust.Name = req.Name
+			}
+			if req.CreditLimit > 0 {
+				cust.CreditLimit = req.CreditLimit
+			}
+			if req.Status != "" {
+				cust.Status = req.Status
+			}
+			return &customerv1.UpdateCustomerResponse{Item: cust}, nil
+		}
+	}
+	return nil, errors.New("customer not found")
+}
+
+func (c *mockCustomerBridge) ListCustomers(ctx context.Context, req *customerv1.ListCustomersRequest) (*customerv1.ListCustomersResponse, error) {
+	return &customerv1.ListCustomersResponse{
+		Items: c.m.customers,
+		Total: int64(len(c.m.customers)),
+	}, nil
+}
+
+func (c *mockCustomerBridge) CheckCreditLimit(ctx context.Context, req *customerv1.CheckCreditLimitRequest) (*customerv1.CheckCreditLimitResponse, error) {
+	for _, cust := range c.m.customers {
+		if cust.Id == req.CustomerId {
+			avail := cust.CreditLimit - cust.OutstandingBalance
+			if req.OrderAmount > avail {
+				return &customerv1.CheckCreditLimitResponse{
+					Allowed:        false,
+					CreditLimit:    cust.CreditLimit,
+					CurrentBalance: cust.OutstandingBalance,
+					Reason:         "credit limit exceeded",
+				}, nil
+			}
+			return &customerv1.CheckCreditLimitResponse{
+				Allowed:        true,
+				CreditLimit:    cust.CreditLimit,
+				CurrentBalance: cust.OutstandingBalance,
+			}, nil
+		}
+	}
+	return &customerv1.CheckCreditLimitResponse{
+		Allowed: false,
+		Reason:  "customer not found",
+	}, nil
+}
+
+func (c *mockCustomerBridge) AdjustBalance(ctx context.Context, req *customerv1.AdjustBalanceRequest) (*customerv1.AdjustBalanceResponse, error) {
+	for _, cust := range c.m.customers {
+		if cust.Id == req.CustomerId {
+			prev := cust.OutstandingBalance
+			cust.OutstandingBalance += req.DeltaAmount
+			return &customerv1.AdjustBalanceResponse{
+				Item:            cust,
+				PreviousBalance: prev,
+				NewBalance:      cust.OutstandingBalance,
+			}, nil
+		}
+	}
+	return nil, errors.New("customer not found")
 }
 
 
@@ -505,5 +600,61 @@ func TestDashboardStatusMetricsCaching(t *testing.T) {
 		<-done
 	}
 }
+
+func TestWebDashboard_Customers(t *testing.T) {
+	mb := &mockBridge{
+		customers: []*customerv1.Customer{
+			{
+				Id:                 "cust_demo_1",
+				Name:               "Alpha Tech",
+				TaxId:              "111-22-33333",
+				Tier:               "VIP",
+				Status:             "ACTIVE",
+				CreditLimit:        10000000,
+				OutstandingBalance: 2000000,
+				PaymentTerms:       "NET30",
+			},
+		},
+	}
+
+	h := server.Default(server.WithHostPorts(":0"))
+	router.RegisterRoutes(h, mb)
+
+	// 1. GET /dashboard/customers
+	wList := ut.PerformRequest(h.Engine, "GET", "/dashboard/customers", nil)
+	if wList.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK for GET /dashboard/customers, got %d", wList.Result().StatusCode())
+	}
+	body := string(wList.Result().Body())
+	if !strings.Contains(body, "Alpha Tech") || !strings.Contains(body, "111-22-33333") {
+		t.Errorf("expected customer Alpha Tech in table, got: %s", body)
+	}
+
+	// 2. POST /dashboard/customers
+	form := url.Values{}
+	form.Set("name", "Beta Partner")
+	form.Set("tax_id", "444-55-66666")
+	form.Set("tier", "ENTERPRISE")
+	form.Set("credit_limit", "50000000")
+	form.Set("payment_terms", "NET60")
+
+	wPost := ut.PerformRequest(h.Engine, "POST", "/dashboard/customers",
+		&ut.Body{Body: strings.NewReader(form.Encode()), Len: len(form.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+	)
+	if wPost.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK for POST /dashboard/customers, got %d", wPost.Result().StatusCode())
+	}
+	postBody := string(wPost.Result().Body())
+	if !strings.Contains(postBody, "Beta Partner") || !strings.Contains(postBody, "registered successfully") {
+		t.Errorf("expected newly registered customer in response, got: %s", postBody)
+	}
+
+	// Verify in list
+	if len(mb.customers) != 2 {
+		t.Errorf("expected 2 customers in mock, got %d", len(mb.customers))
+	}
+}
+
 
 

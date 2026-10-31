@@ -57,6 +57,7 @@ type postgresRegistry struct {
 	invTx       *pgInventoryTxRepo
 	orders      *pgOrderRepo
 	billing     *pgBillingRepo
+	customers   *pgCustomerRepo
 	outbox      *pgOutboxRepo
 }
 
@@ -73,6 +74,7 @@ func NewPostgresRegistryWithReplica(pool *pgxpool.Pool, replicas []*pgxpool.Pool
 		invTx:       &pgInventoryTxRepo{router: router},
 		orders:      &pgOrderRepo{router: router},
 		billing:     &pgBillingRepo{router: router},
+		customers:   &pgCustomerRepo{router: router},
 		outbox:      &pgOutboxRepo{router: router},
 	}
 }
@@ -82,6 +84,7 @@ func (r *postgresRegistry) Inventories() InventoryRepository                    
 func (r *postgresRegistry) InventoryTransactions() InventoryTransactionRepository   { return r.invTx }
 func (r *postgresRegistry) Orders() OrderRepository                                 { return r.orders }
 func (r *postgresRegistry) Billing() BillingRepository                               { return r.billing }
+func (r *postgresRegistry) Customers() CustomerRepository                           { return r.customers }
 func (r *postgresRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *postgresRegistry) Close() error {
 	r.router.masterPool.Close()
@@ -839,3 +842,134 @@ func toDomainJournalLine(l postgres.JournalLine) *JournalLine {
 		UpdatedBy:      l.UpdatedBy,
 	}
 }
+
+// --- Customers ---
+
+type pgCustomerRepo struct {
+	router *pgRouter
+}
+
+func (r *pgCustomerRepo) Get(ctx context.Context, id string) (*Customer, error) {
+	row, err := r.router.readQueries().GetCustomer(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresCustomer(row), nil
+}
+
+func (r *pgCustomerRepo) GetByTaxID(ctx context.Context, taxID string) (*Customer, error) {
+	row, err := r.router.readQueries().GetCustomerByTaxID(ctx, taxID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresCustomer(row), nil
+}
+
+func (r *pgCustomerRepo) List(ctx context.Context, limit, offset int32) ([]*Customer, error) {
+	rows, err := r.router.readQueries().ListCustomers(ctx, postgres.ListCustomersParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*Customer, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresCustomer(row)
+	}
+	return res, nil
+}
+
+func (r *pgCustomerRepo) Create(ctx context.Context, customer *Customer) error {
+	row, err := r.router.masterQueries.CreateCustomer(ctx, postgres.CreateCustomerParams{
+		ID:                 customer.ID,
+		Name:               customer.Name,
+		TaxID:              customer.TaxID,
+		Tier:               customer.Tier,
+		Status:             customer.Status,
+		CreditLimit:        customer.CreditLimit,
+		OutstandingBalance: customer.OutstandingBalance,
+		PaymentTerms:       customer.PaymentTerms,
+		ContactEmail:       customer.ContactEmail,
+		ContactPhone:       customer.ContactPhone,
+		CreatedBy:          customer.CreatedBy,
+		UpdatedBy:          customer.UpdatedBy,
+	})
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*customer = *toDomainPostgresCustomer(row)
+	return nil
+}
+
+func (r *pgCustomerRepo) Update(ctx context.Context, customer *Customer) error {
+	row, err := r.router.masterQueries.UpdateCustomer(ctx, postgres.UpdateCustomerParams{
+		ID:           customer.ID,
+		Name:         customer.Name,
+		TaxID:        customer.TaxID,
+		Tier:         customer.Tier,
+		Status:       customer.Status,
+		CreditLimit:  customer.CreditLimit,
+		PaymentTerms: customer.PaymentTerms,
+		ContactEmail: customer.ContactEmail,
+		ContactPhone: customer.ContactPhone,
+		UpdatedBy:    customer.UpdatedBy,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*customer = *toDomainPostgresCustomer(row)
+	return nil
+}
+
+func (r *pgCustomerRepo) AdjustBalance(ctx context.Context, id string, deltaAmount int64, updatedBy string) (*Customer, error) {
+	row, err := r.router.masterQueries.AdjustCustomerBalance(ctx, postgres.AdjustCustomerBalanceParams{
+		ID:                 id,
+		OutstandingBalance: deltaAmount,
+		UpdatedBy:          updatedBy,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresCustomer(row), nil
+}
+
+func toDomainPostgresCustomer(c postgres.Customer) *Customer {
+	return &Customer{
+		ID:                 c.ID,
+		Name:               c.Name,
+		TaxID:              c.TaxID,
+		Tier:               c.Tier,
+		Status:             c.Status,
+		CreditLimit:        c.CreditLimit,
+		OutstandingBalance: c.OutstandingBalance,
+		PaymentTerms:       c.PaymentTerms,
+		ContactEmail:       c.ContactEmail,
+		ContactPhone:       c.ContactPhone,
+		CreatedAt:          c.CreatedAt.Time,
+		CreatedBy:          c.CreatedBy,
+		UpdatedAt:          c.UpdatedAt.Time,
+		UpdatedBy:          c.UpdatedBy,
+	}
+}
+
