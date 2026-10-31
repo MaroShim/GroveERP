@@ -29,6 +29,18 @@
    - **Valkey RESP3 Invalidation 프로토콜**: 분산 인스턴스 간 Stale Data를 sub-millisecond 내 원자적 무효화하는 메커니즘
    - **Singleflight & Bounded Memory**: 무효화 폭풍(Cache Stampede) 방지 및 메모리 보호 로드맵
 
+5. **[`GROVE_V1_TARGET_STATE.ko.md`](GROVE_V1_TARGET_STATE.ko.md)**
+   - **Grove v1.0 완성 시점의 기대 결과 및 플랫폼 위상**: 개발 생산성, 0.5ms Hermetic 검증 자립성, 분산 확장성 지표
+   - **엔터프라이즈 ERP 도메인 완성도(9개 핵심 모듈)** 및 무수정 클라우드 네이티브 운영 기준(Nomad/Consul/Traefik)
+
+6. **[`GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](GROVE_MODULE_ARCHITECTURE_PLAN.ko.md)**
+   - **자급자족 모듈(Self-Contained Module) & 한 기계/다른 기계 무수정 전환 설계**: `Module` 생명주기 인터페이스, 라우트 위임, 의존성 역전
+   - **모듈 간 물리적 DB FK 분리(Cross-Domain FK Decoupling)** 및 아키텍처 경계 테스트 자동화(`boundary_test.go`)
+
+7. **[`GROVE_MODULES_PLAN.ko.md`](GROVE_MODULES_PLAN.ko.md)**
+   - **ERP 도메인 모듈 클린룸 단계적 재구현 로드맵**: `crm`, `warehouse`, `finance`, `hrm`, `core` 5단계 확장 계획
+   - 외부 레퍼런스(`iota-sdk` 등)로부터 개념·필드·규칙만 추출하여 Grove 표준 파이프라인으로 100% 새로 작성하는 원칙
+
 ---
 
 ## 다른 기계에서 작업을 시작하는 AI 에이전트 필독 가이드

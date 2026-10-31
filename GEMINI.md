@@ -87,7 +87,7 @@ Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex)과 HashiCorp 인프라(Nomad, 
 
 
 ### Rule 10. 라이브 유지보수 대비 6대 아키텍처 뼈대 (Production Skeletons)
-- 상세 규격 레퍼런스: design/PRODUCTION_SKELETONS.md
+- 상세 규격 레퍼런스: doc/PRODUCTION_SKELETONS.md
 - PoC 단계부터 코드 레벨에 반드시 심어두어야 할 6대 규격:
   1. 표준 도메인 에러 규격 (Unified AppError): 모든 서비스가 일관된 에러 코드와 HTTP 상태를 반환하도록 중앙 미들웨어 매핑.
   2. 멱등성(Idempotency) 키 수용: 결제, 주문 등 주요 쓰기 API에 Idempotency-Key 헤더를 수용하고 Valkey 분산 락 검사 뼈대 마련.
@@ -171,13 +171,16 @@ grove/
 │   ├── id/           # 단조 증가 ULID 식별자 생성기 (B-Tree 최적화)
 │   ├── ipc/          # Linux shmipc-go 무복사 공유 메모리 & macOS UDS Fallback
 │   ├── logger/       # Uber Zap 고성능 구조화 로거
+│   ├── module/       # 자급자족 모듈 생명주기 및 경계 제어 레지스트리
 │   ├── registry/     # HashiCorp Consul 서비스 디스커버리
 │   ├── scaffold/     # 신규 서비스 보일러플레이트 코드 생성기
 │   └── tracer/       # OpenTelemetry 분산 추적 코어 래퍼
 ├── deploy/           # 인프라 배포 매니페스트
 │   ├── docker/       # docker-compose.yml (로컬 7대 인프라)
 │   └── nomad/        # Nomad Job Specs (grove-monolith, grove-microservices)
-├── design/           # 아키텍처 설계 문서 및 프로덕션 규격
+├── doc/              # 공식 기술 사양서 및 실전 운영 매뉴얼
+├── notes/            # 엔지니어링 맥락, 핸드오버 지식 베이스 및 로드맵
+├── reference/        # 레거시 소스(MS2) 및 초기 설계 초안 아카이브
 ├── go.mod            # 루트 단일 Go 모듈
 ├── GEMINI.md         # 프로젝트 엔지니어링 그라운드 룰
 └── Makefile          # 빌드/테스트 자동화

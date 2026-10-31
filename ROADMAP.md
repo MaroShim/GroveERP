@@ -65,32 +65,34 @@ SQLion 프로젝트의 성공 방정식(KISS, 불필요한 레이어 제거, 인
                                     |
                                     v
 +--------------------------------------------------------------------------+
-| Milestone 2: Simplicity & Enterprise Resilience (CURRENT FOCUS)          |
-| - Phase 2A: Subtractions (POSIX UDS, Internal Auth, Direct Ingress)       |
-| - Phase 2B: Additions (Saga Compensation, WORM Ledger, Balancing Check)   |
-| - Phase 2C: Hermetic Test Harness (grove test --hermetic) & Verification |
+| Milestone 2: Enterprise Resilience & Module Architecture (COMPLETED)     |
+| - Saga Compensation (POST /api/orders/:id/cancel, Stock Restoration)     |
+| - WORM Immutable Double-Entry Ledger & DB Trigger Balancing Invariants   |
+| - Microsecond In-Memory Hermetic Test Harness (grove test --hermetic)    |
+| - MariaDB 11 Dual-Storage 100% Feature Parity & OpenTelemetry Tracing    |
+| - 3-Tiered NATS DLQ Pipeline, AutoReplayer Daemon & Dashboard/CLI UI     |
+| - RDBMS Read Replica CQRS Routing & Rueidis L1 CSC Locality (~100ns)     |
+| - Self-Contained Module Architecture (internal/module & boundary tests)  |
 +--------------------------------------------------------------------------+
                                     |
                                     v
 +--------------------------------------------------------------------------+
-| Milestone 3: Advanced Domain Expansion & Enterprise Modules (NEXT STAGE) |
-| - B2B Customer & Vendor Management & Credit Limit Control                |
-| - Safety Stock Thresholds & Automated Restock Triggers                   |
-| - Async Notification Worker (Email/Webhook Dispatcher with DLQ)          |
-| - Multi-Currency & Real-Time Tax Calculation Engine (VAT, Sales Tax)     |
-| - Batch Ingestion & Export Engine (Bulk CSV/Excel for Catalog/Ledger)    |
-| - Dual Storage (MariaDB) 100% Parity Automated Test Suite                |
+| Milestone 3: Clean-Room ERP Domain Module Expansion (CURRENT FOCUS)      |
+| - Phase 1: CRM & B2B (Customer Master, Tier, Credit Limit Control)       |
+| - Phase 2: Warehouse (Multi-Warehouse, Location, Safety Stock Restock)   |
+| - Phase 3: Finance (Chart of Accounts, AR/AP Payment, Expense Claim)     |
+| - Phase 4: HRM (Organization, Department, Employee, Attendance Base)     |
+| - Phase 5: Core Common (Declarative RBAC, locales i18n, Async Workers)   |
 +--------------------------------------------------------------------------+
                                     |
                                     v
 +--------------------------------------------------------------------------+
 | Milestone 4: Production Scale, Multi-Tenancy & Analytics (FUTURE)        |
-| - Traffic Surge Scale-Up: Read Replica, Lua Atomic Counter, LISTEN/NOTIFY|
+| - Traffic Surge: Valkey Lua Atomic DECRBY, PG LISTEN/NOTIFY, Partitioning|
 | - Multi-Tenant Schema Isolation & Row-Level Security (RLS)               |
 | - Cloud Orchestration: HashiCorp Nomad & Kubernetes (Helm / Kustomize)   |
 | - Dynamic Traffic Routing with Traefik & Consul Service Mesh             |
 | - Production OpenTelemetry / Jaeger / Prometheus Observability           |
-| - Secondary Event Streaming (Kafka / Redpanda CDC)                       |
 | - ClickHouse Analytical Store for Real-Time Financial BI Cubes           |
 | - eBPF-Powered Kernel-Level Microservice Network Monitoring              |
 +--------------------------------------------------------------------------+

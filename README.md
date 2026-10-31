@@ -22,21 +22,22 @@ Grove is a high-performance, cloud-native hybrid microservice ERP platform writt
        In-Memory Function Calls (0ms)              Kitex Netpoll RPC (TCP/UDS)
                       |                                     |
 +---------------------------------------------------------------------------------+
-|                               Domain Services                                   |
-|   Product Catalog   |   Inventory & Lock   |   Order & Outbox   |   Billing     |
+|                               Domain Services & Modules                         |
+|   Product Catalog  |  Inventory & Lock  |  Order & Outbox  |  Billing | Customer |
 +---------------------------------------------------------------------------------+
-           |                        |                    |                |
-     Rueidis CSC L1           Valkey DistLock      Transactional     Double-Entry
-     (Client Caching)      (lock:inventory:item)       Outbox           Ledger
-           |                        |                    |                |
-           +------------------------+--------------------+----------------+
+           |                        |                    |         |         |
+     Rueidis CSC L1           Valkey DistLock      Transactional Double  Credit Limit
+     (~100ns RAM Hit)      (lock:inventory:item)       Outbox    Ledger    Control
+           |                        |                    |         |         |
+           +------------------------+--------------------+---------+---------+
                                          |
 +---------------------------------------------------------------------------------+
 |                        Persistence & Streaming Infrastructure                   |
 |       Dual SSOT: PostgreSQL 16 (pgx/v5)  |  MariaDB 11 (Dual Engine via sqlc)   |
-|       Event Broker: NATS JetStream (At-Least-Once Transactional Delivery)       |
+|       Read Replica CQRS Routing & Automatic Master Failover                     |
+|       Event Broker: NATS JetStream & 3-Tiered DLQ Auto-Replayer                 |
 |       Identity Provider: PocketBase Isolated IdP (Zero-Hop JWT Verification)    |
-|       Observability: OpenTelemetry OTLP Tracer & Jaeger Distributed APM         |
+|       Observability: OpenTelemetry OTLP Tracer & Jaeger APM (:16686)            |
 +---------------------------------------------------------------------------------+
 ```
 
