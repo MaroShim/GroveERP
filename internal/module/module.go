@@ -370,3 +370,4 @@ func (m *customerModule) RunRPCServer(_ context.Context, _ Dependencies, srvCfg 
 }
 
 func (m *customerModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+

@@ -101,10 +101,19 @@ type Module interface {
 
 ---
 
-## 5. 향후 점진적 확장 과제 (Backlog)
+## 5. 도메인 모듈 단계적 포팅 및 라이선스 원칙
+
+1. **90% Clean-Room 재구현 (`Protobuf + Kitex + sqlc + htmx`)**:
+   - 외부 레퍼런스(`iota-sdk` 등)에서 도메인 모델과 비즈니스 규칙을 가져올 때는 ORM·프레임워크 코드를 그대로 복사하지 않고, Grove의 고성능 표준 파이프라인(`idl/proto` ➔ `internal/hermetic` 0.5ms 검증 ➔ `sqlc` 듀얼 DB ➔ `module.Module` 등록)에 맞춰 새로 작성한다.
+2. **선제적 라이선스 고지 (`THIRD_PARTY_NOTICES.md`)**:
+   - 다국어 번역 사전(`locales/*.json`)이나 일부 유틸리티/계산 로직을 직접 차용·수정하는 경우에도 라이선스(Apache-2.0 ➔ GPL-3.0 단방향 호환) 이슈가 전혀 발생하지 않도록 프로젝트 루트 [`THIRD_PARTY_NOTICES.md`](file:///Users/maro/Projects/Grove/THIRD_PARTY_NOTICES.md)에 출처와 라이선스 고지를 상시 유지한다.
+
+---
+
+## 6. 향후 점진적 확장 과제 (Backlog)
 
 지금 당장 서두르지 않고 도메인이 확장됨에 따라 천천히 진행할 다음 단계들이다.
 
 1. **게이트웨이 라우트 위임 확대**: 현재 `gateway/router`에 모여 있는 도메인별 REST/UI 라우트를 각 모듈의 `Module.RegisterRoutes()`로 점진 이관.
-2. **모듈별 다국어(`locales`) 및 선언형 RBAC**: iota-sdk의 장점을 흡수하여 각 모듈이 자신의 권한 키와 다국어 리소스를 선언하도록 확장.
+2. **모듈별 다국어(`locales`) 및 선언형 RBAC**: 각 모듈이 자신의 권한 키와 다국어 리소스를 선언하도록 확장.
 3. **아키텍처 경계 자동 테스트**: `services/*` 패키지들이 서로를 직접 `import`하지 않는지 검증하는 정적 분석 테스트 추가.

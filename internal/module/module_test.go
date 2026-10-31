@@ -77,3 +77,4 @@ func TestModules_InitLocalAndBridgeWiring(t *testing.T) {
 		}
 	}
 }
+

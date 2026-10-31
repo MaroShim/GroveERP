@@ -232,6 +232,7 @@
 - [x] `internal/module`: 자급자족 `Module` 인터페이스(`InitLocal`, `StartWorkers`, `RunRPCServer`, `RegisterRoutes`) 및 `Registry` 구현 (`product`, `inventory`, `order`, `billing`, `customer`)
 - [x] `cmd/grove/main.go`: `--modules` 선택적 모듈 로딩 플래그 추가 및 `runMicroservice`에서 NATS Outbox/Fulfillment 워커 자동 구동 복원
 - [x] `internal/db/migrations`: 교차 도메인 물리적 외래키(Cross-Domain FK) 분리 마이그레이션 추가 (`00005_decouple_cross_domain_fks.sql` for Postgres & MariaDB)
+- [x] `THIRD_PARTY_NOTICES.md`: 외부 도메인 레퍼런스(`iota-sdk`, Apache-2.0) 참고 및 일부 리소스 차용 대비 선제적 라이선스/출처 고지 완비
 - [ ] 게이트웨이 라우트(`gateway/router`)의 도메인별 핸들러를 각 `Module.RegisterRoutes`로 위임 확대
 - [ ] 모듈별 다국어(`locales`) 및 선언형 RBAC 권한 키 확장 검토
 - [ ] import 경계 검사 테스트 및 `grove new module` 스캐폴드 고도화

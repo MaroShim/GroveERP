@@ -13,3 +13,4 @@ ALTER TABLE order_items
     ADD CONSTRAINT fk_order_items_item FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE RESTRICT;
 ALTER TABLE inventory_transactions
     ADD CONSTRAINT fk_inv_tx_item FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE RESTRICT;
+
