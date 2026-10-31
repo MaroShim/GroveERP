@@ -12,8 +12,8 @@ func TestRegistry_DefaultAndSelect(t *testing.T) {
 	reg := DefaultRegistry()
 
 	all := reg.List()
-	if len(all) != 5 {
-		t.Fatalf("expected 5 built-in modules, got %d", len(all))
+	if len(all) != 6 {
+		t.Fatalf("expected 6 built-in modules, got %d", len(all))
 	}
 
 	selected, err := reg.Select("product,order, inventory ,product")
@@ -38,7 +38,7 @@ func TestModules_InitLocalAndBridgeWiring(t *testing.T) {
 	defer mem.Close()
 
 	reg := DefaultRegistry()
-	mods, err := reg.Select("product,inventory,order,billing,customer")
+	mods, err := reg.Select("product,inventory,order,billing,customer,hrm")
 	if err != nil {
 		t.Fatalf("select failed: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestModules_InitLocalAndBridgeWiring(t *testing.T) {
 	}
 	deps.Bridge = b
 
-	if b.Product() == nil || b.Inventory() == nil || b.Order() == nil || b.Billing() == nil {
+	if b.Product() == nil || b.Inventory() == nil || b.Order() == nil || b.Billing() == nil || b.Customer() == nil || b.HRM() == nil {
 		t.Fatal("expected all core domain bridges to be bound after module initialization")
 	}
 

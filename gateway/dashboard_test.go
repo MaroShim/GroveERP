@@ -20,6 +20,7 @@ import (
 	"grove/internal/bridge"
 	billingv1 "grove/kitex_gen/billing/v1"
 	customerv1 "grove/kitex_gen/customer/v1"
+	hrmv1 "grove/kitex_gen/hrm/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
@@ -32,6 +33,9 @@ type mockBridge struct {
 	orders      []*orderv1.Order
 	inventories map[string]int32
 	customers   []*customerv1.Customer
+	departments []*hrmv1.Department
+	employees   []*hrmv1.Employee
+	attendances []*hrmv1.Attendance
 }
 
 func (m *mockBridge) Product() bridge.ProductBridge     { return &mockProductBridge{m} }
@@ -39,6 +43,7 @@ func (m *mockBridge) Inventory() bridge.InventoryBridge { return &mockInventoryB
 func (m *mockBridge) Order() bridge.OrderBridge         { return &mockOrderBridge{m} }
 func (m *mockBridge) Billing() bridge.BillingBridge     { return &mockBillingBridge{} }
 func (m *mockBridge) Customer() bridge.CustomerBridge   { return &mockCustomerBridge{m} }
+func (m *mockBridge) HRM() bridge.HRMBridge             { return &mockHRMBridge{m} }
 func (m *mockBridge) Mode() string                      { return "monolith" }
 
 type mockProductBridge struct{ m *mockBridge }
@@ -330,6 +335,111 @@ func (c *mockCustomerBridge) AdjustBalance(ctx context.Context, req *customerv1.
 	return nil, errors.New("customer not found")
 }
 
+type mockHRMBridge struct {
+	m *mockBridge
+}
+
+func (h *mockHRMBridge) CreateDepartment(ctx context.Context, req *hrmv1.CreateDepartmentRequest) (*hrmv1.CreateDepartmentResponse, error) {
+	dept := &hrmv1.Department{
+		Id:        "dept_" + strings.ToLower(req.Code),
+		Code:      req.Code,
+		Name:      req.Name,
+		ParentId:  req.ParentId,
+		ManagerId: req.ManagerId,
+	}
+	h.m.departments = append(h.m.departments, dept)
+	return &hrmv1.CreateDepartmentResponse{Item: dept}, nil
+}
+
+func (h *mockHRMBridge) GetDepartment(ctx context.Context, req *hrmv1.GetDepartmentRequest) (*hrmv1.GetDepartmentResponse, error) {
+	for _, d := range h.m.departments {
+		if d.Id == req.Id {
+			return &hrmv1.GetDepartmentResponse{Item: d}, nil
+		}
+	}
+	return nil, errors.New("department not found")
+}
+
+func (h *mockHRMBridge) ListDepartments(ctx context.Context, req *hrmv1.ListDepartmentsRequest) (*hrmv1.ListDepartmentsResponse, error) {
+	return &hrmv1.ListDepartmentsResponse{
+		Items: h.m.departments,
+		Total: int64(len(h.m.departments)),
+	}, nil
+}
+
+func (h *mockHRMBridge) CreateEmployee(ctx context.Context, req *hrmv1.CreateEmployeeRequest) (*hrmv1.CreateEmployeeResponse, error) {
+	emp := &hrmv1.Employee{
+		Id:             "emp_" + req.EmployeeNumber,
+		EmployeeNumber: req.EmployeeNumber,
+		UserId:         req.UserId,
+		DepartmentId:   req.DepartmentId,
+		Name:           req.Name,
+		Email:          req.Email,
+		Phone:          req.Phone,
+		Position:       req.Position,
+		Status:         "ACTIVE",
+		HireDate:       req.HireDate,
+	}
+	h.m.employees = append(h.m.employees, emp)
+	return &hrmv1.CreateEmployeeResponse{Item: emp}, nil
+}
+
+func (h *mockHRMBridge) GetEmployee(ctx context.Context, req *hrmv1.GetEmployeeRequest) (*hrmv1.GetEmployeeResponse, error) {
+	for _, e := range h.m.employees {
+		if e.Id == req.Id {
+			return &hrmv1.GetEmployeeResponse{Item: e}, nil
+		}
+	}
+	return nil, errors.New("employee not found")
+}
+
+func (h *mockHRMBridge) GetEmployeeByUserID(ctx context.Context, req *hrmv1.GetEmployeeByUserIDRequest) (*hrmv1.GetEmployeeByUserIDResponse, error) {
+	for _, e := range h.m.employees {
+		if e.UserId == req.UserId {
+			return &hrmv1.GetEmployeeByUserIDResponse{Item: e}, nil
+		}
+	}
+	return nil, errors.New("employee not found")
+}
+
+func (h *mockHRMBridge) ListEmployees(ctx context.Context, req *hrmv1.ListEmployeesRequest) (*hrmv1.ListEmployeesResponse, error) {
+	return &hrmv1.ListEmployeesResponse{
+		Items: h.m.employees,
+		Total: int64(len(h.m.employees)),
+	}, nil
+}
+
+func (h *mockHRMBridge) UpdateEmployeeStatus(ctx context.Context, req *hrmv1.UpdateEmployeeStatusRequest) (*hrmv1.UpdateEmployeeStatusResponse, error) {
+	for _, e := range h.m.employees {
+		if e.Id == req.Id {
+			e.Status = req.Status
+			return &hrmv1.UpdateEmployeeStatusResponse{Item: e}, nil
+		}
+	}
+	return nil, errors.New("employee not found")
+}
+
+func (h *mockHRMBridge) RecordAttendance(ctx context.Context, req *hrmv1.RecordAttendanceRequest) (*hrmv1.RecordAttendanceResponse, error) {
+	att := &hrmv1.Attendance{
+		Id:         "att_test",
+		EmployeeId: req.EmployeeId,
+		WorkDate:   req.WorkDate,
+		CheckIn:    req.CheckIn,
+		CheckOut:   req.CheckOut,
+		Status:     req.Status,
+		Notes:      req.Notes,
+	}
+	h.m.attendances = append(h.m.attendances, att)
+	return &hrmv1.RecordAttendanceResponse{Item: att}, nil
+}
+
+func (h *mockHRMBridge) ListAttendances(ctx context.Context, req *hrmv1.ListAttendancesRequest) (*hrmv1.ListAttendancesResponse, error) {
+	return &hrmv1.ListAttendancesResponse{
+		Items: h.m.attendances,
+		Total: int64(len(h.m.attendances)),
+	}, nil
+}
+
 
 func TestWebDashboardE2E(t *testing.T) {
 	mb := &mockBridge{
@@ -389,6 +499,7 @@ func TestWebDashboardE2E(t *testing.T) {
 		{"/dashboard/views/crm", "[CRM.01] B2B Customers"},
 		{"/dashboard/views/logistics", "[PRD.02] Product Catalog SSOT"},
 		{"/dashboard/views/finance", "[FIN.01] Standard Chart of Accounts"},
+		{"/dashboard/views/hrm", "[HRM.01] Departments"},
 		{"/dashboard/views/events", "[DLQ.06] Dead Letter Queue"},
 	}
 	for _, v := range views {
@@ -765,6 +876,114 @@ func TestWebDashboard_Customers(t *testing.T) {
 		t.Errorf("expected 2 customers in mock, got %d", len(mb.customers))
 	}
 }
+
+func TestWebDashboard_HRM(t *testing.T) {
+	mb := &mockBridge{
+		departments: []*hrmv1.Department{
+			{
+				Id:   "dept_eng",
+				Code: "ENG",
+				Name: "Engineering",
+			},
+		},
+		employees: []*hrmv1.Employee{
+			{
+				Id:             "emp_001",
+				EmployeeNumber: "EMP-001",
+				UserId:         "usr_admin",
+				DepartmentId:   "dept_eng",
+				Name:           "Ada Lovelace",
+				Email:          "ada@grove.io",
+				Position:       "Lead Architect",
+				Status:         "ACTIVE",
+				HireDate:       "2026-01-01",
+			},
+		},
+	}
+
+	h := server.Default(server.WithHostPorts(":0"))
+	router.RegisterRoutes(h, mb)
+
+	// 1. GET /dashboard/views/hrm
+	wView := ut.PerformRequest(h.Engine, "GET", "/dashboard/views/hrm", nil)
+	if wView.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK for GET /dashboard/views/hrm, got %d", wView.Result().StatusCode())
+	}
+	viewBody := string(wView.Result().Body())
+	if !strings.Contains(viewBody, "Engineering") || !strings.Contains(viewBody, "Ada Lovelace") {
+		t.Errorf("expected department and employee in HRM view: %s", viewBody)
+	}
+
+	// 2. POST /dashboard/hrm/departments
+	deptForm := url.Values{}
+	deptForm.Set("code", "MKT")
+	deptForm.Set("name", "Marketing")
+
+	wDept := ut.PerformRequest(h.Engine, "POST", "/dashboard/hrm/departments",
+		&ut.Body{Body: strings.NewReader(deptForm.Encode()), Len: len(deptForm.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+	)
+	if wDept.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK for POST /dashboard/hrm/departments, got %d", wDept.Result().StatusCode())
+	}
+	deptBody := string(wDept.Result().Body())
+	if !strings.Contains(deptBody, "Marketing") || !strings.Contains(deptBody, "MKT") {
+		t.Errorf("expected Marketing in department table: %s", deptBody)
+	}
+	if len(mb.departments) != 2 {
+		t.Errorf("expected 2 departments in mock, got %d", len(mb.departments))
+	}
+
+	// 3. POST /dashboard/hrm/employees
+	empForm := url.Values{}
+	empForm.Set("employee_number", "EMP-002")
+	empForm.Set("user_id", "usr_alan")
+	empForm.Set("department_id", "dept_eng")
+	empForm.Set("name", "Alan Turing")
+	empForm.Set("email", "alan@grove.io")
+	empForm.Set("position", "Senior Research Engineer")
+	empForm.Set("hire_date", "2026-02-01")
+
+	wEmp := ut.PerformRequest(h.Engine, "POST", "/dashboard/hrm/employees",
+		&ut.Body{Body: strings.NewReader(empForm.Encode()), Len: len(empForm.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+	)
+	if wEmp.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK for POST /dashboard/hrm/employees, got %d", wEmp.Result().StatusCode())
+	}
+	empBody := string(wEmp.Result().Body())
+	if !strings.Contains(empBody, "Alan Turing") || !strings.Contains(empBody, "EMP-002") {
+		t.Errorf("expected Alan Turing in employees table: %s", empBody)
+	}
+	if len(mb.employees) != 2 {
+		t.Errorf("expected 2 employees in mock, got %d", len(mb.employees))
+	}
+
+	// 4. POST /dashboard/hrm/attendance
+	attForm := url.Values{}
+	attForm.Set("employee_id", "emp_001")
+	attForm.Set("work_date", "2026-11-01")
+	attForm.Set("check_in", "09:00:00")
+	attForm.Set("check_out", "18:00:00")
+	attForm.Set("status", "PRESENT")
+	attForm.Set("notes", "On-time arrival")
+
+	wAtt := ut.PerformRequest(h.Engine, "POST", "/dashboard/hrm/attendance",
+		&ut.Body{Body: strings.NewReader(attForm.Encode()), Len: len(attForm.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+	)
+	if wAtt.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 OK for POST /dashboard/hrm/attendance, got %d", wAtt.Result().StatusCode())
+	}
+	attBody := string(wAtt.Result().Body())
+	if !strings.Contains(attBody, "emp_001") || !strings.Contains(attBody, "PRESENT") {
+		t.Errorf("expected attendance record in attendance table: %s", attBody)
+	}
+	if len(mb.attendances) != 1 {
+		t.Errorf("expected 1 attendance in mock, got %d", len(mb.attendances))
+	}
+}
+
 
 
 

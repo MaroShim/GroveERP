@@ -13,9 +13,14 @@ type Querier interface {
 	AdjustAccountBalance(ctx context.Context, arg AdjustAccountBalanceParams) error
 	AdjustCustomerBalance(ctx context.Context, arg AdjustCustomerBalanceParams) error
 	CountAccounts(ctx context.Context, arg CountAccountsParams) (int64, error)
+	CountAttendances(ctx context.Context, arg CountAttendancesParams) (int64, error)
+	CountDepartments(ctx context.Context) (int64, error)
+	CountEmployees(ctx context.Context, arg CountEmployeesParams) (int64, error)
 	CountExpenseClaims(ctx context.Context, arg CountExpenseClaimsParams) (int64, error)
 	CreateAccount(ctx context.Context, arg CreateAccountParams) error
 	CreateCustomer(ctx context.Context, arg CreateCustomerParams) error
+	CreateDepartment(ctx context.Context, arg CreateDepartmentParams) error
+	CreateEmployee(ctx context.Context, arg CreateEmployeeParams) error
 	CreateExpenseClaim(ctx context.Context, arg CreateExpenseClaimParams) error
 	CreateInventory(ctx context.Context, arg CreateInventoryParams) error
 	CreateInventoryTransaction(ctx context.Context, arg CreateInventoryTransactionParams) error
@@ -34,6 +39,11 @@ type Querier interface {
 	GetAccount(ctx context.Context, code string) (ChartOfAccount, error)
 	GetCustomer(ctx context.Context, id string) (Customer, error)
 	GetCustomerByTaxID(ctx context.Context, taxID string) (Customer, error)
+	GetDepartment(ctx context.Context, id string) (Department, error)
+	GetDepartmentByCode(ctx context.Context, code string) (Department, error)
+	GetEmployee(ctx context.Context, id string) (Employee, error)
+	GetEmployeeByNumber(ctx context.Context, employeeNumber string) (Employee, error)
+	GetEmployeeByUserID(ctx context.Context, userID string) (Employee, error)
 	GetExpenseClaim(ctx context.Context, id string) (ExpenseClaim, error)
 	GetInventory(ctx context.Context, itemID string) (Inventory, error)
 	GetInvoice(ctx context.Context, id string) (Invoice, error)
@@ -49,7 +59,10 @@ type Querier interface {
 	GetWarehouseByCode(ctx context.Context, code string) (Warehouse, error)
 	IncrementOutboxEventRetry(ctx context.Context, arg IncrementOutboxEventRetryParams) error
 	ListAccounts(ctx context.Context, arg ListAccountsParams) ([]ChartOfAccount, error)
+	ListAttendances(ctx context.Context, arg ListAttendancesParams) ([]Attendance, error)
 	ListCustomers(ctx context.Context, arg ListCustomersParams) ([]Customer, error)
+	ListDepartments(ctx context.Context, arg ListDepartmentsParams) ([]Department, error)
+	ListEmployees(ctx context.Context, arg ListEmployeesParams) ([]Employee, error)
 	ListExpenseClaims(ctx context.Context, arg ListExpenseClaimsParams) ([]ExpenseClaim, error)
 	ListInventoryTransactionsByItem(ctx context.Context, arg ListInventoryTransactionsByItemParams) ([]InventoryTransaction, error)
 	ListItems(ctx context.Context, arg ListItemsParams) ([]Item, error)
@@ -61,11 +74,13 @@ type Querier interface {
 	ListVendorPayments(ctx context.Context, arg ListVendorPaymentsParams) ([]VendorPayment, error)
 	ListWarehouses(ctx context.Context, arg ListWarehousesParams) ([]Warehouse, error)
 	MarkOutboxEventPublished(ctx context.Context, arg MarkOutboxEventPublishedParams) error
+	RecordAttendance(ctx context.Context, arg RecordAttendanceParams) error
 	ReleaseInventory(ctx context.Context, arg ReleaseInventoryParams) (sql.Result, error)
 	ReserveInventory(ctx context.Context, arg ReserveInventoryParams) (sql.Result, error)
 	RestockInventory(ctx context.Context, arg RestockInventoryParams) error
 	RestoreInventory(ctx context.Context, arg RestoreInventoryParams) (sql.Result, error)
 	UpdateCustomer(ctx context.Context, arg UpdateCustomerParams) error
+	UpdateEmployeeStatus(ctx context.Context, arg UpdateEmployeeStatusParams) error
 	UpdateExpenseClaimStatus(ctx context.Context, arg UpdateExpenseClaimStatusParams) error
 	UpdateItem(ctx context.Context, arg UpdateItemParams) error
 	UpdateOrderStatus(ctx context.Context, arg UpdateOrderStatusParams) error

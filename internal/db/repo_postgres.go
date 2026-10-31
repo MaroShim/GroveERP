@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -87,6 +88,7 @@ type postgresRegistry struct {
 	billing     *pgBillingRepo
 	finance     *pgFinanceRepo
 	customers   *pgCustomerRepo
+	hrm         *pgHRMRepo
 	outbox      *pgOutboxRepo
 }
 
@@ -106,6 +108,7 @@ func NewPostgresRegistryWithReplica(pool *pgxpool.Pool, replicas []*pgxpool.Pool
 		billing:     &pgBillingRepo{router: router},
 		finance:     &pgFinanceRepo{router: router},
 		customers:   &pgCustomerRepo{router: router},
+		hrm:         &pgHRMRepo{router: router},
 		outbox:      &pgOutboxRepo{router: router},
 	}
 }
@@ -118,6 +121,7 @@ func (r *postgresRegistry) Orders() OrderRepository                             
 func (r *postgresRegistry) Billing() BillingRepository                               { return r.billing }
 func (r *postgresRegistry) Finance() FinanceRepository                               { return r.finance }
 func (r *postgresRegistry) Customers() CustomerRepository                           { return r.customers }
+func (r *postgresRegistry) HRM() HRMRepository                                       { return r.hrm }
 func (r *postgresRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *postgresRegistry) Close() error {
 	r.router.masterPool.Close()
@@ -1416,6 +1420,275 @@ func toDomainPostgresExpenseClaim(e postgres.ExpenseClaim) *ExpenseClaim {
 		CreatedBy:      e.CreatedBy,
 		UpdatedAt:      e.UpdatedAt.Time,
 		UpdatedBy:      e.UpdatedBy,
+	}
+}
+
+// --- HRM ---
+
+type pgHRMRepo struct {
+	router *pgRouter
+}
+
+func (r *pgHRMRepo) GetDepartment(ctx context.Context, id string) (*Department, error) {
+	row, err := r.router.readQueries().GetDepartment(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresDepartment(row), nil
+}
+
+func (r *pgHRMRepo) GetDepartmentByCode(ctx context.Context, code string) (*Department, error) {
+	row, err := r.router.readQueries().GetDepartmentByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresDepartment(row), nil
+}
+
+func (r *pgHRMRepo) ListDepartments(ctx context.Context, limit, offset int32) ([]*Department, int64, error) {
+	total, err := r.router.readQueries().CountDepartments(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListDepartments(ctx, postgres.ListDepartmentsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Department, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresDepartment(row)
+	}
+	return res, total, nil
+}
+
+func (r *pgHRMRepo) CreateDepartment(ctx context.Context, dept *Department) error {
+	row, err := r.router.masterQueries.CreateDepartment(ctx, postgres.CreateDepartmentParams{
+		ID:        dept.ID,
+		Code:      dept.Code,
+		Name:      dept.Name,
+		ParentID:  dept.ParentID,
+		ManagerID: dept.ManagerID,
+		CreatedBy: dept.CreatedBy,
+		UpdatedBy: dept.UpdatedBy,
+	})
+	if err != nil {
+		if isPGUniqueViolation(err) {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*dept = *toDomainPostgresDepartment(row)
+	return nil
+}
+
+func (r *pgHRMRepo) GetEmployee(ctx context.Context, id string) (*Employee, error) {
+	row, err := r.router.readQueries().GetEmployee(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresEmployee(row), nil
+}
+
+func (r *pgHRMRepo) GetEmployeeByNumber(ctx context.Context, number string) (*Employee, error) {
+	row, err := r.router.readQueries().GetEmployeeByNumber(ctx, number)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresEmployee(row), nil
+}
+
+func (r *pgHRMRepo) GetEmployeeByUserID(ctx context.Context, userID string) (*Employee, error) {
+	row, err := r.router.readQueries().GetEmployeeByUserID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresEmployee(row), nil
+}
+
+func (r *pgHRMRepo) ListEmployees(ctx context.Context, departmentID, status string, limit, offset int32) ([]*Employee, int64, error) {
+	total, err := r.router.readQueries().CountEmployees(ctx, postgres.CountEmployeesParams{
+		Column1: departmentID,
+		Column2: status,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListEmployees(ctx, postgres.ListEmployeesParams{
+		Column1: departmentID,
+		Column2: status,
+		Limit:   limit,
+		Offset:  offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Employee, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresEmployee(row)
+	}
+	return res, total, nil
+}
+
+func (r *pgHRMRepo) CreateEmployee(ctx context.Context, emp *Employee) error {
+	hireDate := pgtype.Date{Valid: false}
+	if !emp.HireDate.IsZero() {
+		hireDate = pgtype.Date{Time: emp.HireDate, Valid: true}
+	}
+	row, err := r.router.masterQueries.CreateEmployee(ctx, postgres.CreateEmployeeParams{
+		ID:             emp.ID,
+		UserID:         emp.UserID,
+		EmployeeNumber: emp.EmployeeNumber,
+		Name:           emp.Name,
+		Email:          emp.Email,
+		Phone:          emp.Phone,
+		DepartmentID:   emp.DepartmentID,
+		Position:       emp.Position,
+		Status:         emp.Status,
+		HireDate:       hireDate,
+		CreatedBy:      emp.CreatedBy,
+		UpdatedBy:      emp.UpdatedBy,
+	})
+	if err != nil {
+		if isPGUniqueViolation(err) {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*emp = *toDomainPostgresEmployee(row)
+	return nil
+}
+
+func (r *pgHRMRepo) UpdateEmployeeStatus(ctx context.Context, id, status, updatedBy string) (*Employee, error) {
+	row, err := r.router.masterQueries.UpdateEmployeeStatus(ctx, postgres.UpdateEmployeeStatusParams{
+		ID:        id,
+		Status:    status,
+		UpdatedBy: updatedBy,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresEmployee(row), nil
+}
+
+func (r *pgHRMRepo) RecordAttendance(ctx context.Context, att *Attendance) (*Attendance, error) {
+	workDate := pgtype.Date{Time: att.WorkDate, Valid: true}
+	row, err := r.router.masterQueries.RecordAttendance(ctx, postgres.RecordAttendanceParams{
+		ID:         att.ID,
+		EmployeeID: att.EmployeeID,
+		WorkDate:   workDate,
+		CheckIn:    att.CheckIn,
+		CheckOut:   att.CheckOut,
+		Status:     att.Status,
+		Notes:      att.Notes,
+		CreatedBy:  att.CreatedBy,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toDomainPostgresAttendance(row), nil
+}
+
+func (r *pgHRMRepo) ListAttendances(ctx context.Context, employeeID string, workDate *time.Time, limit, offset int32) ([]*Attendance, int64, error) {
+	dateParam := pgtype.Date{Valid: false}
+	if workDate != nil && !workDate.IsZero() {
+		dateParam = pgtype.Date{Time: *workDate, Valid: true}
+	}
+	total, err := r.router.readQueries().CountAttendances(ctx, postgres.CountAttendancesParams{
+		Column1: employeeID,
+		Column2: dateParam,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListAttendances(ctx, postgres.ListAttendancesParams{
+		Column1: employeeID,
+		Column2: dateParam,
+		Limit:   limit,
+		Offset:  offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Attendance, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresAttendance(row)
+	}
+	return res, total, nil
+}
+
+func toDomainPostgresDepartment(d postgres.Department) *Department {
+	return &Department{
+		ID:        d.ID,
+		Code:      d.Code,
+		Name:      d.Name,
+		ParentID:  d.ParentID,
+		ManagerID: d.ManagerID,
+		CreatedAt: d.CreatedAt.Time,
+		CreatedBy: d.CreatedBy,
+		UpdatedAt: d.UpdatedAt.Time,
+		UpdatedBy: d.UpdatedBy,
+	}
+}
+
+func toDomainPostgresEmployee(e postgres.Employee) *Employee {
+	var hireDate time.Time
+	if e.HireDate.Valid {
+		hireDate = e.HireDate.Time
+	}
+	return &Employee{
+		ID:             e.ID,
+		UserID:         e.UserID,
+		EmployeeNumber: e.EmployeeNumber,
+		Name:           e.Name,
+		Email:          e.Email,
+		Phone:          e.Phone,
+		DepartmentID:   e.DepartmentID,
+		Position:       e.Position,
+		Status:         e.Status,
+		HireDate:       hireDate,
+		CreatedAt:      e.CreatedAt.Time,
+		CreatedBy:      e.CreatedBy,
+		UpdatedAt:      e.UpdatedAt.Time,
+		UpdatedBy:      e.UpdatedBy,
+	}
+}
+
+func toDomainPostgresAttendance(a postgres.Attendance) *Attendance {
+	var workDate time.Time
+	if a.WorkDate.Valid {
+		workDate = a.WorkDate.Time
+	}
+	return &Attendance{
+		ID:         a.ID,
+		EmployeeID: a.EmployeeID,
+		WorkDate:   workDate,
+		CheckIn:    a.CheckIn,
+		CheckOut:   a.CheckOut,
+		Status:     a.Status,
+		Notes:      a.Notes,
+		CreatedAt:  a.CreatedAt.Time,
+		CreatedBy:  a.CreatedBy,
 	}
 }
 

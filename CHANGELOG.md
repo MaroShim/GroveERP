@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **HRM & Organization Master, Employee Management & Attendance Tracking (`services/hrm`, `gateway/handler`, `internal/db`, `internal/hermetic`, `gateway/web/templates`)**:
+  - Expanded Protobuf IDL contract (`idl/proto/hrm/v1/hrm.proto`) with `Department`, `Employee`, `Attendance` models and RPCs (`CreateDepartment`, `GetDepartment`, `ListDepartments`, `CreateEmployee`, `GetEmployee`, `GetEmployeeByUserID`, `ListEmployees`, `UpdateEmployeeStatus`, `RecordAttendance`, `ListAttendances`).
+  - Implemented dual RDBMS migrations (`00009_hrm_master.sql` for PostgreSQL/LionSQL and MariaDB/MySQL) creating `departments` (with hierarchical `parent_id` and `manager_id`), `employees` (with logical reference `user_id` to PocketBase IdP, `employee_number`, `position`, `hire_date`), and `attendances` (with `work_date`, `check_in`, `check_out`, `status`, `notes`).
+  - Generated sqlc queries across PostgreSQL and MariaDB dialects and implemented `HRMRepository` across PostgreSQL/LionSQL (`internal/db/repo_postgres.go`), MariaDB/MySQL (`internal/db/repo_mariadb.go`), and in-memory hermetic registry (`internal/hermetic/registry.go`).
+  - Built `services/hrm` domain service featuring monotonic ULID generation (`dept_...`, `emp_...`, `att_...`), Rueidis L1 Client-Side Caching (~100ns) for employee profiles with active cache invalidation, and singleflight stampede suppression.
+  - Extended `internal/bridge` (`HRMBridge`) and `internal/module` (`hrmModule`) with local in-memory 0ms dispatch, remote Kitex Netpoll RPC, and REST route registration (`/api/hrm/departments`, `/api/hrm/employees`, `/api/hrm/attendance`).
+  - Added dedicated HRM & Org workspace view (`view_hrm.html`), table partials (`departments_table`, `employees_table`, `attendance_table`), form submission handlers, and LNB sidebar integration `[05] HRM & Org`.
+  - Extended hermetic test harness (`./bin/grove test --hermetic`) with a 12-step E2E lifecycle verifying department creation, employee onboarding, employee retrieval by ID and PocketBase user ID, attendance check-in/out, and status updating in ~560µs with 100% balanced ledger.
 - **Enterprise UI Framework & Navigation Overhaul (`gateway/web/templates`, `gateway/handler`, `gateway/router`)**:
   - Replaced single-column vertical tile dashboard with a full Enterprise Shell featuring a persistent top GNB, 220px left navigation sidebar (LNB), and dynamic `#workspace` viewport.
   - Implemented 5 dedicated modular workspace views (`view_overview.html`, `view_crm.html`, `view_logistics.html`, `view_finance.html`, `view_events.html`) loaded via buildless htmx partial swaps (`hx-get="/dashboard/views/:tab"`, `hx-target="#workspace"`, `hx-push-url="true"`).

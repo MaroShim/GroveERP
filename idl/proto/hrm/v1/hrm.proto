@@ -1,0 +1,174 @@
+syntax = "proto3";
+
+package hrm.v1;
+
+option go_package = "grove/kitex_gen/hrm/v1;v1";
+
+message Department {
+  string id = 1;
+  string code = 2;        // TECH, SALES, FIN, HR
+  string name = 3;        // 개발본부, 영업본부 등
+  string parent_id = 4;   // 상위 부서 ID (루트는 빈 문자열)
+  string manager_id = 5;  // 부서장 사원 ID
+  string created_at = 6;
+  string created_by = 7;
+  string updated_at = 8;
+  string updated_by = 9;
+}
+
+message Employee {
+  string id = 1;              // emp_...
+  string user_id = 2;         // PocketBase IdP 계정 ID 매핑
+  string employee_number = 3; // 사번 (예: EMP-2026-001)
+  string name = 4;            // 사원 성명
+  string email = 5;           // 업무 이메일
+  string phone = 6;           // 연락처
+  string department_id = 7;   // 소속 부서 ID
+  string position = 8;        // 직책/직급 (LEAD, SENIOR, JUNIOR 등)
+  string status = 9;          // ACTIVE, ON_LEAVE, RESIGNED
+  string hire_date = 10;      // 입사일 (YYYY-MM-DD)
+  string created_at = 11;
+  string created_by = 12;
+  string updated_at = 13;
+  string updated_by = 14;
+}
+
+message Attendance {
+  string id = 1;          // att_...
+  string employee_id = 2; // 대상 사원 ID
+  string work_date = 3;   // 근무 일자 (YYYY-MM-DD)
+  string check_in = 4;    // 출근 시각 (HH:MM)
+  string check_out = 5;   // 퇴근 시각 (HH:MM)
+  string status = 6;      // PRESENT, LATE, REMOTE, LEAVE
+  string notes = 7;       // 비고
+  string created_at = 8;
+  string created_by = 9;
+}
+
+// Department Requests & Responses
+message CreateDepartmentRequest {
+  string code = 1;
+  string name = 2;
+  string parent_id = 3;
+  string manager_id = 4;
+  string created_by = 5;
+}
+
+message CreateDepartmentResponse {
+  Department item = 1;
+}
+
+message GetDepartmentRequest {
+  string id = 1;
+}
+
+message GetDepartmentResponse {
+  Department item = 1;
+}
+
+message ListDepartmentsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+}
+
+message ListDepartmentsResponse {
+  repeated Department items = 1;
+  int64 total = 2;
+}
+
+// Employee Requests & Responses
+message CreateEmployeeRequest {
+  string user_id = 1;
+  string employee_number = 2;
+  string name = 3;
+  string email = 4;
+  string phone = 5;
+  string department_id = 6;
+  string position = 7;
+  string hire_date = 8;
+  string created_by = 9;
+}
+
+message CreateEmployeeResponse {
+  Employee item = 1;
+}
+
+message GetEmployeeRequest {
+  string id = 1;
+}
+
+message GetEmployeeResponse {
+  Employee item = 1;
+}
+
+message GetEmployeeByUserIDRequest {
+  string user_id = 1;
+}
+
+message GetEmployeeByUserIDResponse {
+  Employee item = 1;
+}
+
+message ListEmployeesRequest {
+  string department_id = 1;
+  string status = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListEmployeesResponse {
+  repeated Employee items = 1;
+  int64 total = 2;
+}
+
+message UpdateEmployeeStatusRequest {
+  string id = 1;
+  string status = 2; // ACTIVE, ON_LEAVE, RESIGNED
+  string updated_by = 3;
+}
+
+message UpdateEmployeeStatusResponse {
+  Employee item = 1;
+}
+
+// Attendance Requests & Responses
+message RecordAttendanceRequest {
+  string employee_id = 1;
+  string work_date = 2;
+  string check_in = 3;
+  string check_out = 4;
+  string status = 5;
+  string notes = 6;
+  string created_by = 7;
+}
+
+message RecordAttendanceResponse {
+  Attendance item = 1;
+}
+
+message ListAttendancesRequest {
+  string employee_id = 1;
+  string work_date = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListAttendancesResponse {
+  repeated Attendance items = 1;
+  int64 total = 2;
+}
+
+service HRMService {
+  rpc CreateDepartment(CreateDepartmentRequest) returns (CreateDepartmentResponse);
+  rpc GetDepartment(GetDepartmentRequest) returns (GetDepartmentResponse);
+  rpc ListDepartments(ListDepartmentsRequest) returns (ListDepartmentsResponse);
+
+  rpc CreateEmployee(CreateEmployeeRequest) returns (CreateEmployeeResponse);
+  rpc GetEmployee(GetEmployeeRequest) returns (GetEmployeeResponse);
+  rpc GetEmployeeByUserID(GetEmployeeByUserIDRequest) returns (GetEmployeeByUserIDResponse);
+  rpc ListEmployees(ListEmployeesRequest) returns (ListEmployeesResponse);
+  rpc UpdateEmployeeStatus(UpdateEmployeeStatusRequest) returns (UpdateEmployeeStatusResponse);
+
+  rpc RecordAttendance(RecordAttendanceRequest) returns (RecordAttendanceResponse);
+  rpc ListAttendances(ListAttendancesRequest) returns (ListAttendancesResponse);
+}

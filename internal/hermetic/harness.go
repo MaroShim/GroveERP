@@ -12,11 +12,13 @@ import (
 	"grove/internal/id"
 	billingv1 "grove/kitex_gen/billing/v1"
 	customerv1 "grove/kitex_gen/customer/v1"
+	hrmv1 "grove/kitex_gen/hrm/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/services/billing"
 	"grove/services/customer"
+	"grove/services/hrm"
 	"grove/services/inventory"
 	"grove/services/order"
 	"grove/services/product"
@@ -31,6 +33,7 @@ type Harness struct {
 	Order    *order.Service
 	Billing  *billing.Service
 	Customer *customer.Service
+	HRM      *hrm.Service
 }
 
 // Result records the latency and validation details of a hermetic run.
@@ -62,6 +65,7 @@ func NewHarness() (*Harness, error) {
 	)
 	orderSvc := order.NewService(mem.Orders(), mem.Outbox())
 	custSvc := customer.NewService(mem.Customers())
+	hrmSvc := hrm.NewService(mem.HRM())
 
 	b, err := bridge.NewBridge(bridge.Config{
 		Mode:           bridge.ModeMonolith,
@@ -70,6 +74,7 @@ func NewHarness() (*Harness, error) {
 		LocalOrder:     orderSvc,
 		LocalBilling:   billSvc,
 		LocalCustomer:  custSvc,
+		LocalHRM:       hrmSvc,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bridge: %w", err)
@@ -83,6 +88,7 @@ func NewHarness() (*Harness, error) {
 		Order:    orderSvc,
 		Billing:  billSvc,
 		Customer: custSvc,
+		HRM:      hrmSvc,
 	}, nil
 }
 
@@ -506,6 +512,80 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		return nil, fmt.Errorf("step 11.4 failed: approve expense claim failed: %+v (err: %v)", apprClaimRes, err)
 	}
 
+	// 12. HRM & Organization Master and Attendance Lifecycle Verification
+	// 12.1 Create department
+	deptRes, err := h.Bridge.HRM().CreateDepartment(ctx, &hrmv1.CreateDepartmentRequest{
+		Code:      "DEVOPS",
+		Name:      "DevOps & Infrastructure",
+		CreatedBy: "hermetic_runner",
+	})
+	if err != nil || deptRes == nil || deptRes.Item == nil {
+		return nil, fmt.Errorf("step 12.1 failed: create department failed: %w", err)
+	}
+
+	// 12.2 List departments (seeded 4 + newly created 1 = at least 5)
+	deptList, err := h.Bridge.HRM().ListDepartments(ctx, &hrmv1.ListDepartmentsRequest{})
+	if err != nil || deptList.Total < 5 {
+		return nil, fmt.Errorf("step 12.2 failed: expected >= 5 departments, got %v (err: %v)", deptList.GetTotal(), err)
+	}
+
+	// 12.3 Register employee
+	empRes, err := h.Bridge.HRM().CreateEmployee(ctx, &hrmv1.CreateEmployeeRequest{
+		UserId:         "usr_hermetic_worker",
+		EmployeeNumber: "EMP-HERMETIC-01",
+		Name:           "Grace Hopper",
+		Email:          "grace@grove.io",
+		Phone:          "010-1234-5678",
+		DepartmentId:   deptRes.Item.Id,
+		Position:       "Principal Systems Engineer",
+		HireDate:       "2026-03-01",
+		CreatedBy:      "hermetic_runner",
+	})
+	if err != nil || empRes == nil || empRes.Item == nil {
+		return nil, fmt.Errorf("step 12.3 failed: create employee failed: %w", err)
+	}
+
+	// 12.4 Verify employee lookup by ID and UserID
+	empByID, err := h.Bridge.HRM().GetEmployee(ctx, &hrmv1.GetEmployeeRequest{Id: empRes.Item.Id})
+	if err != nil || empByID == nil || empByID.Item.Name != "Grace Hopper" {
+		return nil, fmt.Errorf("step 12.4 failed: get employee by id failed: %w", err)
+	}
+	empByUser, err := h.Bridge.HRM().GetEmployeeByUserID(ctx, &hrmv1.GetEmployeeByUserIDRequest{UserId: "usr_hermetic_worker"})
+	if err != nil || empByUser == nil || empByUser.Item.EmployeeNumber != "EMP-HERMETIC-01" {
+		return nil, fmt.Errorf("step 12.4 failed: get employee by user id failed: %w", err)
+	}
+
+	// 12.5 Record attendance check-in & check-out
+	attRes, err := h.Bridge.HRM().RecordAttendance(ctx, &hrmv1.RecordAttendanceRequest{
+		EmployeeId: empRes.Item.Id,
+		WorkDate:   "2026-11-01",
+		CheckIn:    "08:55",
+		CheckOut:   "18:05",
+		Status:     "PRESENT",
+		Notes:      "Hermetic automated test attendance",
+		CreatedBy:  "hermetic_runner",
+	})
+	if err != nil || attRes == nil || attRes.Item == nil {
+		return nil, fmt.Errorf("step 12.5 failed: record attendance failed: %w", err)
+	}
+
+	// 12.6 Verify attendance list
+	attList, err := h.Bridge.HRM().ListAttendances(ctx, &hrmv1.ListAttendancesRequest{
+		EmployeeId: empRes.Item.Id,
+	})
+	if err != nil || attList.Total < 1 {
+		return nil, fmt.Errorf("step 12.6 failed: expected >= 1 attendance, got %v (err: %v)", attList.GetTotal(), err)
+	}
+
+	// 12.7 Update employee status
+	statRes, err := h.Bridge.HRM().UpdateEmployeeStatus(ctx, &hrmv1.UpdateEmployeeStatusRequest{
+		Id:     empRes.Item.Id,
+		Status: "ON_LEAVE",
+	})
+	if err != nil || statRes == nil || statRes.Item.Status != "ON_LEAVE" {
+		return nil, fmt.Errorf("step 12.7 failed: update employee status failed: %w", err)
+	}
+
 	duration := time.Since(t0)
 	res := &Result{
 		Duration:    duration,
@@ -515,7 +595,7 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		TotalCredit: totalCredit,
 		ItemsCount:  len(orderRes.Order.Items),
 		Passed:      true,
-		Message:     fmt.Sprintf("Hermetic cycle (11-step E2E + COA/AR/AP/Expenses + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
+		Message:     fmt.Sprintf("Hermetic cycle (12-step E2E + HRM/Org/Attendance + COA/AR/AP/Expenses + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
 	}
 	return res, nil
 }

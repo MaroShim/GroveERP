@@ -539,4 +539,136 @@
 </div>
 {{end}}
 
+{{define "departments_table"}}
+<div id="departments-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Code</th>
+                <th>Department Name</th>
+                <th>Parent Dept</th>
+                <th>Manager</th>
+                <th>Created</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Departments}}
+            <tr>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-accent);">{{.Code}}</td>
+                <td><strong>{{.Name}}</strong></td>
+                <td style="font-family: monospace; color: var(--text-dim);">{{if .ParentId}}{{.ParentId}}{{else}}-{{end}}</td>
+                <td style="font-family: monospace;">{{if .ManagerId}}{{.ManagerId}}{{else}}-{{end}}</td>
+                <td style="font-size: 11px; color: var(--text-dim);">{{.CreatedAt}}</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="5" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No departments found.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+{{define "employees_table"}}
+<div id="employees-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Emp No</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Department</th>
+                <th>Position</th>
+                <th>Status</th>
+                <th>Hire Date</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Employees}}
+            <tr>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-accent);">{{.EmployeeNumber}}</td>
+                <td><strong>{{.Name}}</strong></td>
+                <td style="font-family: monospace;">{{.Email}}</td>
+                <td><span class="badge badge-accent">{{.DepartmentId}}</span></td>
+                <td>{{.Position}}</td>
+                <td>
+                    {{if eq .Status "ACTIVE"}}
+                        <span class="badge badge-success">ACTIVE</span>
+                    {{else if eq .Status "ON_LEAVE"}}
+                        <span class="badge badge-warning">ON_LEAVE</span>
+                    {{else}}
+                        <span class="badge badge-danger">{{.Status}}</span>
+                    {{end}}
+                </td>
+                <td style="font-family: monospace; font-size: 11px;">{{.HireDate}}</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="7" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No employees registered.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+{{define "attendance_table"}}
+<div id="attendance-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Employee ID</th>
+                <th>Check In</th>
+                <th>Check Out</th>
+                <th>Status</th>
+                <th>Notes</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Attendances}}
+            <tr>
+                <td style="font-family: monospace; font-weight: bold;">{{.WorkDate}}</td>
+                <td style="font-family: monospace; color: var(--text-accent);">{{.EmployeeId}}</td>
+                <td style="font-family: monospace; color: var(--text-success);">{{if .CheckIn}}{{.CheckIn}}{{else}}-{{end}}</td>
+                <td style="font-family: monospace; color: var(--text-highlight);">{{if .CheckOut}}{{.CheckOut}}{{else}}-{{end}}</td>
+                <td>
+                    {{if eq .Status "PRESENT"}}
+                        <span class="badge badge-success">PRESENT</span>
+                    {{else if eq .Status "REMOTE"}}
+                        <span class="badge badge-accent">REMOTE</span>
+                    {{else if eq .Status "LATE"}}
+                        <span class="badge badge-warning">LATE</span>
+                    {{else}}
+                        <span class="badge badge-danger">{{.Status}}</span>
+                    {{end}}
+                </td>
+                <td style="font-size: 11px; color: var(--text-dim);">{{.Notes}}</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="6" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No attendance records found.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
 

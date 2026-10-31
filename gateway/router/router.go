@@ -94,6 +94,7 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		h.GET("/dashboard/views/crm", dashHandler.GetViewCRM)
 		h.GET("/dashboard/views/logistics", dashHandler.GetViewLogistics)
 		h.GET("/dashboard/views/finance", dashHandler.GetViewFinance)
+		h.GET("/dashboard/views/hrm", dashHandler.GetViewHRM)
 		h.GET("/dashboard/views/events", dashHandler.GetViewEvents)
 
 		// Dashboard Finance Actions
@@ -102,6 +103,11 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		h.POST("/dashboard/finance/payments", dashHandler.RecordVendorPayment)
 		h.POST("/dashboard/finance/expenses", dashHandler.SubmitExpenseClaim)
 		h.POST("/dashboard/finance/expenses/:id/approve", dashHandler.ApproveExpenseClaim)
+
+		// Dashboard HRM Actions
+		h.POST("/dashboard/hrm/departments", dashHandler.CreateDepartment)
+		h.POST("/dashboard/hrm/employees", dashHandler.CreateEmployee)
+		h.POST("/dashboard/hrm/attendance", dashHandler.RecordAttendance)
 
 		// Dashboard DLQ Management
 		h.GET("/dashboard/events/dlq", dashHandler.GetDLQTable)

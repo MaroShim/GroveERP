@@ -60,6 +60,7 @@ type mariadbRegistry struct {
 	billing     *mariadbBillingRepo
 	finance     *mariadbFinanceRepo
 	customers   *mariadbCustomerRepo
+	hrm         *mariadbHRMRepo
 	outbox      *mariadbOutboxRepo
 }
 
@@ -79,6 +80,7 @@ func NewMariaDBRegistryWithReplica(db *sql.DB, replicas []*sql.DB) RepositoryReg
 		billing:     &mariadbBillingRepo{router: router},
 		finance:     &mariadbFinanceRepo{router: router},
 		customers:   &mariadbCustomerRepo{router: router},
+		hrm:         &mariadbHRMRepo{router: router},
 		outbox:      &mariadbOutboxRepo{router: router},
 	}
 }
@@ -91,6 +93,7 @@ func (r *mariadbRegistry) Orders() OrderRepository                              
 func (r *mariadbRegistry) Billing() BillingRepository                               { return r.billing }
 func (r *mariadbRegistry) Finance() FinanceRepository                               { return r.finance }
 func (r *mariadbRegistry) Customers() CustomerRepository                           { return r.customers }
+func (r *mariadbRegistry) HRM() HRMRepository                                       { return r.hrm }
 func (r *mariadbRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *mariadbRegistry) Close() error {
 	var firstErr error
@@ -1432,6 +1435,297 @@ func toDomainMariaExpenseClaim(e mariadb.ExpenseClaim) *ExpenseClaim {
 		CreatedBy:      e.CreatedBy,
 		UpdatedAt:      e.UpdatedAt,
 		UpdatedBy:      e.UpdatedBy,
+	}
+}
+
+// --- HRM ---
+
+type mariadbHRMRepo struct {
+	router *mariadbRouter
+}
+
+func (r *mariadbHRMRepo) GetDepartment(ctx context.Context, id string) (*Department, error) {
+	row, err := r.router.readQueries().GetDepartment(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaDepartment(row), nil
+}
+
+func (r *mariadbHRMRepo) GetDepartmentByCode(ctx context.Context, code string) (*Department, error) {
+	row, err := r.router.readQueries().GetDepartmentByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaDepartment(row), nil
+}
+
+func (r *mariadbHRMRepo) ListDepartments(ctx context.Context, limit, offset int32) ([]*Department, int64, error) {
+	total, err := r.router.readQueries().CountDepartments(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListDepartments(ctx, mariadb.ListDepartmentsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Department, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaDepartment(row)
+	}
+	return res, total, nil
+}
+
+func (r *mariadbHRMRepo) CreateDepartment(ctx context.Context, dept *Department) error {
+	err := r.router.masterQueries.CreateDepartment(ctx, mariadb.CreateDepartmentParams{
+		ID:        dept.ID,
+		Code:      dept.Code,
+		Name:      dept.Name,
+		ParentID:  dept.ParentID,
+		ManagerID: dept.ManagerID,
+		CreatedBy: dept.CreatedBy,
+		UpdatedBy: dept.UpdatedBy,
+	})
+	if err != nil {
+		var myErr *mysql.MySQLError
+		if errors.As(err, &myErr) && myErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	saved, err := r.GetDepartment(ctx, dept.ID)
+	if err != nil {
+		return err
+	}
+	*dept = *saved
+	return nil
+}
+
+func (r *mariadbHRMRepo) GetEmployee(ctx context.Context, id string) (*Employee, error) {
+	row, err := r.router.readQueries().GetEmployee(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaEmployee(row), nil
+}
+
+func (r *mariadbHRMRepo) GetEmployeeByNumber(ctx context.Context, number string) (*Employee, error) {
+	row, err := r.router.readQueries().GetEmployeeByNumber(ctx, number)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaEmployee(row), nil
+}
+
+func (r *mariadbHRMRepo) GetEmployeeByUserID(ctx context.Context, userID string) (*Employee, error) {
+	row, err := r.router.readQueries().GetEmployeeByUserID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaEmployee(row), nil
+}
+
+func (r *mariadbHRMRepo) ListEmployees(ctx context.Context, departmentID, status string, limit, offset int32) ([]*Employee, int64, error) {
+	total, err := r.router.readQueries().CountEmployees(ctx, mariadb.CountEmployeesParams{
+		Column1:      departmentID,
+		DepartmentID: departmentID,
+		Column3:      status,
+		Status:       status,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListEmployees(ctx, mariadb.ListEmployeesParams{
+		Column1:      departmentID,
+		DepartmentID: departmentID,
+		Column3:      status,
+		Status:       status,
+		Limit:        limit,
+		Offset:       offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Employee, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaEmployee(row)
+	}
+	return res, total, nil
+}
+
+func (r *mariadbHRMRepo) CreateEmployee(ctx context.Context, emp *Employee) error {
+	err := r.router.masterQueries.CreateEmployee(ctx, mariadb.CreateEmployeeParams{
+		ID:             emp.ID,
+		UserID:         emp.UserID,
+		EmployeeNumber: emp.EmployeeNumber,
+		Name:           emp.Name,
+		Email:          emp.Email,
+		Phone:          emp.Phone,
+		DepartmentID:   emp.DepartmentID,
+		Position:       emp.Position,
+		Status:         emp.Status,
+		HireDate:       emp.HireDate,
+		CreatedBy:      emp.CreatedBy,
+		UpdatedBy:      emp.UpdatedBy,
+	})
+	if err != nil {
+		var myErr *mysql.MySQLError
+		if errors.As(err, &myErr) && myErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	saved, err := r.GetEmployee(ctx, emp.ID)
+	if err != nil {
+		return err
+	}
+	*emp = *saved
+	return nil
+}
+
+func (r *mariadbHRMRepo) UpdateEmployeeStatus(ctx context.Context, id, status, updatedBy string) (*Employee, error) {
+	err := r.router.masterQueries.UpdateEmployeeStatus(ctx, mariadb.UpdateEmployeeStatusParams{
+		ID:        id,
+		Status:    status,
+		UpdatedBy: updatedBy,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.GetEmployee(ctx, id)
+}
+
+func (r *mariadbHRMRepo) RecordAttendance(ctx context.Context, att *Attendance) (*Attendance, error) {
+	notesVal := sql.NullString{String: att.Notes, Valid: att.Notes != ""}
+	err := r.router.masterQueries.RecordAttendance(ctx, mariadb.RecordAttendanceParams{
+		ID:         att.ID,
+		EmployeeID: att.EmployeeID,
+		WorkDate:   att.WorkDate,
+		CheckIn:    att.CheckIn,
+		CheckOut:   att.CheckOut,
+		Status:     att.Status,
+		Notes:      notesVal,
+		CreatedBy:  att.CreatedBy,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Fetch back recorded row
+	rows, err := r.router.masterQueries.ListAttendances(ctx, mariadb.ListAttendancesParams{
+		Column1:    att.EmployeeID,
+		EmployeeID: att.EmployeeID,
+		Column3:    att.WorkDate,
+		WorkDate:   att.WorkDate,
+		Limit:      1,
+		Offset:     0,
+	})
+	if err != nil || len(rows) == 0 {
+		return att, nil
+	}
+	return toDomainMariaAttendance(rows[0]), nil
+}
+
+func (r *mariadbHRMRepo) ListAttendances(ctx context.Context, employeeID string, workDate *time.Time, limit, offset int32) ([]*Attendance, int64, error) {
+	var dateVal time.Time
+	var dateObj interface{} = ""
+	if workDate != nil && !workDate.IsZero() {
+		dateVal = *workDate
+		dateObj = *workDate
+	}
+	var empObj interface{} = employeeID
+	total, err := r.router.readQueries().CountAttendances(ctx, mariadb.CountAttendancesParams{
+		Column1:    empObj,
+		EmployeeID: employeeID,
+		Column3:    dateObj,
+		WorkDate:   dateVal,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListAttendances(ctx, mariadb.ListAttendancesParams{
+		Column1:    empObj,
+		EmployeeID: employeeID,
+		Column3:    dateObj,
+		WorkDate:   dateVal,
+		Limit:      limit,
+		Offset:     offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Attendance, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaAttendance(row)
+	}
+	return res, total, nil
+}
+
+func toDomainMariaDepartment(d mariadb.Department) *Department {
+	return &Department{
+		ID:        d.ID,
+		Code:      d.Code,
+		Name:      d.Name,
+		ParentID:  d.ParentID,
+		ManagerID: d.ManagerID,
+		CreatedAt: d.CreatedAt,
+		CreatedBy: d.CreatedBy,
+		UpdatedAt: d.UpdatedAt,
+		UpdatedBy: d.UpdatedBy,
+	}
+}
+
+func toDomainMariaEmployee(e mariadb.Employee) *Employee {
+	return &Employee{
+		ID:             e.ID,
+		UserID:         e.UserID,
+		EmployeeNumber: e.EmployeeNumber,
+		Name:           e.Name,
+		Email:          e.Email,
+		Phone:          e.Phone,
+		DepartmentID:   e.DepartmentID,
+		Position:       e.Position,
+		Status:         e.Status,
+		HireDate:       e.HireDate,
+		CreatedAt:      e.CreatedAt,
+		CreatedBy:      e.CreatedBy,
+		UpdatedAt:      e.UpdatedAt,
+		UpdatedBy:      e.UpdatedBy,
+	}
+}
+
+func toDomainMariaAttendance(a mariadb.Attendance) *Attendance {
+	notes := ""
+	if a.Notes.Valid {
+		notes = a.Notes.String
+	}
+	return &Attendance{
+		ID:         a.ID,
+		EmployeeID: a.EmployeeID,
+		WorkDate:   a.WorkDate,
+		CheckIn:    a.CheckIn,
+		CheckOut:   a.CheckOut,
+		Status:     a.Status,
+		Notes:      notes,
+		CreatedAt:  a.CreatedAt,
+		CreatedBy:  a.CreatedBy,
 	}
 }
 

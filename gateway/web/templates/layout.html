@@ -411,13 +411,21 @@
                        onclick="setActiveLNB(this)">
                         <span>💰 [04] Finance</span>
                     </a>
+                    <a href="/dashboard?tab=hrm"
+                       hx-get="/dashboard/views/hrm"
+                       hx-target="#workspace"
+                       hx-push-url="/dashboard?tab=hrm"
+                       class="lnb-link {{if eq .ActiveTab "hrm"}}active{{end}}"
+                       onclick="setActiveLNB(this)">
+                        <span>🏢 [05] HRM &amp; Org</span>
+                    </a>
                     <a href="/dashboard?tab=events"
                        hx-get="/dashboard/views/events"
                        hx-target="#workspace"
                        hx-push-url="/dashboard?tab=events"
                        class="lnb-link {{if eq .ActiveTab "events"}}active{{end}}"
                        onclick="setActiveLNB(this)">
-                        <span>⚡ [05] Events &amp; DLQ</span>
+                        <span>⚡ [06] Events &amp; DLQ</span>
                     </a>
                 </div>
             </div>

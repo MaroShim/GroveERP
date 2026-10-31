@@ -58,10 +58,12 @@
 - [x] CSS 변수(시맨틱 디자인 토큰) 기반 다크/라이트 테마 시스템 및 실시간 토글 인라인 스크립트 영속화
 - [x] Phase 3 재무/회계 전표(COA 계정과목 등록, AR 수금/AP 지급, 비용 전표 신청·승인) 모듈 전용 뷰 연동
 
-### [ ] 2.4 Phase 4: `hrm` 모듈 (조직·부서·사원 마스터 및 근태 기초) — **[4순위]**
-- [ ] `idl/proto/hrm/v1/hrm.proto`: 부서(`Department`), 직책(`Position`), 사원(`Employee`), 근태/휴가(`Attendance`) 계약 정의
-- [ ] 듀얼 RDBMS(`departments`, `employees`) 마이그레이션 및 `sqlc` Repository 구현 (PocketBase 격리 IdP `user_id`와 논리 ID 매핑)
-- [ ] `services/hrm` 서비스, Rueidis L1 CSC 사원 프로필 0ms 캐싱, `internal/module` 등록 및 대시보드 조직/사원 뷰 추가
+### [x] 2.4 Phase 4: `hrm` 모듈 (조직·부서·사원 마스터 및 근태 기초) — **[완료]**
+- [x] `idl/proto/hrm/v1/hrm.proto`: 부서(`Department`), 직책(`Position`), 사원(`Employee`), 근태/휴가(`Attendance`) 계약 정의
+- [x] 듀얼 RDBMS(`departments`, `employees`, `attendances`) 마이그레이션 (`00009_hrm_master.sql`) 및 `sqlc` Repository 구현
+- [x] `services/hrm` 서비스, Rueidis L1 CSC 사원 프로필 0ms 캐싱, `internal/bridge/hrm_bridge.go` 구현
+- [x] `internal/module` 등록 및 LNB `[05] HRM & Org` 전용 워크스페이스 뷰(`view_hrm.html`) 추가
+- [x] Hermetic E2E 테스트 12단계 시나리오 추가 (< 1ms 유지) 및 3단계 파이프라인 검증 (561µs, 100% PASS)
 
 ### [ ] 2.5 Phase 5: `core` 공통 모듈 기능 (선언형 RBAC, 다국어 `locales`, 알림 워커) — **[5순위]**
 - [ ] `module.Module` 인터페이스에 `Permissions() []string` 및 `Locales() fs.FS` (`//go:embed`) 확장

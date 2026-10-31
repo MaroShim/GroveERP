@@ -19,12 +19,14 @@ import (
 	"grove/internal/ipc"
 	billingv1 "grove/kitex_gen/billing/v1/billingservice"
 	customerv1 "grove/kitex_gen/customer/v1/customerservice"
+	hrmv1 "grove/kitex_gen/hrm/v1/hrmservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
 	productv1 "grove/kitex_gen/product/v1/productservice"
 	"grove/services/auth"
 	"grove/services/billing"
 	"grove/services/customer"
+	"grove/services/hrm"
 	"grove/services/inventory"
 	"grove/services/order"
 	"grove/services/product"
@@ -86,6 +88,7 @@ func DefaultRegistry() *Registry {
 		NewOrderModule(),
 		NewBillingModule(),
 		NewCustomerModule(),
+		NewHRMModule(),
 	)
 }
 
@@ -475,4 +478,58 @@ func (m *customerModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry
 		api.POST("/customers/:id/check-credit", custHandler.CheckCreditLimit)
 	}
 }
+
+// 6. HRM Module
+type hrmModule struct {
+	svc *hrm.Service
+}
+
+func NewHRMModule() Module { return &hrmModule{} }
+
+func (m *hrmModule) Name() string        { return "hrm" }
+func (m *hrmModule) DefaultPort() string { return "8886" }
+
+func (m *hrmModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
+	var opts []hrm.Option
+	if deps.Cache != nil {
+		opts = append(opts, hrm.WithCache(deps.Cache))
+	}
+	m.svc = hrm.NewService(deps.Repo.HRM(), opts...)
+	cfg.LocalHRM = m.svc
+	return nil
+}
+
+func (m *hrmModule) StartWorkers(_ context.Context, _ Dependencies) (WorkerStopper, error) {
+	return func() {}, nil
+}
+
+func (m *hrmModule) RunRPCServer(_ context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	var opts []hrm.Option
+	if deps.Cache != nil {
+		opts = append(opts, hrm.WithCache(deps.Cache))
+	}
+	svc := hrm.NewService(deps.Repo.HRM(), opts...)
+	svr := hrmv1.NewServer(svc, srvCfg.Options...)
+	fmt.Printf("[Kitex HRMService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+	return svr.Run()
+}
+
+func (m *hrmModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
+	if b == nil || b.HRM() == nil {
+		return
+	}
+	hrmHandler := handler.NewHRMHandler(b.HRM())
+	api := h.Group("/api/hrm")
+	{
+		api.GET("/departments", hrmHandler.ListDepartments)
+		api.POST("/departments", middleware.RequireRole(auth.RoleOperator), hrmHandler.CreateDepartment)
+		api.GET("/employees", hrmHandler.ListEmployees)
+		api.GET("/employees/:id", hrmHandler.GetEmployee)
+		api.POST("/employees", middleware.RequireRole(auth.RoleOperator), hrmHandler.CreateEmployee)
+		api.PUT("/employees/:id/status", middleware.RequireRole(auth.RoleOperator), hrmHandler.UpdateEmployeeStatus)
+		api.POST("/attendance", hrmHandler.RecordAttendance)
+		api.GET("/attendance", hrmHandler.ListAttendances)
+	}
+}
+
 

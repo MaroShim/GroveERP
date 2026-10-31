@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Attendance struct {
+	ID         string             `json:"id"`
+	EmployeeID string             `json:"employee_id"`
+	WorkDate   pgtype.Date        `json:"work_date"`
+	CheckIn    string             `json:"check_in"`
+	CheckOut   string             `json:"check_out"`
+	Status     string             `json:"status"`
+	Notes      string             `json:"notes"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	CreatedBy  string             `json:"created_by"`
+}
+
 type ChartOfAccount struct {
 	Code      string             `json:"code"`
 	Name      string             `json:"name"`
@@ -35,6 +47,35 @@ type Customer struct {
 	CreatedBy          string             `json:"created_by"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy          string             `json:"updated_by"`
+}
+
+type Department struct {
+	ID        string             `json:"id"`
+	Code      string             `json:"code"`
+	Name      string             `json:"name"`
+	ParentID  string             `json:"parent_id"`
+	ManagerID string             `json:"manager_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	CreatedBy string             `json:"created_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy string             `json:"updated_by"`
+}
+
+type Employee struct {
+	ID             string             `json:"id"`
+	UserID         string             `json:"user_id"`
+	EmployeeNumber string             `json:"employee_number"`
+	Name           string             `json:"name"`
+	Email          string             `json:"email"`
+	Phone          string             `json:"phone"`
+	DepartmentID   string             `json:"department_id"`
+	Position       string             `json:"position"`
+	Status         string             `json:"status"`
+	HireDate       pgtype.Date        `json:"hire_date"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	CreatedBy      string             `json:"created_by"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy      string             `json:"updated_by"`
 }
 
 type ExpenseClaim struct {

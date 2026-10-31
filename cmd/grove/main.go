@@ -34,11 +34,13 @@ import (
 	"grove/internal/tracer"
 	billingv1 "grove/kitex_gen/billing/v1/billingservice"
 	customerv1 "grove/kitex_gen/customer/v1/customerservice"
+	hrmv1 "grove/kitex_gen/hrm/v1/hrmservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
 	productv1 "grove/kitex_gen/product/v1/productservice"
 	"grove/services/billing"
 	"grove/services/customer"
+	"grove/services/hrm"
 	"grove/services/inventory"
 	"grove/services/order"
 	"grove/services/product"
@@ -114,8 +116,8 @@ func printUsage() {
 func handleRunCli(args []string) {
 	runCmd := flag.NewFlagSet("run", flag.ExitOnError)
 	modeFlag := runCmd.String("mode", "monolith", "Run mode: monolith | microservice")
-	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing | customer)")
-	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884, customer=8885)")
+	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing | customer | hrm)")
+	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884, customer=8885, hrm=8886)")
 	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql)")
 	dsnFlag := runCmd.String("dsn", "", "Database connection string")
 	natsFlag := runCmd.String("nats", defaultNatsURL, "NATS JetStream URL")
@@ -257,6 +259,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 		billing.WithCustomerRepo(repo.Customers()),
 	)
 	customerSvc := customer.NewService(repo.Customers(), customer.WithCache(appCache))
+	hrmSvc := hrm.NewService(repo.HRM(), hrm.WithCache(appCache))
 
 	// 3. Configure In-Memory Hybrid Bridge
 	b, err := bridge.NewBridge(bridge.Config{
@@ -266,6 +269,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 		LocalOrder:     orderSvc,
 		LocalBilling:   billingSvc,
 		LocalCustomer:  customerSvc,
+		LocalHRM:       hrmSvc,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Fatal: failed to initialize hybrid bridge: %v\n", err)
@@ -458,6 +462,18 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			os.Exit(1)
 		}
 
+		hrmCli, err := ipc.ConfigureClient(ipc.ClientConfig{
+			ServiceName:     "hrm",
+			DefaultHostPort: "127.0.0.1:8886",
+			Transport:       transport,
+			EnableShm:       enableShm,
+			SocketDir:       ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure hrm client: %v\n", err)
+			os.Exit(1)
+		}
+
 		b, err := bridge.NewBridge(bridge.Config{
 			Mode:                bridge.ModeMicroservice,
 			ProductAddr:         prodCli.Endpoint,
@@ -470,6 +486,8 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			BillingClientOpts:   billCli.Options,
 			CustomerAddr:        custCli.Endpoint,
 			CustomerClientOpts:  custCli.Options,
+			HRMAddr:             hrmCli.Endpoint,
+			HRMClientOpts:       hrmCli.Options,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: failed to create microservice bridge: %v\n", err)
@@ -640,8 +658,39 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
 		}
 
+	case "hrm":
+		if port == "" {
+			port = "8886"
+		}
+		repo, err := initRepository(ctx, driver, dsn)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
+			os.Exit(1)
+		}
+		defer repo.Close()
+		svc := hrm.NewService(repo.HRM())
+
+		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
+			ServiceName: "hrm",
+			TCPPort:     port,
+			Transport:   transport,
+			EnableShm:   enableShm,
+			SocketDir:   ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure server transport: %v\n", err)
+			os.Exit(1)
+		}
+		defer srvCfg.Cleanup()
+
+		svr := hrmv1.NewServer(svc, srvCfg.Options...)
+		fmt.Printf("[Kitex HRMService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+		if err := svr.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
+		}
+
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown service %q (supported: gateway, product, inventory, order, billing, customer)\n", svcName)
+		fmt.Fprintf(os.Stderr, "Unknown service %q (supported: gateway, product, inventory, order, billing, customer, hrm)\n", svcName)
 		os.Exit(1)
 	}
 }

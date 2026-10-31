@@ -24,6 +24,7 @@ import (
 	"grove/internal/ipc"
 	billingv1 "grove/kitex_gen/billing/v1"
 	customerv1 "grove/kitex_gen/customer/v1"
+	hrmv1 "grove/kitex_gen/hrm/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	productv1 "grove/kitex_gen/product/v1"
@@ -176,6 +177,13 @@ type FinanceTableViewData struct {
 	Alert    *AlertData
 }
 
+type HRMTableViewData struct {
+	Departments []*hrmv1.Department
+	Employees   []*hrmv1.Employee
+	Attendances []*hrmv1.Attendance
+	Alert       *AlertData
+}
+
 type DashboardFullViewData struct {
 	Mode          string
 	ActiveTab     string
@@ -188,6 +196,7 @@ type DashboardFullViewData struct {
 	DLQBadge      DLQBadgeViewData
 	CustomerData  CustomerTableViewData
 	FinanceData   FinanceTableViewData
+	HRMData       HRMTableViewData
 	User          *auth.UserClaims
 }
 
@@ -200,6 +209,7 @@ func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string) 
 	customers := h.fetchCustomers(ctx)
 	dlqRecords, dlqCount := h.fetchDLQRecords(ctx)
 	accounts, claims := h.fetchFinance(ctx)
+	departments, employees, attendances := h.fetchHRM(ctx)
 	user := middleware.GetCurrentUser(ctx)
 
 	return DashboardFullViewData{
@@ -230,6 +240,11 @@ func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string) 
 		FinanceData: FinanceTableViewData{
 			Accounts: accounts,
 			Claims:   claims,
+		},
+		HRMData: HRMTableViewData{
+			Departments: departments,
+			Employees:   employees,
+			Attendances: attendances,
 		},
 		User: user,
 	}
@@ -967,6 +982,11 @@ func (h *DashboardHandler) GetViewFinance(ctx context.Context, c *app.RequestCon
 	_ = web.Render(c, h.templates, "view_finance", data)
 }
 
+func (h *DashboardHandler) GetViewHRM(ctx context.Context, c *app.RequestContext) {
+	data := h.collectFullViewData(ctx, "hrm")
+	_ = web.Render(c, h.templates, "view_hrm", data)
+}
+
 func (h *DashboardHandler) GetViewEvents(ctx context.Context, c *app.RequestContext) {
 	data := h.collectFullViewData(ctx, "events")
 	_ = web.Render(c, h.templates, "view_events", data)
@@ -1165,6 +1185,185 @@ func (h *DashboardHandler) ApproveExpenseClaim(ctx context.Context, c *app.Reque
 		Accounts: accounts,
 		Claims:   claims,
 		Alert:    &AlertData{Type: "success", Message: fmt.Sprintf("Expense claim %s approved! Journal entry %s generated.", id, res.JournalEntryId)},
+	})
+}
+
+// Dashboard HRM Actions
+
+func (h *DashboardHandler) fetchHRM(ctx context.Context) ([]*hrmv1.Department, []*hrmv1.Employee, []*hrmv1.Attendance) {
+	if h.bridge.HRM() == nil {
+		return nil, nil, nil
+	}
+	var depts []*hrmv1.Department
+	var emps []*hrmv1.Employee
+	var atts []*hrmv1.Attendance
+
+	if res, err := h.bridge.HRM().ListDepartments(ctx, &hrmv1.ListDepartmentsRequest{Limit: 50}); err == nil && res != nil {
+		depts = res.Items
+	}
+	if res, err := h.bridge.HRM().ListEmployees(ctx, &hrmv1.ListEmployeesRequest{Limit: 50}); err == nil && res != nil {
+		emps = res.Items
+	}
+	if res, err := h.bridge.HRM().ListAttendances(ctx, &hrmv1.ListAttendancesRequest{Limit: 50}); err == nil && res != nil {
+		atts = res.Items
+	}
+	return depts, emps, atts
+}
+
+func (h *DashboardHandler) CreateDepartment(ctx context.Context, c *app.RequestContext) {
+	code := strings.TrimSpace(string(c.PostForm("code")))
+	name := strings.TrimSpace(string(c.PostForm("name")))
+	parentID := strings.TrimSpace(string(c.PostForm("parent_id")))
+
+	depts, emps, atts := h.fetchHRM(ctx)
+	if code == "" || name == "" {
+		_ = web.Render(c, h.templates, "departments_table", HRMTableViewData{
+			Departments: depts,
+			Employees:   emps,
+			Attendances: atts,
+			Alert:       &AlertData{Type: "error", Message: "Department code and name are required."},
+		})
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	creator := "web-dashboard"
+	if user != nil {
+		creator = user.Email
+	}
+
+	res, err := h.bridge.HRM().CreateDepartment(ctx, &hrmv1.CreateDepartmentRequest{
+		Code:      code,
+		Name:      name,
+		ParentId:  parentID,
+		CreatedBy: creator,
+	})
+	depts, emps, atts = h.fetchHRM(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "departments_table", HRMTableViewData{
+			Departments: depts,
+			Employees:   emps,
+			Attendances: atts,
+			Alert:       &AlertData{Type: "error", Message: fmt.Sprintf("Failed to create department: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "departments_table", HRMTableViewData{
+		Departments: depts,
+		Employees:   emps,
+		Attendances: atts,
+		Alert:       &AlertData{Type: "success", Message: fmt.Sprintf("Department %s (%s) registered successfully with ID %s.", name, code, res.Item.Id)},
+	})
+}
+
+func (h *DashboardHandler) CreateEmployee(ctx context.Context, c *app.RequestContext) {
+	empNum := strings.TrimSpace(string(c.PostForm("employee_number")))
+	name := strings.TrimSpace(string(c.PostForm("name")))
+	email := strings.TrimSpace(string(c.PostForm("email")))
+	phone := strings.TrimSpace(string(c.PostForm("phone")))
+	deptID := strings.TrimSpace(string(c.PostForm("department_id")))
+	position := strings.TrimSpace(string(c.PostForm("position")))
+	userID := strings.TrimSpace(string(c.PostForm("user_id")))
+	hireDate := strings.TrimSpace(string(c.PostForm("hire_date")))
+
+	depts, emps, atts := h.fetchHRM(ctx)
+	if empNum == "" || name == "" {
+		_ = web.Render(c, h.templates, "employees_table", HRMTableViewData{
+			Departments: depts,
+			Employees:   emps,
+			Attendances: atts,
+			Alert:       &AlertData{Type: "error", Message: "Employee number and name are required."},
+		})
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	creator := "web-dashboard"
+	if user != nil {
+		creator = user.Email
+	}
+
+	res, err := h.bridge.HRM().CreateEmployee(ctx, &hrmv1.CreateEmployeeRequest{
+		UserId:         userID,
+		EmployeeNumber: empNum,
+		Name:           name,
+		Email:          email,
+		Phone:          phone,
+		DepartmentId:   deptID,
+		Position:       position,
+		HireDate:       hireDate,
+		CreatedBy:      creator,
+	})
+	depts, emps, atts = h.fetchHRM(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "employees_table", HRMTableViewData{
+			Departments: depts,
+			Employees:   emps,
+			Attendances: atts,
+			Alert:       &AlertData{Type: "error", Message: fmt.Sprintf("Failed to register employee: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "employees_table", HRMTableViewData{
+		Departments: depts,
+		Employees:   emps,
+		Attendances: atts,
+		Alert:       &AlertData{Type: "success", Message: fmt.Sprintf("Employee %s (%s) registered successfully with ID %s.", name, empNum, res.Item.Id)},
+	})
+}
+
+func (h *DashboardHandler) RecordAttendance(ctx context.Context, c *app.RequestContext) {
+	empID := strings.TrimSpace(string(c.PostForm("employee_id")))
+	workDate := strings.TrimSpace(string(c.PostForm("work_date")))
+	checkIn := strings.TrimSpace(string(c.PostForm("check_in")))
+	checkOut := strings.TrimSpace(string(c.PostForm("check_out")))
+	status := strings.TrimSpace(string(c.PostForm("status")))
+	notes := strings.TrimSpace(string(c.PostForm("notes")))
+
+	depts, emps, atts := h.fetchHRM(ctx)
+	if empID == "" {
+		_ = web.Render(c, h.templates, "attendance_table", HRMTableViewData{
+			Departments: depts,
+			Employees:   emps,
+			Attendances: atts,
+			Alert:       &AlertData{Type: "error", Message: "Employee ID is required."},
+		})
+		return
+	}
+
+	user := middleware.GetCurrentUser(ctx)
+	creator := "web-dashboard"
+	if user != nil {
+		creator = user.Email
+	}
+
+	res, err := h.bridge.HRM().RecordAttendance(ctx, &hrmv1.RecordAttendanceRequest{
+		EmployeeId: empID,
+		WorkDate:   workDate,
+		CheckIn:    checkIn,
+		CheckOut:   checkOut,
+		Status:     status,
+		Notes:      notes,
+		CreatedBy:  creator,
+	})
+	depts, emps, atts = h.fetchHRM(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "attendance_table", HRMTableViewData{
+			Departments: depts,
+			Employees:   emps,
+			Attendances: atts,
+			Alert:       &AlertData{Type: "error", Message: fmt.Sprintf("Failed to record attendance: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "attendance_table", HRMTableViewData{
+		Departments: depts,
+		Employees:   emps,
+		Attendances: atts,
+		Alert:       &AlertData{Type: "success", Message: fmt.Sprintf("Attendance recorded for employee %s on %s.", empID, res.Item.WorkDate)},
 	})
 }
 

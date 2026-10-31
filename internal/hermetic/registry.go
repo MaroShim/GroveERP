@@ -20,6 +20,7 @@ type MemoryRegistry struct {
 	billing      *memoryBillingRepo
 	finance      *memoryFinanceRepo
 	customers    *memoryCustomerRepo
+	hrm          *memoryHRMRepo
 	outbox       *memoryOutboxRepo
 	dlq          *event.MemoryDLQManager
 }
@@ -93,6 +94,7 @@ func NewMemoryRegistry() *MemoryRegistry {
 			data:    make(map[string]*db.Customer),
 			byTaxID: make(map[string]*db.Customer),
 		},
+		hrm:    newMemoryHRMRepo(),
 		outbox: outboxRepo,
 		dlq:    event.NewMemoryDLQManager(),
 	}
@@ -106,6 +108,7 @@ func (r *MemoryRegistry) Orders() db.OrderRepository                            
 func (r *MemoryRegistry) Billing() db.BillingRepository                             { return r.billing }
 func (r *MemoryRegistry) Finance() db.FinanceRepository                             { return r.finance }
 func (r *MemoryRegistry) Customers() db.CustomerRepository                         { return r.customers }
+func (r *MemoryRegistry) HRM() db.HRMRepository                                     { return r.hrm }
 func (r *MemoryRegistry) Outbox() db.OutboxRepository                               { return r.outbox }
 func (r *MemoryRegistry) DLQ() *event.MemoryDLQManager                             { return r.dlq }
 func (r *MemoryRegistry) Close() error                                              { return nil }
@@ -1041,6 +1044,268 @@ func (r *memoryFinanceRepo) ListExpenseClaims(ctx context.Context, status string
 	for _, claim := range r.claims {
 		if status == "" || claim.Status == status {
 			cp := *claim
+			filtered = append(filtered, &cp)
+		}
+	}
+	total := int64(len(filtered))
+	start := int(offset)
+	if start > len(filtered) {
+		start = len(filtered)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(filtered) {
+		end = len(filtered)
+	}
+	return filtered[start:end], total, nil
+}
+
+// --- In-Memory HRM ---
+
+type memoryHRMRepo struct {
+	mu          sync.RWMutex
+	departments map[string]*db.Department
+	byDeptCode  map[string]*db.Department
+	employees   map[string]*db.Employee
+	byEmpNum    map[string]*db.Employee
+	byUserID    map[string]*db.Employee
+	attendances map[string]*db.Attendance
+}
+
+func newMemoryHRMRepo() *memoryHRMRepo {
+	r := &memoryHRMRepo{
+		departments: make(map[string]*db.Department),
+		byDeptCode:  make(map[string]*db.Department),
+		employees:   make(map[string]*db.Employee),
+		byEmpNum:    make(map[string]*db.Employee),
+		byUserID:    make(map[string]*db.Employee),
+		attendances: make(map[string]*db.Attendance),
+	}
+
+	now := time.Now()
+	// Seed standard departments
+	seedDepts := []*db.Department{
+		{ID: "dept_tech", Code: "TECH", Name: "기술연구소", CreatedAt: now, CreatedBy: "system", UpdatedAt: now, UpdatedBy: "system"},
+		{ID: "dept_sales", Code: "SALES", Name: "영업본부", CreatedAt: now, CreatedBy: "system", UpdatedAt: now, UpdatedBy: "system"},
+		{ID: "dept_fin", Code: "FIN", Name: "재무회계팀", CreatedAt: now, CreatedBy: "system", UpdatedAt: now, UpdatedBy: "system"},
+		{ID: "dept_hr", Code: "HR", Name: "인사총무팀", CreatedAt: now, CreatedBy: "system", UpdatedAt: now, UpdatedBy: "system"},
+	}
+	for _, d := range seedDepts {
+		r.departments[d.ID] = d
+		r.byDeptCode[d.Code] = d
+	}
+
+	// Seed admin employee
+	adminEmp := &db.Employee{
+		ID:             "emp_admin",
+		UserID:         "usr_admin",
+		EmployeeNumber: "EMP-2026-001",
+		Name:           "시스템관리자",
+		Email:          "admin@grove.io",
+		DepartmentID:   "dept_tech",
+		Position:       "LEAD",
+		Status:         "ACTIVE",
+		HireDate:       now,
+		CreatedAt:      now,
+		CreatedBy:      "system",
+		UpdatedAt:      now,
+		UpdatedBy:      "system",
+	}
+	r.employees[adminEmp.ID] = adminEmp
+	r.byEmpNum[adminEmp.EmployeeNumber] = adminEmp
+	r.byUserID[adminEmp.UserID] = adminEmp
+
+	return r
+}
+
+func (r *memoryHRMRepo) GetDepartment(ctx context.Context, id string) (*db.Department, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	d, ok := r.departments[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *d
+	return &cp, nil
+}
+
+func (r *memoryHRMRepo) GetDepartmentByCode(ctx context.Context, code string) (*db.Department, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	d, ok := r.byDeptCode[code]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *d
+	return &cp, nil
+}
+
+func (r *memoryHRMRepo) ListDepartments(ctx context.Context, limit, offset int32) ([]*db.Department, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	total := int64(len(r.departments))
+	var res []*db.Department
+	for _, d := range r.departments {
+		cp := *d
+		res = append(res, &cp)
+	}
+	start := int(offset)
+	if start > len(res) {
+		start = len(res)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(res) {
+		end = len(res)
+	}
+	return res[start:end], total, nil
+}
+
+func (r *memoryHRMRepo) CreateDepartment(ctx context.Context, dept *db.Department) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.byDeptCode[dept.Code]; exists {
+		return db.ErrDuplicateKey
+	}
+	if dept.ID == "" {
+		dept.ID = id.NewWithPrefix("dept_")
+	}
+	now := time.Now()
+	dept.CreatedAt = now
+	dept.UpdatedAt = now
+	cp := *dept
+	r.departments[dept.ID] = &cp
+	r.byDeptCode[dept.Code] = &cp
+	return nil
+}
+
+func (r *memoryHRMRepo) GetEmployee(ctx context.Context, id string) (*db.Employee, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	e, ok := r.employees[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *e
+	return &cp, nil
+}
+
+func (r *memoryHRMRepo) GetEmployeeByNumber(ctx context.Context, number string) (*db.Employee, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	e, ok := r.byEmpNum[number]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *e
+	return &cp, nil
+}
+
+func (r *memoryHRMRepo) GetEmployeeByUserID(ctx context.Context, userID string) (*db.Employee, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	e, ok := r.byUserID[userID]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *e
+	return &cp, nil
+}
+
+func (r *memoryHRMRepo) ListEmployees(ctx context.Context, departmentID, status string, limit, offset int32) ([]*db.Employee, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var filtered []*db.Employee
+	for _, e := range r.employees {
+		if (departmentID == "" || e.DepartmentID == departmentID) &&
+			(status == "" || e.Status == status) {
+			cp := *e
+			filtered = append(filtered, &cp)
+		}
+	}
+	total := int64(len(filtered))
+	start := int(offset)
+	if start > len(filtered) {
+		start = len(filtered)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(filtered) {
+		end = len(filtered)
+	}
+	return filtered[start:end], total, nil
+}
+
+func (r *memoryHRMRepo) CreateEmployee(ctx context.Context, emp *db.Employee) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.byEmpNum[emp.EmployeeNumber]; exists {
+		return db.ErrDuplicateKey
+	}
+	if emp.ID == "" {
+		emp.ID = id.NewWithPrefix("emp_")
+	}
+	now := time.Now()
+	emp.CreatedAt = now
+	emp.UpdatedAt = now
+	cp := *emp
+	r.employees[emp.ID] = &cp
+	r.byEmpNum[emp.EmployeeNumber] = &cp
+	if emp.UserID != "" {
+		r.byUserID[emp.UserID] = &cp
+	}
+	return nil
+}
+
+func (r *memoryHRMRepo) UpdateEmployeeStatus(ctx context.Context, id, status, updatedBy string) (*db.Employee, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.employees[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	e.Status = status
+	e.UpdatedAt = time.Now()
+	e.UpdatedBy = updatedBy
+	cp := *e
+	return &cp, nil
+}
+
+func (r *memoryHRMRepo) RecordAttendance(ctx context.Context, att *db.Attendance) (*db.Attendance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := att.EmployeeID + "_" + att.WorkDate.Format("2006-01-02")
+	existing, ok := r.attendances[key]
+	if ok {
+		if att.CheckIn != "" {
+			existing.CheckIn = att.CheckIn
+		}
+		if att.CheckOut != "" {
+			existing.CheckOut = att.CheckOut
+		}
+		existing.Status = att.Status
+		existing.Notes = att.Notes
+		cp := *existing
+		return &cp, nil
+	}
+	if att.ID == "" {
+		att.ID = id.NewWithPrefix("att_")
+	}
+	att.CreatedAt = time.Now()
+	cp := *att
+	r.attendances[key] = &cp
+	return &cp, nil
+}
+
+func (r *memoryHRMRepo) ListAttendances(ctx context.Context, employeeID string, workDate *time.Time, limit, offset int32) ([]*db.Attendance, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var filtered []*db.Attendance
+	for _, a := range r.attendances {
+		matchEmp := (employeeID == "" || a.EmployeeID == employeeID)
+		matchDate := true
+		if workDate != nil && !workDate.IsZero() {
+			matchDate = a.WorkDate.Format("2006-01-02") == workDate.Format("2006-01-02")
+		}
+		if matchEmp && matchDate {
+			cp := *a
 			filtered = append(filtered, &cp)
 		}
 	}

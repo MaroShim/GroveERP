@@ -1,0 +1,126 @@
+{{define "view_hrm"}}
+<div class="dashboard-grid">
+    <!-- Departments Master Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[HRM.01] Departments &amp; Organization Hierarchy</span>
+            <span class="badge badge-accent">Org SSOT</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/hrm/departments" hx-target="#departments-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="dept_code">Dept Code</label>
+                        <input type="text" id="dept_code" name="code" placeholder="e.g. DESIGN" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="dept_name">Department Name</label>
+                        <input type="text" id="dept_name" name="name" placeholder="e.g. Product Design" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="dept_parent">Parent Dept ID</label>
+                        <input type="text" id="dept_parent" name="parent_id" placeholder="optional">
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Create Dept</button>
+                    </div>
+                </div>
+            </form>
+            <div id="departments-list-container">
+                {{template "departments_table" .HRMData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- Attendance & Work Hours Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[HRM.03] Daily Attendance &amp; Check-In</span>
+            <span class="badge badge-success">Time Log</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/hrm/attendance" hx-target="#attendance-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="att_emp_id">Employee ID</label>
+                        <input type="text" id="att_emp_id" name="employee_id" placeholder="e.g. emp_admin" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="att_date">Date (YYYY-MM-DD)</label>
+                        <input type="date" id="att_date" name="work_date">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="att_checkin">Check In</label>
+                        <input type="text" id="att_checkin" name="check_in" placeholder="09:00">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="att_checkout">Check Out</label>
+                        <input type="text" id="att_checkout" name="check_out" placeholder="18:00">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="att_status">Status</label>
+                        <select id="att_status" name="status">
+                            <option value="PRESENT" selected>PRESENT</option>
+                            <option value="REMOTE">REMOTE</option>
+                            <option value="LATE">LATE</option>
+                            <option value="LEAVE">LEAVE</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Log Attendance</button>
+                    </div>
+                </div>
+            </form>
+            <div id="attendance-list-container">
+                {{template "attendance_table" .HRMData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- Employee Directory Panel -->
+    <div class="box-frame" style="grid-column: 1 / -1;">
+        <div class="box-title">
+            <span>[HRM.02] Employee Directory &amp; Master Profiles</span>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <span class="badge badge-accent">Rueidis L1 CSC Cached (~100ns)</span>
+            </div>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/hrm/employees" hx-target="#employees-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="emp_num">Emp Number</label>
+                        <input type="text" id="emp_num" name="employee_number" placeholder="e.g. EMP-2026-002" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="emp_name">Full Name</label>
+                        <input type="text" id="emp_name" name="name" placeholder="e.g. 홍길동" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="emp_email">Email</label>
+                        <input type="email" id="emp_email" name="email" placeholder="e.g. gildong@grove.io" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="emp_dept">Dept ID</label>
+                        <input type="text" id="emp_dept" name="department_id" placeholder="dept_tech">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="emp_pos">Position</label>
+                        <input type="text" id="emp_pos" name="position" placeholder="SENIOR">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="emp_user_id">IdP User ID</label>
+                        <input type="text" id="emp_user_id" name="user_id" placeholder="usr_...">
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Register Employee</button>
+                    </div>
+                </div>
+            </form>
+            <div id="employees-list-container">
+                {{template "employees_table" .HRMData}}
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

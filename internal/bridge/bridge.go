@@ -10,6 +10,8 @@ import (
 	"grove/kitex_gen/billing/v1/billingservice"
 	customerv1 "grove/kitex_gen/customer/v1"
 	"grove/kitex_gen/customer/v1/customerservice"
+	hrmv1 "grove/kitex_gen/hrm/v1"
+	"grove/kitex_gen/hrm/v1/hrmservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	"grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1"
@@ -77,6 +79,22 @@ type CustomerBridge interface {
 	AdjustBalance(ctx context.Context, req *customerv1.AdjustBalanceRequest) (*customerv1.AdjustBalanceResponse, error)
 }
 
+// HRMBridge abstracts in-memory vs Kitex RPC calls for HRM/Org domain.
+type HRMBridge interface {
+	CreateDepartment(ctx context.Context, req *hrmv1.CreateDepartmentRequest) (*hrmv1.CreateDepartmentResponse, error)
+	GetDepartment(ctx context.Context, req *hrmv1.GetDepartmentRequest) (*hrmv1.GetDepartmentResponse, error)
+	ListDepartments(ctx context.Context, req *hrmv1.ListDepartmentsRequest) (*hrmv1.ListDepartmentsResponse, error)
+
+	CreateEmployee(ctx context.Context, req *hrmv1.CreateEmployeeRequest) (*hrmv1.CreateEmployeeResponse, error)
+	GetEmployee(ctx context.Context, req *hrmv1.GetEmployeeRequest) (*hrmv1.GetEmployeeResponse, error)
+	GetEmployeeByUserID(ctx context.Context, req *hrmv1.GetEmployeeByUserIDRequest) (*hrmv1.GetEmployeeByUserIDResponse, error)
+	ListEmployees(ctx context.Context, req *hrmv1.ListEmployeesRequest) (*hrmv1.ListEmployeesResponse, error)
+	UpdateEmployeeStatus(ctx context.Context, req *hrmv1.UpdateEmployeeStatusRequest) (*hrmv1.UpdateEmployeeStatusResponse, error)
+
+	RecordAttendance(ctx context.Context, req *hrmv1.RecordAttendanceRequest) (*hrmv1.RecordAttendanceResponse, error)
+	ListAttendances(ctx context.Context, req *hrmv1.ListAttendancesRequest) (*hrmv1.ListAttendancesResponse, error)
+}
+
 // BridgeRegistry aggregates all service bridges for the API Gateway and consumers.
 type BridgeRegistry interface {
 	Product() ProductBridge
@@ -84,6 +102,7 @@ type BridgeRegistry interface {
 	Order() OrderBridge
 	Billing() BillingBridge
 	Customer() CustomerBridge
+	HRM() HRMBridge
 	Mode() string
 }
 
@@ -96,6 +115,7 @@ type Config struct {
 	LocalOrder     orderv1.OrderService
 	LocalBilling   billingv1.BillingService
 	LocalCustomer  customerv1.CustomerService
+	LocalHRM       hrmv1.HRMService
 
 	// Remote endpoints for Microservice distributed Kitex calls
 	ProductAddr   string
@@ -103,6 +123,7 @@ type Config struct {
 	OrderAddr     string
 	BillingAddr   string
 	CustomerAddr  string
+	HRMAddr       string
 
 	// Client options allowing custom IPC transport (UDS, shmipc) or middleware
 	ProductClientOpts   []client.Option
@@ -110,6 +131,7 @@ type Config struct {
 	OrderClientOpts     []client.Option
 	BillingClientOpts   []client.Option
 	CustomerClientOpts  []client.Option
+	HRMClientOpts       []client.Option
 }
 
 type bridgeRegistry struct {
@@ -119,6 +141,7 @@ type bridgeRegistry struct {
 	order     OrderBridge
 	billing   BillingBridge
 	customer  CustomerBridge
+	hrm       HRMBridge
 }
 
 func (b *bridgeRegistry) Product() ProductBridge     { return b.product }
@@ -126,6 +149,7 @@ func (b *bridgeRegistry) Inventory() InventoryBridge { return b.inventory }
 func (b *bridgeRegistry) Order() OrderBridge         { return b.order }
 func (b *bridgeRegistry) Billing() BillingBridge     { return b.billing }
 func (b *bridgeRegistry) Customer() CustomerBridge   { return b.customer }
+func (b *bridgeRegistry) HRM() HRMBridge             { return b.hrm }
 func (b *bridgeRegistry) Mode() string               { return b.mode }
 
 // NewBridge creates a new BridgeRegistry switching seamlessly between local in-memory and remote Kitex RPC.
@@ -152,6 +176,9 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 		}
 		if cfg.LocalCustomer != nil {
 			reg.customer = &localCustomerBridge{svc: cfg.LocalCustomer}
+		}
+		if cfg.LocalHRM != nil {
+			reg.hrm = &localHRMBridge{svc: cfg.LocalHRM}
 		}
 		return reg, nil
 	}
@@ -200,6 +227,15 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 			return nil, fmt.Errorf("failed to create remote customer client: %w", err)
 		}
 		reg.customer = &remoteCustomerBridge{cli: cli}
+	}
+
+	if cfg.HRMAddr != "" {
+		opts := append([]client.Option{client.WithHostPorts(cfg.HRMAddr)}, cfg.HRMClientOpts...)
+		cli, err := hrmservice.NewClient("hrm-service", opts...)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create remote hrm client: %w", err)
+		}
+		reg.hrm = &remoteHRMBridge{cli: cli}
 	}
 
 	return reg, nil
@@ -442,6 +478,74 @@ func (b *remoteCustomerBridge) CheckCreditLimit(ctx context.Context, req *custom
 }
 func (b *remoteCustomerBridge) AdjustBalance(ctx context.Context, req *customerv1.AdjustBalanceRequest) (*customerv1.AdjustBalanceResponse, error) {
 	return b.cli.AdjustBalance(ctx, req)
+}
+
+// --- HRM Bridge Implementations ---
+
+type localHRMBridge struct{ svc hrmv1.HRMService }
+
+func (b *localHRMBridge) CreateDepartment(ctx context.Context, req *hrmv1.CreateDepartmentRequest) (*hrmv1.CreateDepartmentResponse, error) {
+	return b.svc.CreateDepartment(ctx, req)
+}
+func (b *localHRMBridge) GetDepartment(ctx context.Context, req *hrmv1.GetDepartmentRequest) (*hrmv1.GetDepartmentResponse, error) {
+	return b.svc.GetDepartment(ctx, req)
+}
+func (b *localHRMBridge) ListDepartments(ctx context.Context, req *hrmv1.ListDepartmentsRequest) (*hrmv1.ListDepartmentsResponse, error) {
+	return b.svc.ListDepartments(ctx, req)
+}
+func (b *localHRMBridge) CreateEmployee(ctx context.Context, req *hrmv1.CreateEmployeeRequest) (*hrmv1.CreateEmployeeResponse, error) {
+	return b.svc.CreateEmployee(ctx, req)
+}
+func (b *localHRMBridge) GetEmployee(ctx context.Context, req *hrmv1.GetEmployeeRequest) (*hrmv1.GetEmployeeResponse, error) {
+	return b.svc.GetEmployee(ctx, req)
+}
+func (b *localHRMBridge) GetEmployeeByUserID(ctx context.Context, req *hrmv1.GetEmployeeByUserIDRequest) (*hrmv1.GetEmployeeByUserIDResponse, error) {
+	return b.svc.GetEmployeeByUserID(ctx, req)
+}
+func (b *localHRMBridge) ListEmployees(ctx context.Context, req *hrmv1.ListEmployeesRequest) (*hrmv1.ListEmployeesResponse, error) {
+	return b.svc.ListEmployees(ctx, req)
+}
+func (b *localHRMBridge) UpdateEmployeeStatus(ctx context.Context, req *hrmv1.UpdateEmployeeStatusRequest) (*hrmv1.UpdateEmployeeStatusResponse, error) {
+	return b.svc.UpdateEmployeeStatus(ctx, req)
+}
+func (b *localHRMBridge) RecordAttendance(ctx context.Context, req *hrmv1.RecordAttendanceRequest) (*hrmv1.RecordAttendanceResponse, error) {
+	return b.svc.RecordAttendance(ctx, req)
+}
+func (b *localHRMBridge) ListAttendances(ctx context.Context, req *hrmv1.ListAttendancesRequest) (*hrmv1.ListAttendancesResponse, error) {
+	return b.svc.ListAttendances(ctx, req)
+}
+
+type remoteHRMBridge struct{ cli hrmservice.Client }
+
+func (b *remoteHRMBridge) CreateDepartment(ctx context.Context, req *hrmv1.CreateDepartmentRequest) (*hrmv1.CreateDepartmentResponse, error) {
+	return b.cli.CreateDepartment(ctx, req)
+}
+func (b *remoteHRMBridge) GetDepartment(ctx context.Context, req *hrmv1.GetDepartmentRequest) (*hrmv1.GetDepartmentResponse, error) {
+	return b.cli.GetDepartment(ctx, req)
+}
+func (b *remoteHRMBridge) ListDepartments(ctx context.Context, req *hrmv1.ListDepartmentsRequest) (*hrmv1.ListDepartmentsResponse, error) {
+	return b.cli.ListDepartments(ctx, req)
+}
+func (b *remoteHRMBridge) CreateEmployee(ctx context.Context, req *hrmv1.CreateEmployeeRequest) (*hrmv1.CreateEmployeeResponse, error) {
+	return b.cli.CreateEmployee(ctx, req)
+}
+func (b *remoteHRMBridge) GetEmployee(ctx context.Context, req *hrmv1.GetEmployeeRequest) (*hrmv1.GetEmployeeResponse, error) {
+	return b.cli.GetEmployee(ctx, req)
+}
+func (b *remoteHRMBridge) GetEmployeeByUserID(ctx context.Context, req *hrmv1.GetEmployeeByUserIDRequest) (*hrmv1.GetEmployeeByUserIDResponse, error) {
+	return b.cli.GetEmployeeByUserID(ctx, req)
+}
+func (b *remoteHRMBridge) ListEmployees(ctx context.Context, req *hrmv1.ListEmployeesRequest) (*hrmv1.ListEmployeesResponse, error) {
+	return b.cli.ListEmployees(ctx, req)
+}
+func (b *remoteHRMBridge) UpdateEmployeeStatus(ctx context.Context, req *hrmv1.UpdateEmployeeStatusRequest) (*hrmv1.UpdateEmployeeStatusResponse, error) {
+	return b.cli.UpdateEmployeeStatus(ctx, req)
+}
+func (b *remoteHRMBridge) RecordAttendance(ctx context.Context, req *hrmv1.RecordAttendanceRequest) (*hrmv1.RecordAttendanceResponse, error) {
+	return b.cli.RecordAttendance(ctx, req)
+}
+func (b *remoteHRMBridge) ListAttendances(ctx context.Context, req *hrmv1.ListAttendancesRequest) (*hrmv1.ListAttendancesResponse, error) {
+	return b.cli.ListAttendances(ctx, req)
 }
 
 

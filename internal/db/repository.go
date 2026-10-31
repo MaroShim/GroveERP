@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 var (
@@ -155,6 +156,66 @@ type FinanceRepository interface {
 	ListExpenseClaims(ctx context.Context, status string, limit, offset int32) ([]*ExpenseClaim, int64, error)
 }
 
+// HRM Domain Models
+type Department struct {
+	ID        string
+	Code      string
+	Name      string
+	ParentID  string
+	ManagerID string
+	CreatedAt time.Time
+	CreatedBy string
+	UpdatedAt time.Time
+	UpdatedBy string
+}
+
+type Employee struct {
+	ID             string
+	UserID         string
+	EmployeeNumber string
+	Name           string
+	Email          string
+	Phone          string
+	DepartmentID   string
+	Position       string
+	Status         string
+	HireDate       time.Time
+	CreatedAt      time.Time
+	CreatedBy      string
+	UpdatedAt      time.Time
+	UpdatedBy      string
+}
+
+type Attendance struct {
+	ID         string
+	EmployeeID string
+	WorkDate   time.Time
+	CheckIn    string
+	CheckOut   string
+	Status     string
+	Notes      string
+	CreatedAt  time.Time
+	CreatedBy  string
+}
+
+// HRMRepository defines operations for departments, employees, and attendance.
+type HRMRepository interface {
+	GetDepartment(ctx context.Context, id string) (*Department, error)
+	GetDepartmentByCode(ctx context.Context, code string) (*Department, error)
+	ListDepartments(ctx context.Context, limit, offset int32) ([]*Department, int64, error)
+	CreateDepartment(ctx context.Context, dept *Department) error
+
+	GetEmployee(ctx context.Context, id string) (*Employee, error)
+	GetEmployeeByNumber(ctx context.Context, number string) (*Employee, error)
+	GetEmployeeByUserID(ctx context.Context, userID string) (*Employee, error)
+	ListEmployees(ctx context.Context, departmentID, status string, limit, offset int32) ([]*Employee, int64, error)
+	CreateEmployee(ctx context.Context, emp *Employee) error
+	UpdateEmployeeStatus(ctx context.Context, id, status, updatedBy string) (*Employee, error)
+
+	RecordAttendance(ctx context.Context, att *Attendance) (*Attendance, error)
+	ListAttendances(ctx context.Context, employeeID string, workDate *time.Time, limit, offset int32) ([]*Attendance, int64, error)
+}
+
 // RepositoryRegistry aggregates all domain repository interfaces (SSOT).
 type RepositoryRegistry interface {
 	Items() ItemRepository
@@ -165,6 +226,7 @@ type RepositoryRegistry interface {
 	Billing() BillingRepository
 	Finance() FinanceRepository
 	Customers() CustomerRepository
+	HRM() HRMRepository
 	Outbox() OutboxRepository
 	Close() error
 }

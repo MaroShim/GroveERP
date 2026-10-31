@@ -5,6 +5,8 @@
     {{template "view_logistics" .}}
 {{else if eq .ActiveTab "finance"}}
     {{template "view_finance" .}}
+{{else if eq .ActiveTab "hrm"}}
+    {{template "view_hrm" .}}
 {{else if eq .ActiveTab "events"}}
     {{template "view_events" .}}
 {{else}}
