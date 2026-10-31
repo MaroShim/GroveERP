@@ -58,6 +58,34 @@ var serviceMethods = map[string]kitex.MethodInfo{
 		false,
 		kitex.WithStreamingMode(kitex.StreamingUnary),
 	),
+	"Restock": kitex.NewMethodInfo(
+		restockHandler,
+		newRestockArgs,
+		newRestockResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"TransferStock": kitex.NewMethodInfo(
+		transferStockHandler,
+		newTransferStockArgs,
+		newTransferStockResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"CreateWarehouse": kitex.NewMethodInfo(
+		createWarehouseHandler,
+		newCreateWarehouseArgs,
+		newCreateWarehouseResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
+	"ListWarehouses": kitex.NewMethodInfo(
+		listWarehousesHandler,
+		newListWarehousesArgs,
+		newListWarehousesResult,
+		false,
+		kitex.WithStreamingMode(kitex.StreamingUnary),
+	),
 }
 
 var (
@@ -790,6 +818,450 @@ func (p *RestoreStockResult) GetResult() interface{} {
 	return p.Success
 }
 
+func restockHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.RestockRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(inventoryv1.InventoryService).Restock(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *RestockArgs:
+		success, err := handler.(inventoryv1.InventoryService).Restock(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*RestockResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newRestockArgs() interface{} {
+	return &RestockArgs{}
+}
+
+func newRestockResult() interface{} {
+	return &RestockResult{}
+}
+
+type RestockArgs struct {
+	Req *v1.RestockRequest
+}
+
+func (p *RestockArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *RestockArgs) Unmarshal(in []byte) error {
+	msg := new(v1.RestockRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var RestockArgs_Req_DEFAULT *v1.RestockRequest
+
+func (p *RestockArgs) GetReq() *v1.RestockRequest {
+	if !p.IsSetReq() {
+		return RestockArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *RestockArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *RestockArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type RestockResult struct {
+	Success *v1.RestockResponse
+}
+
+var RestockResult_Success_DEFAULT *v1.RestockResponse
+
+func (p *RestockResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *RestockResult) Unmarshal(in []byte) error {
+	msg := new(v1.RestockResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *RestockResult) GetSuccess() *v1.RestockResponse {
+	if !p.IsSetSuccess() {
+		return RestockResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *RestockResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.RestockResponse)
+}
+
+func (p *RestockResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *RestockResult) GetResult() interface{} {
+	return p.Success
+}
+
+func transferStockHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.TransferStockRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(inventoryv1.InventoryService).TransferStock(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *TransferStockArgs:
+		success, err := handler.(inventoryv1.InventoryService).TransferStock(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*TransferStockResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newTransferStockArgs() interface{} {
+	return &TransferStockArgs{}
+}
+
+func newTransferStockResult() interface{} {
+	return &TransferStockResult{}
+}
+
+type TransferStockArgs struct {
+	Req *v1.TransferStockRequest
+}
+
+func (p *TransferStockArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *TransferStockArgs) Unmarshal(in []byte) error {
+	msg := new(v1.TransferStockRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var TransferStockArgs_Req_DEFAULT *v1.TransferStockRequest
+
+func (p *TransferStockArgs) GetReq() *v1.TransferStockRequest {
+	if !p.IsSetReq() {
+		return TransferStockArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *TransferStockArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *TransferStockArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type TransferStockResult struct {
+	Success *v1.TransferStockResponse
+}
+
+var TransferStockResult_Success_DEFAULT *v1.TransferStockResponse
+
+func (p *TransferStockResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *TransferStockResult) Unmarshal(in []byte) error {
+	msg := new(v1.TransferStockResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *TransferStockResult) GetSuccess() *v1.TransferStockResponse {
+	if !p.IsSetSuccess() {
+		return TransferStockResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *TransferStockResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.TransferStockResponse)
+}
+
+func (p *TransferStockResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *TransferStockResult) GetResult() interface{} {
+	return p.Success
+}
+
+func createWarehouseHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.CreateWarehouseRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(inventoryv1.InventoryService).CreateWarehouse(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *CreateWarehouseArgs:
+		success, err := handler.(inventoryv1.InventoryService).CreateWarehouse(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*CreateWarehouseResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newCreateWarehouseArgs() interface{} {
+	return &CreateWarehouseArgs{}
+}
+
+func newCreateWarehouseResult() interface{} {
+	return &CreateWarehouseResult{}
+}
+
+type CreateWarehouseArgs struct {
+	Req *v1.CreateWarehouseRequest
+}
+
+func (p *CreateWarehouseArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *CreateWarehouseArgs) Unmarshal(in []byte) error {
+	msg := new(v1.CreateWarehouseRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var CreateWarehouseArgs_Req_DEFAULT *v1.CreateWarehouseRequest
+
+func (p *CreateWarehouseArgs) GetReq() *v1.CreateWarehouseRequest {
+	if !p.IsSetReq() {
+		return CreateWarehouseArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *CreateWarehouseArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *CreateWarehouseArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type CreateWarehouseResult struct {
+	Success *v1.CreateWarehouseResponse
+}
+
+var CreateWarehouseResult_Success_DEFAULT *v1.CreateWarehouseResponse
+
+func (p *CreateWarehouseResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *CreateWarehouseResult) Unmarshal(in []byte) error {
+	msg := new(v1.CreateWarehouseResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *CreateWarehouseResult) GetSuccess() *v1.CreateWarehouseResponse {
+	if !p.IsSetSuccess() {
+		return CreateWarehouseResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *CreateWarehouseResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.CreateWarehouseResponse)
+}
+
+func (p *CreateWarehouseResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *CreateWarehouseResult) GetResult() interface{} {
+	return p.Success
+}
+
+func listWarehousesHandler(ctx context.Context, handler interface{}, arg, result interface{}) error {
+	switch s := arg.(type) {
+	case *streaming.Args:
+		st := s.Stream
+		req := new(v1.ListWarehousesRequest)
+		if err := st.RecvMsg(req); err != nil {
+			return err
+		}
+		resp, err := handler.(inventoryv1.InventoryService).ListWarehouses(ctx, req)
+		if err != nil {
+			return err
+		}
+		return st.SendMsg(resp)
+	case *ListWarehousesArgs:
+		success, err := handler.(inventoryv1.InventoryService).ListWarehouses(ctx, s.Req)
+		if err != nil {
+			return err
+		}
+		realResult := result.(*ListWarehousesResult)
+		realResult.Success = success
+		return nil
+	default:
+		return errInvalidMessageType
+	}
+}
+func newListWarehousesArgs() interface{} {
+	return &ListWarehousesArgs{}
+}
+
+func newListWarehousesResult() interface{} {
+	return &ListWarehousesResult{}
+}
+
+type ListWarehousesArgs struct {
+	Req *v1.ListWarehousesRequest
+}
+
+func (p *ListWarehousesArgs) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetReq() {
+		return out, nil
+	}
+	return proto.Marshal(p.Req)
+}
+
+func (p *ListWarehousesArgs) Unmarshal(in []byte) error {
+	msg := new(v1.ListWarehousesRequest)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Req = msg
+	return nil
+}
+
+var ListWarehousesArgs_Req_DEFAULT *v1.ListWarehousesRequest
+
+func (p *ListWarehousesArgs) GetReq() *v1.ListWarehousesRequest {
+	if !p.IsSetReq() {
+		return ListWarehousesArgs_Req_DEFAULT
+	}
+	return p.Req
+}
+
+func (p *ListWarehousesArgs) IsSetReq() bool {
+	return p.Req != nil
+}
+
+func (p *ListWarehousesArgs) GetFirstArgument() interface{} {
+	return p.Req
+}
+
+type ListWarehousesResult struct {
+	Success *v1.ListWarehousesResponse
+}
+
+var ListWarehousesResult_Success_DEFAULT *v1.ListWarehousesResponse
+
+func (p *ListWarehousesResult) Marshal(out []byte) ([]byte, error) {
+	if !p.IsSetSuccess() {
+		return out, nil
+	}
+	return proto.Marshal(p.Success)
+}
+
+func (p *ListWarehousesResult) Unmarshal(in []byte) error {
+	msg := new(v1.ListWarehousesResponse)
+	if err := proto.Unmarshal(in, msg); err != nil {
+		return err
+	}
+	p.Success = msg
+	return nil
+}
+
+func (p *ListWarehousesResult) GetSuccess() *v1.ListWarehousesResponse {
+	if !p.IsSetSuccess() {
+		return ListWarehousesResult_Success_DEFAULT
+	}
+	return p.Success
+}
+
+func (p *ListWarehousesResult) SetSuccess(x interface{}) {
+	p.Success = x.(*v1.ListWarehousesResponse)
+}
+
+func (p *ListWarehousesResult) IsSetSuccess() bool {
+	return p.Success != nil
+}
+
+func (p *ListWarehousesResult) GetResult() interface{} {
+	return p.Success
+}
+
 type kClient struct {
 	c client.Client
 }
@@ -855,6 +1327,46 @@ func (p *kClient) RestoreStock(ctx context.Context, Req *v1.RestoreStockRequest)
 	_args.Req = Req
 	var _result RestoreStockResult
 	if err = p.c.Call(ctx, "RestoreStock", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) Restock(ctx context.Context, Req *v1.RestockRequest) (r *v1.RestockResponse, err error) {
+	var _args RestockArgs
+	_args.Req = Req
+	var _result RestockResult
+	if err = p.c.Call(ctx, "Restock", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) TransferStock(ctx context.Context, Req *v1.TransferStockRequest) (r *v1.TransferStockResponse, err error) {
+	var _args TransferStockArgs
+	_args.Req = Req
+	var _result TransferStockResult
+	if err = p.c.Call(ctx, "TransferStock", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) CreateWarehouse(ctx context.Context, Req *v1.CreateWarehouseRequest) (r *v1.CreateWarehouseResponse, err error) {
+	var _args CreateWarehouseArgs
+	_args.Req = Req
+	var _result CreateWarehouseResult
+	if err = p.c.Call(ctx, "CreateWarehouse", &_args, &_result); err != nil {
+		return
+	}
+	return _result.GetSuccess(), nil
+}
+
+func (p *kClient) ListWarehouses(ctx context.Context, Req *v1.ListWarehousesRequest) (r *v1.ListWarehousesResponse, err error) {
+	var _args ListWarehousesArgs
+	_args.Req = Req
+	var _result ListWarehousesResult
+	if err = p.c.Call(ctx, "ListWarehouses", &_args, &_result); err != nil {
 		return
 	}
 	return _result.GetSuccess(), nil

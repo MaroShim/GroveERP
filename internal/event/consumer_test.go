@@ -157,6 +157,18 @@ func (m *mockInvBridge) ListInventory(ctx context.Context, req *inventoryv1.List
 func (m *mockInvBridge) RestoreStock(ctx context.Context, req *inventoryv1.RestoreStockRequest) (*inventoryv1.RestoreStockResponse, error) {
 	return &inventoryv1.RestoreStockResponse{Success: true}, nil
 }
+func (m *mockInvBridge) Restock(ctx context.Context, req *inventoryv1.RestockRequest) (*inventoryv1.RestockResponse, error) {
+	return &inventoryv1.RestockResponse{Success: true}, nil
+}
+func (m *mockInvBridge) TransferStock(ctx context.Context, req *inventoryv1.TransferStockRequest) (*inventoryv1.TransferStockResponse, error) {
+	return &inventoryv1.TransferStockResponse{Success: true}, nil
+}
+func (m *mockInvBridge) CreateWarehouse(ctx context.Context, req *inventoryv1.CreateWarehouseRequest) (*inventoryv1.CreateWarehouseResponse, error) {
+	return &inventoryv1.CreateWarehouseResponse{}, nil
+}
+func (m *mockInvBridge) ListWarehouses(ctx context.Context, req *inventoryv1.ListWarehousesRequest) (*inventoryv1.ListWarehousesResponse, error) {
+	return &inventoryv1.ListWarehousesResponse{}, nil
+}
 
 type mockBillBridge struct {
 	createInvoiceFunc func(ctx context.Context, req *billingv1.CreateInvoiceRequest) (*billingv1.CreateInvoiceResponse, error)

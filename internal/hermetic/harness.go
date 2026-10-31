@@ -50,7 +50,11 @@ func NewHarness() (*Harness, error) {
 	mem := NewMemoryRegistry()
 
 	prodSvc := product.NewService(mem.Items())
-	invSvc := inventory.NewService(mem.Inventories(), inventory.WithTransactionRepo(mem.InventoryTransactions()))
+	invSvc := inventory.NewService(mem.Inventories(),
+		inventory.WithTransactionRepo(mem.InventoryTransactions()),
+		inventory.WithWarehouseRepo(mem.Warehouses()),
+		inventory.WithOutbox(mem.Outbox()),
+	)
 	billSvc := billing.NewService(billing.WithRepository(mem.Billing()))
 	orderSvc := order.NewService(mem.Orders(), mem.Outbox())
 	custSvc := customer.NewService(mem.Customers())
@@ -93,14 +97,29 @@ func (h *Harness) SeedDemoData(ctx context.Context) error {
 	}
 
 	inv := &db.Inventory{
-		ItemID:            item.ID,
-		Quantity:          1000,
-		ReservedQuantity:  0,
-		AvailableQuantity: 1000,
-		CreatedBy:         "hermetic_seed",
-		UpdatedBy:         "hermetic_seed",
+		ItemID:               item.ID,
+		WarehouseID:          "wh_default",
+		Quantity:             1000,
+		ReservedQuantity:     0,
+		AvailableQuantity:    1000,
+		SafetyStockThreshold: 10,
+		CreatedBy:            "hermetic_seed",
+		UpdatedBy:            "hermetic_seed",
 	}
 	if err := h.Registry.Inventories().Create(ctx, inv); err != nil {
+		return err
+	}
+
+	wh := &db.Warehouse{
+		ID:        "wh_seoul_01",
+		Code:      "WH-SEOUL-01",
+		Name:      "Seoul Central Hub",
+		Location:  "Seoul Gangnam",
+		Status:    "ACTIVE",
+		CreatedBy: "hermetic_seed",
+		UpdatedBy: "hermetic_seed",
+	}
+	if err := h.Registry.Warehouses().Create(ctx, wh); err != nil {
 		return err
 	}
 
@@ -363,6 +382,60 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		return nil, fmt.Errorf("step 9 failed: expected credit check refusal for 6,000,000 KRW, but was allowed")
 	}
 
+	// 10. Multi-Warehouse, Safety Stock Alert, and One-Click Restock Verification
+	// 10.1 Verify warehouse query
+	whList, err := h.Bridge.Inventory().ListWarehouses(ctx, &inventoryv1.ListWarehousesRequest{Limit: 10})
+	if err != nil || len(whList.Warehouses) < 2 {
+		return nil, fmt.Errorf("step 10.1 failed: expected at least 2 warehouses, got %v (err: %v)", len(whList.GetWarehouses()), err)
+	}
+
+	// 10.2 Create a low-stock test item (quantity 12, reserve 5, deduct 5 -> available 7 <= threshold 10)
+	lowStockItem := &db.Item{
+		ID:        "item_hermetic_lowstock",
+		SKU:       "SKU-HERMETIC-LOW-01",
+		Name:      "Hermetic Low Stock Widget",
+		Price:     10000,
+		CreatedBy: "hermetic_runner",
+		UpdatedBy: "hermetic_runner",
+	}
+	_ = h.Registry.Items().Create(ctx, lowStockItem)
+	_ = h.Registry.Inventories().Create(ctx, &db.Inventory{
+		ItemID:               lowStockItem.ID,
+		WarehouseID:          "wh_seoul_01",
+		Quantity:             12,
+		ReservedQuantity:     0,
+		AvailableQuantity:    12,
+		SafetyStockThreshold: 10,
+		CreatedBy:            "hermetic_runner",
+		UpdatedBy:            "hermetic_runner",
+	})
+	_, _ = h.Bridge.Inventory().ReserveStock(ctx, &inventoryv1.ReserveStockRequest{
+		ItemId:      lowStockItem.ID,
+		Quantity:    5,
+		WarehouseId: "wh_seoul_01",
+		Operator:    "hermetic_runner",
+	})
+	deductLow, err := h.Bridge.Inventory().DeductStock(ctx, &inventoryv1.DeductStockRequest{
+		ItemId:      lowStockItem.ID,
+		Quantity:    5,
+		WarehouseId: "wh_seoul_01",
+		Operator:    "hermetic_runner",
+	})
+	if err != nil || !deductLow.Success || !deductLow.LowStockTriggered {
+		return nil, fmt.Errorf("step 10.2 failed: expected low_stock_triggered true, got %+v (err: %v)", deductLow, err)
+	}
+
+	// 10.3 One-Click Restock verification (+50 units -> quantity 57, is_low_stock false)
+	restockRes, err := h.Bridge.Inventory().Restock(ctx, &inventoryv1.RestockRequest{
+		ItemId:      lowStockItem.ID,
+		Quantity:    50,
+		WarehouseId: "wh_seoul_01",
+		Operator:    "hermetic_runner",
+	})
+	if err != nil || !restockRes.Success || restockRes.Inventory.Quantity != 57 || restockRes.Inventory.IsLowStock {
+		return nil, fmt.Errorf("step 10.3 failed: restock failed or is_low_stock still true: %+v (err: %v)", restockRes, err)
+	}
+
 	duration := time.Since(t0)
 	res := &Result{
 		Duration:    duration,
@@ -372,7 +445,7 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		TotalCredit: totalCredit,
 		ItemsCount:  len(orderRes.Order.Items),
 		Passed:      true,
-		Message:     fmt.Sprintf("Hermetic cycle (9-step E2E + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
+		Message:     fmt.Sprintf("Hermetic cycle (10-step E2E + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
 	}
 	return res, nil
 }

@@ -17,6 +17,10 @@ type Client interface {
 	DeductStock(ctx context.Context, Req *v1.DeductStockRequest, callOptions ...callopt.Option) (r *v1.DeductStockResponse, err error)
 	ReleaseStock(ctx context.Context, Req *v1.ReleaseStockRequest, callOptions ...callopt.Option) (r *v1.ReleaseStockResponse, err error)
 	RestoreStock(ctx context.Context, Req *v1.RestoreStockRequest, callOptions ...callopt.Option) (r *v1.RestoreStockResponse, err error)
+	Restock(ctx context.Context, Req *v1.RestockRequest, callOptions ...callopt.Option) (r *v1.RestockResponse, err error)
+	TransferStock(ctx context.Context, Req *v1.TransferStockRequest, callOptions ...callopt.Option) (r *v1.TransferStockResponse, err error)
+	CreateWarehouse(ctx context.Context, Req *v1.CreateWarehouseRequest, callOptions ...callopt.Option) (r *v1.CreateWarehouseResponse, err error)
+	ListWarehouses(ctx context.Context, Req *v1.ListWarehousesRequest, callOptions ...callopt.Option) (r *v1.ListWarehousesResponse, err error)
 }
 
 // NewClient creates a client for the service defined in IDL.
@@ -76,4 +80,24 @@ func (p *kInventoryServiceClient) ReleaseStock(ctx context.Context, Req *v1.Rele
 func (p *kInventoryServiceClient) RestoreStock(ctx context.Context, Req *v1.RestoreStockRequest, callOptions ...callopt.Option) (r *v1.RestoreStockResponse, err error) {
 	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
 	return p.kClient.RestoreStock(ctx, Req)
+}
+
+func (p *kInventoryServiceClient) Restock(ctx context.Context, Req *v1.RestockRequest, callOptions ...callopt.Option) (r *v1.RestockResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.Restock(ctx, Req)
+}
+
+func (p *kInventoryServiceClient) TransferStock(ctx context.Context, Req *v1.TransferStockRequest, callOptions ...callopt.Option) (r *v1.TransferStockResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.TransferStock(ctx, Req)
+}
+
+func (p *kInventoryServiceClient) CreateWarehouse(ctx context.Context, Req *v1.CreateWarehouseRequest, callOptions ...callopt.Option) (r *v1.CreateWarehouseResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.CreateWarehouse(ctx, Req)
+}
+
+func (p *kInventoryServiceClient) ListWarehouses(ctx context.Context, Req *v1.ListWarehousesRequest, callOptions ...callopt.Option) (r *v1.ListWarehousesResponse, err error) {
+	ctx = client.NewCtxWithCallOptions(ctx, callOptions)
+	return p.kClient.ListWarehouses(ctx, Req)
 }

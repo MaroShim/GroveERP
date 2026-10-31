@@ -12,25 +12,29 @@ import (
 
 const createInventory = `-- name: CreateInventory :exec
 INSERT INTO inventories (
-    item_id, quantity, reserved_quantity, created_by, updated_by
+    item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_by, updated_by
 ) VALUES (
-    ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?
 )
 `
 
 type CreateInventoryParams struct {
-	ItemID           string `json:"item_id"`
-	Quantity         int32  `json:"quantity"`
-	ReservedQuantity int32  `json:"reserved_quantity"`
-	CreatedBy        string `json:"created_by"`
-	UpdatedBy        string `json:"updated_by"`
+	ItemID               string `json:"item_id"`
+	WarehouseID          string `json:"warehouse_id"`
+	Quantity             int32  `json:"quantity"`
+	ReservedQuantity     int32  `json:"reserved_quantity"`
+	SafetyStockThreshold int32  `json:"safety_stock_threshold"`
+	CreatedBy            string `json:"created_by"`
+	UpdatedBy            string `json:"updated_by"`
 }
 
 func (q *Queries) CreateInventory(ctx context.Context, arg CreateInventoryParams) error {
 	_, err := q.db.ExecContext(ctx, createInventory,
 		arg.ItemID,
+		arg.WarehouseID,
 		arg.Quantity,
 		arg.ReservedQuantity,
+		arg.SafetyStockThreshold,
 		arg.CreatedBy,
 		arg.UpdatedBy,
 	)
@@ -66,7 +70,7 @@ func (q *Queries) DeductInventory(ctx context.Context, arg DeductInventoryParams
 }
 
 const getInventory = `-- name: GetInventory :one
-SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by FROM inventories
+SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by, warehouse_id, safety_stock_threshold FROM inventories
 WHERE item_id = ? LIMIT 1
 `
 
@@ -81,6 +85,8 @@ func (q *Queries) GetInventory(ctx context.Context, itemID string) (Inventory, e
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.WarehouseID,
+		&i.SafetyStockThreshold,
 	)
 	return i, err
 }
@@ -133,6 +139,38 @@ func (q *Queries) ReserveInventory(ctx context.Context, arg ReserveInventoryPara
 		arg.ItemID,
 		arg.Quantity,
 	)
+}
+
+const restockInventory = `-- name: RestockInventory :exec
+INSERT INTO inventories (
+    item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_by, updated_by
+) VALUES (
+    ?, ?, ?, 0, 10, ?, ?
+)
+ON DUPLICATE KEY UPDATE
+    quantity = quantity + VALUES(quantity),
+    warehouse_id = CASE WHEN VALUES(warehouse_id) <> '' THEN VALUES(warehouse_id) ELSE warehouse_id END,
+    updated_by = VALUES(updated_by),
+    updated_at = CURRENT_TIMESTAMP(6)
+`
+
+type RestockInventoryParams struct {
+	ItemID      string `json:"item_id"`
+	WarehouseID string `json:"warehouse_id"`
+	Quantity    int32  `json:"quantity"`
+	CreatedBy   string `json:"created_by"`
+	UpdatedBy   string `json:"updated_by"`
+}
+
+func (q *Queries) RestockInventory(ctx context.Context, arg RestockInventoryParams) error {
+	_, err := q.db.ExecContext(ctx, restockInventory,
+		arg.ItemID,
+		arg.WarehouseID,
+		arg.Quantity,
+		arg.CreatedBy,
+		arg.UpdatedBy,
+	)
+	return err
 }
 
 const restoreInventory = `-- name: RestoreInventory :execresult

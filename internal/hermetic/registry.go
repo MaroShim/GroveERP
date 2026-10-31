@@ -15,6 +15,7 @@ type MemoryRegistry struct {
 	items        *memoryItemRepo
 	inventories  *memoryInventoryRepo
 	invTx        *memoryInventoryTxRepo
+	warehouses   *memoryWarehouseRepo
 	orders       *memoryOrderRepo
 	billing      *memoryBillingRepo
 	customers    *memoryCustomerRepo
@@ -30,10 +31,29 @@ func NewMemoryRegistry() *MemoryRegistry {
 		txRepo: invTx,
 	}
 	outboxRepo := &memoryOutboxRepo{events: make([]*db.OutboxEvent, 0)}
+	whRepo := &memoryWarehouseRepo{
+		data:   make(map[string]*db.Warehouse),
+		byCode: make(map[string]*db.Warehouse),
+	}
+	defWH := &db.Warehouse{
+		ID:        "wh_default",
+		Code:      "WH-MAIN",
+		Name:      "Main Fulfillment Center",
+		Location:  "Seoul HQ",
+		Status:    "ACTIVE",
+		CreatedAt: time.Now(),
+		CreatedBy: "system",
+		UpdatedAt: time.Now(),
+		UpdatedBy: "system",
+	}
+	whRepo.data[defWH.ID] = defWH
+	whRepo.byCode[defWH.Code] = defWH
+
 	return &MemoryRegistry{
 		items:       &memoryItemRepo{data: make(map[string]*db.Item)},
 		inventories: inv,
 		invTx:       invTx,
+		warehouses:  whRepo,
 		orders: &memoryOrderRepo{
 			orders:     make(map[string]*db.Order),
 			items:      make(map[string][]*db.OrderItem),
@@ -58,6 +78,7 @@ func NewMemoryRegistry() *MemoryRegistry {
 func (r *MemoryRegistry) Items() db.ItemRepository                                 { return r.items }
 func (r *MemoryRegistry) Inventories() db.InventoryRepository                     { return r.inventories }
 func (r *MemoryRegistry) InventoryTransactions() db.InventoryTransactionRepository { return r.invTx }
+func (r *MemoryRegistry) Warehouses() db.WarehouseRepository                       { return r.warehouses }
 func (r *MemoryRegistry) Orders() db.OrderRepository                               { return r.orders }
 func (r *MemoryRegistry) Billing() db.BillingRepository                             { return r.billing }
 func (r *MemoryRegistry) Customers() db.CustomerRepository                         { return r.customers }
@@ -158,6 +179,13 @@ func (r *memoryInventoryRepo) List(ctx context.Context, limit int32) ([]*db.Inve
 func (r *memoryInventoryRepo) Create(ctx context.Context, inv *db.Inventory) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if inv.WarehouseID == "" {
+		inv.WarehouseID = "wh_default"
+	}
+	if inv.SafetyStockThreshold == 0 {
+		inv.SafetyStockThreshold = 10
+	}
+	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
 	r.data[inv.ItemID] = inv
 	return nil
 }
@@ -177,9 +205,14 @@ func (r *memoryInventoryRepo) Reserve(ctx context.Context, itemID string, qty in
 	inv.UpdatedBy = updatedBy
 	inv.UpdatedAt = time.Now()
 
+	whID := inv.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
 	_ = r.txRepo.Create(ctx, &db.InventoryTransaction{
 		ID:              id.NewWithPrefix("tx_"),
 		ItemID:          itemID,
+		WarehouseID:     whID,
 		TransactionType: "RESERVE",
 		Quantity:        qty,
 		BalanceAfter:    inv.AvailableQuantity,
@@ -236,6 +269,39 @@ func (r *memoryInventoryRepo) Restore(ctx context.Context, itemID string, qty in
 	inv.UpdatedBy = updatedBy
 	inv.UpdatedAt = time.Now()
 	return nil
+}
+
+func (r *memoryInventoryRepo) Restock(ctx context.Context, itemID, warehouseID string, qty int32, updatedBy string) (*db.Inventory, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if warehouseID == "" {
+		warehouseID = "wh_default"
+	}
+	inv, ok := r.data[itemID]
+	if !ok {
+		inv = &db.Inventory{
+			ItemID:               itemID,
+			WarehouseID:          warehouseID,
+			Quantity:             qty,
+			ReservedQuantity:     0,
+			AvailableQuantity:    qty,
+			SafetyStockThreshold: 10,
+			CreatedAt:            time.Now(),
+			CreatedBy:            updatedBy,
+			UpdatedAt:            time.Now(),
+			UpdatedBy:            updatedBy,
+		}
+		r.data[itemID] = inv
+		return inv, nil
+	}
+	inv.Quantity += qty
+	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
+	if warehouseID != "" {
+		inv.WarehouseID = warehouseID
+	}
+	inv.UpdatedBy = updatedBy
+	inv.UpdatedAt = time.Now()
+	return inv, nil
 }
 
 // --- In-Memory Inventory Transactions ---
@@ -672,4 +738,63 @@ func (r *memoryCustomerRepo) AdjustBalance(ctx context.Context, id string, delta
 	cust.UpdatedBy = updatedBy
 	cp := *cust
 	return &cp, nil
+}
+
+// --- In-Memory Warehouses ---
+
+type memoryWarehouseRepo struct {
+	mu     sync.RWMutex
+	data   map[string]*db.Warehouse
+	byCode map[string]*db.Warehouse
+}
+
+func (r *memoryWarehouseRepo) Get(ctx context.Context, id string) (*db.Warehouse, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	w, ok := r.data[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *w
+	return &cp, nil
+}
+
+func (r *memoryWarehouseRepo) GetByCode(ctx context.Context, code string) (*db.Warehouse, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	w, ok := r.byCode[code]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *w
+	return &cp, nil
+}
+
+func (r *memoryWarehouseRepo) List(ctx context.Context, limit, offset int32) ([]*db.Warehouse, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	res := make([]*db.Warehouse, 0, len(r.data))
+	for _, w := range r.data {
+		cp := *w
+		res = append(res, &cp)
+	}
+	return res, nil
+}
+
+func (r *memoryWarehouseRepo) Create(ctx context.Context, warehouse *db.Warehouse) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.byCode[warehouse.Code]; ok {
+		return db.ErrDuplicateKey
+	}
+	now := time.Now()
+	warehouse.CreatedAt = now
+	warehouse.UpdatedAt = now
+	if warehouse.Status == "" {
+		warehouse.Status = "ACTIVE"
+	}
+	cp := *warehouse
+	r.data[warehouse.ID] = &cp
+	r.byCode[warehouse.Code] = &cp
+	return nil
 }

@@ -535,6 +535,38 @@ func (h *DashboardHandler) GetInventory(ctx context.Context, c *app.RequestConte
 	}
 }
 
+// RestockItem handles one-click restock from the dashboard inventory table.
+func (h *DashboardHandler) RestockItem(ctx context.Context, c *app.RequestContext) {
+	itemID := c.Param("id")
+	if itemID == "" {
+		c.String(http.StatusBadRequest, "item_id required")
+		return
+	}
+	qty := int32(50)
+	if qtyStr := c.PostForm("quantity"); qtyStr != "" {
+		if q, err := strconv.Atoi(qtyStr); err == nil && q > 0 {
+			qty = int32(q)
+		}
+	}
+	whID := c.PostForm("warehouse_id")
+	if whID == "" {
+		whID = "wh_default"
+	}
+
+	_, err := h.bridge.Inventory().Restock(ctx, &inventoryv1.RestockRequest{
+		ItemId:      itemID,
+		Quantity:    qty,
+		WarehouseId: whID,
+		Operator:    "dashboard",
+	})
+	if err != nil {
+		c.String(http.StatusInternalServerError, "Restock failed: %v", err)
+		return
+	}
+
+	h.GetInventory(ctx, c)
+}
+
 // GetLedger returns the double-entry accounting ledger table HTML fragment for htmx live polling.
 func (h *DashboardHandler) GetLedger(ctx context.Context, c *app.RequestContext) {
 	entries := h.fetchLedger(ctx)

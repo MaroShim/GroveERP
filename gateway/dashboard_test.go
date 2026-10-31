@@ -108,6 +108,38 @@ func (i *mockInventoryBridge) RestoreStock(ctx context.Context, req *inventoryv1
 	return &inventoryv1.RestoreStockResponse{Success: true}, nil
 }
 
+func (i *mockInventoryBridge) Restock(ctx context.Context, req *inventoryv1.RestockRequest) (*inventoryv1.RestockResponse, error) {
+	if i.m.inventories != nil {
+		i.m.inventories[req.ItemId] += req.Quantity
+	}
+	return &inventoryv1.RestockResponse{
+		Success: true,
+		Inventory: &inventoryv1.Inventory{
+			ItemId:            req.ItemId,
+			Quantity:          i.m.inventories[req.ItemId],
+			AvailableQuantity: i.m.inventories[req.ItemId],
+		},
+	}, nil
+}
+
+func (i *mockInventoryBridge) TransferStock(ctx context.Context, req *inventoryv1.TransferStockRequest) (*inventoryv1.TransferStockResponse, error) {
+	return &inventoryv1.TransferStockResponse{Success: true}, nil
+}
+
+func (i *mockInventoryBridge) CreateWarehouse(ctx context.Context, req *inventoryv1.CreateWarehouseRequest) (*inventoryv1.CreateWarehouseResponse, error) {
+	return &inventoryv1.CreateWarehouseResponse{
+		Warehouse: &inventoryv1.Warehouse{
+			Id:   "wh_" + req.Code,
+			Code: req.Code,
+			Name: req.Name,
+		},
+	}, nil
+}
+
+func (i *mockInventoryBridge) ListWarehouses(ctx context.Context, req *inventoryv1.ListWarehousesRequest) (*inventoryv1.ListWarehousesResponse, error) {
+	return &inventoryv1.ListWarehousesResponse{}, nil
+}
+
 type mockOrderBridge struct{ m *mockBridge }
 
 func (o *mockOrderBridge) CreateOrder(ctx context.Context, req *orderv1.CreateOrderRequest) (*orderv1.CreateOrderResponse, error) {
@@ -363,6 +395,22 @@ func TestWebDashboardE2E(t *testing.T) {
 	invBody := string(wInv.Result().Body())
 	if !strings.Contains(invBody, "inventory-table-wrapper") {
 		t.Errorf("expected inventory table wrapper in partial, got: %s", invBody)
+	}
+
+	// 6.1 POST /dashboard/inventory/:id/restock (HTMX one-click restock)
+	restockForm := url.Values{}
+	restockForm.Set("warehouse_id", "wh_default")
+	restockForm.Set("quantity", "50")
+	wRestock := ut.PerformRequest(h.Engine, "POST", "/dashboard/inventory/item_hermetic_aeron/restock",
+		&ut.Body{Body: strings.NewReader(restockForm.Encode()), Len: len(restockForm.Encode())},
+		ut.Header{Key: "Content-Type", Value: "application/x-www-form-urlencoded"},
+	)
+	if wRestock.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from POST /dashboard/inventory/:id/restock, got %d", wRestock.Result().StatusCode())
+	}
+	restockBody := string(wRestock.Result().Body())
+	if !strings.Contains(restockBody, "inventory-table-wrapper") {
+		t.Errorf("expected updated inventory table wrapper in restock partial, got: %s", restockBody)
 	}
 
 	// 7. GET /dashboard/ledger (HTMX ledger polling fragment)

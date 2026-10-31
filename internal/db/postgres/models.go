@@ -26,13 +26,15 @@ type Customer struct {
 }
 
 type Inventory struct {
-	ItemID           string             `json:"item_id"`
-	Quantity         int32              `json:"quantity"`
-	ReservedQuantity int32              `json:"reserved_quantity"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	CreatedBy        string             `json:"created_by"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy        string             `json:"updated_by"`
+	ItemID               string             `json:"item_id"`
+	Quantity             int32              `json:"quantity"`
+	ReservedQuantity     int32              `json:"reserved_quantity"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	CreatedBy            string             `json:"created_by"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy            string             `json:"updated_by"`
+	WarehouseID          string             `json:"warehouse_id"`
+	SafetyStockThreshold int32              `json:"safety_stock_threshold"`
 }
 
 type InventoryTransaction struct {
@@ -46,6 +48,7 @@ type InventoryTransaction struct {
 	CreatedBy       string             `json:"created_by"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy       string             `json:"updated_by"`
+	WarehouseID     string             `json:"warehouse_id"`
 }
 
 type Invoice struct {
@@ -131,4 +134,16 @@ type OutboxEvent struct {
 	CreatedBy     string             `json:"created_by"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 	UpdatedBy     string             `json:"updated_by"`
+}
+
+type Warehouse struct {
+	ID        string             `json:"id"`
+	Code      string             `json:"code"`
+	Name      string             `json:"name"`
+	Location  string             `json:"location"`
+	Status    string             `json:"status"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	CreatedBy string             `json:"created_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy string             `json:"updated_by"`
 }

@@ -68,6 +68,15 @@ type InventoryRepository interface {
 	Deduct(ctx context.Context, itemID string, qty int32, updatedBy string) error
 	Release(ctx context.Context, itemID string, qty int32, updatedBy string) error
 	Restore(ctx context.Context, itemID string, qty int32, updatedBy string) error
+	Restock(ctx context.Context, itemID, warehouseID string, qty int32, updatedBy string) (*Inventory, error)
+}
+
+// WarehouseRepository defines operations for the warehouse master domain.
+type WarehouseRepository interface {
+	Get(ctx context.Context, id string) (*Warehouse, error)
+	GetByCode(ctx context.Context, code string) (*Warehouse, error)
+	List(ctx context.Context, limit, offset int32) ([]*Warehouse, error)
+	Create(ctx context.Context, warehouse *Warehouse) error
 }
 
 // InventoryTransactionRepository defines operations for the immutable inventory transaction log.
@@ -130,6 +139,7 @@ type RepositoryRegistry interface {
 	Items() ItemRepository
 	Inventories() InventoryRepository
 	InventoryTransactions() InventoryTransactionRepository
+	Warehouses() WarehouseRepository
 	Orders() OrderRepository
 	Billing() BillingRepository
 	Customers() CustomerRepository

@@ -9,11 +9,14 @@ import (
 )
 
 type Inventory struct {
-	ItemId            string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
-	Quantity          int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
-	ReservedQuantity  int32  `protobuf:"varint,3,opt,name=reserved_quantity" json:"reserved_quantity,omitempty"`
-	AvailableQuantity int32  `protobuf:"varint,4,opt,name=available_quantity" json:"available_quantity,omitempty"`
-	UpdatedAt         string `protobuf:"bytes,5,opt,name=updated_at" json:"updated_at,omitempty"`
+	ItemId               string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	Quantity             int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
+	ReservedQuantity     int32  `protobuf:"varint,3,opt,name=reserved_quantity" json:"reserved_quantity,omitempty"`
+	AvailableQuantity    int32  `protobuf:"varint,4,opt,name=available_quantity" json:"available_quantity,omitempty"`
+	UpdatedAt            string `protobuf:"bytes,5,opt,name=updated_at" json:"updated_at,omitempty"`
+	WarehouseId          string `protobuf:"bytes,6,opt,name=warehouse_id" json:"warehouse_id,omitempty"`
+	SafetyStockThreshold int32  `protobuf:"varint,7,opt,name=safety_stock_threshold" json:"safety_stock_threshold,omitempty"`
+	IsLowStock           bool   `protobuf:"varint,8,opt,name=is_low_stock" json:"is_low_stock,omitempty"`
 }
 
 func (x *Inventory) Reset() { *x = Inventory{} }
@@ -57,8 +60,95 @@ func (x *Inventory) GetUpdatedAt() string {
 	return ""
 }
 
+func (x *Inventory) GetWarehouseId() string {
+	if x != nil {
+		return x.WarehouseId
+	}
+	return ""
+}
+
+func (x *Inventory) GetSafetyStockThreshold() int32 {
+	if x != nil {
+		return x.SafetyStockThreshold
+	}
+	return 0
+}
+
+func (x *Inventory) GetIsLowStock() bool {
+	if x != nil {
+		return x.IsLowStock
+	}
+	return false
+}
+
+type Warehouse struct {
+	Id        string `protobuf:"bytes,1,opt,name=id" json:"id,omitempty"`
+	Code      string `protobuf:"bytes,2,opt,name=code" json:"code,omitempty"`
+	Name      string `protobuf:"bytes,3,opt,name=name" json:"name,omitempty"`
+	Location  string `protobuf:"bytes,4,opt,name=location" json:"location,omitempty"`
+	Status    string `protobuf:"bytes,5,opt,name=status" json:"status,omitempty"`
+	CreatedAt string `protobuf:"bytes,6,opt,name=created_at" json:"created_at,omitempty"`
+	UpdatedAt string `protobuf:"bytes,7,opt,name=updated_at" json:"updated_at,omitempty"`
+}
+
+func (x *Warehouse) Reset() { *x = Warehouse{} }
+
+func (x *Warehouse) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *Warehouse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *Warehouse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Warehouse) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *Warehouse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Warehouse) GetLocation() string {
+	if x != nil {
+		return x.Location
+	}
+	return ""
+}
+
+func (x *Warehouse) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *Warehouse) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *Warehouse) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
 type GetInventoryRequest struct {
-	ItemId string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	ItemId      string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	WarehouseId string `protobuf:"bytes,2,opt,name=warehouse_id" json:"warehouse_id,omitempty"`
 }
 
 func (x *GetInventoryRequest) Reset() { *x = GetInventoryRequest{} }
@@ -70,6 +160,13 @@ func (x *GetInventoryRequest) Unmarshal(in []byte) error { return prutal.Unmarsh
 func (x *GetInventoryRequest) GetItemId() string {
 	if x != nil {
 		return x.ItemId
+	}
+	return ""
+}
+
+func (x *GetInventoryRequest) GetWarehouseId() string {
+	if x != nil {
+		return x.WarehouseId
 	}
 	return ""
 }
@@ -92,10 +189,11 @@ func (x *GetInventoryResponse) GetInventory() *Inventory {
 }
 
 type ReserveStockRequest struct {
-	ItemId   string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
-	Quantity int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
-	OrderId  string `protobuf:"bytes,3,opt,name=order_id" json:"order_id,omitempty"`
-	Operator string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+	ItemId      string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	Quantity    int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
+	OrderId     string `protobuf:"bytes,3,opt,name=order_id" json:"order_id,omitempty"`
+	Operator    string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+	WarehouseId string `protobuf:"bytes,5,opt,name=warehouse_id" json:"warehouse_id,omitempty"`
 }
 
 func (x *ReserveStockRequest) Reset() { *x = ReserveStockRequest{} }
@@ -128,6 +226,13 @@ func (x *ReserveStockRequest) GetOrderId() string {
 func (x *ReserveStockRequest) GetOperator() string {
 	if x != nil {
 		return x.Operator
+	}
+	return ""
+}
+
+func (x *ReserveStockRequest) GetWarehouseId() string {
+	if x != nil {
+		return x.WarehouseId
 	}
 	return ""
 }
@@ -166,10 +271,11 @@ func (x *ReserveStockResponse) GetErrorMessage() string {
 }
 
 type DeductStockRequest struct {
-	ItemId   string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
-	Quantity int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
-	OrderId  string `protobuf:"bytes,3,opt,name=order_id" json:"order_id,omitempty"`
-	Operator string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+	ItemId      string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	Quantity    int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
+	OrderId     string `protobuf:"bytes,3,opt,name=order_id" json:"order_id,omitempty"`
+	Operator    string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+	WarehouseId string `protobuf:"bytes,5,opt,name=warehouse_id" json:"warehouse_id,omitempty"`
 }
 
 func (x *DeductStockRequest) Reset() { *x = DeductStockRequest{} }
@@ -206,10 +312,18 @@ func (x *DeductStockRequest) GetOperator() string {
 	return ""
 }
 
+func (x *DeductStockRequest) GetWarehouseId() string {
+	if x != nil {
+		return x.WarehouseId
+	}
+	return ""
+}
+
 type DeductStockResponse struct {
 	Success           bool   `protobuf:"varint,1,opt,name=success" json:"success,omitempty"`
 	RemainingQuantity int32  `protobuf:"varint,2,opt,name=remaining_quantity" json:"remaining_quantity,omitempty"`
 	ErrorMessage      string `protobuf:"bytes,3,opt,name=error_message" json:"error_message,omitempty"`
+	LowStockTriggered bool   `protobuf:"varint,4,opt,name=low_stock_triggered" json:"low_stock_triggered,omitempty"`
 }
 
 func (x *DeductStockResponse) Reset() { *x = DeductStockResponse{} }
@@ -239,11 +353,19 @@ func (x *DeductStockResponse) GetErrorMessage() string {
 	return ""
 }
 
+func (x *DeductStockResponse) GetLowStockTriggered() bool {
+	if x != nil {
+		return x.LowStockTriggered
+	}
+	return false
+}
+
 type ReleaseStockRequest struct {
-	ItemId   string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
-	Quantity int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
-	OrderId  string `protobuf:"bytes,3,opt,name=order_id" json:"order_id,omitempty"`
-	Operator string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+	ItemId      string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	Quantity    int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
+	OrderId     string `protobuf:"bytes,3,opt,name=order_id" json:"order_id,omitempty"`
+	Operator    string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+	WarehouseId string `protobuf:"bytes,5,opt,name=warehouse_id" json:"warehouse_id,omitempty"`
 }
 
 func (x *ReleaseStockRequest) Reset() { *x = ReleaseStockRequest{} }
@@ -276,6 +398,13 @@ func (x *ReleaseStockRequest) GetOrderId() string {
 func (x *ReleaseStockRequest) GetOperator() string {
 	if x != nil {
 		return x.Operator
+	}
+	return ""
+}
+
+func (x *ReleaseStockRequest) GetWarehouseId() string {
+	if x != nil {
+		return x.WarehouseId
 	}
 	return ""
 }
@@ -314,7 +443,8 @@ func (x *ReleaseStockResponse) GetErrorMessage() string {
 }
 
 type ListInventoryRequest struct {
-	Limit int32 `protobuf:"varint,1,opt,name=limit" json:"limit,omitempty"`
+	Limit       int32  `protobuf:"varint,1,opt,name=limit" json:"limit,omitempty"`
+	WarehouseId string `protobuf:"bytes,2,opt,name=warehouse_id" json:"warehouse_id,omitempty"`
 }
 
 func (x *ListInventoryRequest) Reset() { *x = ListInventoryRequest{} }
@@ -328,6 +458,13 @@ func (x *ListInventoryRequest) GetLimit() int32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ListInventoryRequest) GetWarehouseId() string {
+	if x != nil {
+		return x.WarehouseId
+	}
+	return ""
 }
 
 type ListInventoryResponse struct {
@@ -350,10 +487,11 @@ func (x *ListInventoryResponse) GetItems() []*Inventory {
 }
 
 type RestoreStockRequest struct {
-	ItemId   string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
-	Quantity int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
-	OrderId  string `protobuf:"bytes,3,opt,name=order_id" json:"order_id,omitempty"`
-	Operator string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+	ItemId      string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	Quantity    int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
+	OrderId     string `protobuf:"bytes,3,opt,name=order_id" json:"order_id,omitempty"`
+	Operator    string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+	WarehouseId string `protobuf:"bytes,5,opt,name=warehouse_id" json:"warehouse_id,omitempty"`
 }
 
 func (x *RestoreStockRequest) Reset() { *x = RestoreStockRequest{} }
@@ -386,6 +524,13 @@ func (x *RestoreStockRequest) GetOrderId() string {
 func (x *RestoreStockRequest) GetOperator() string {
 	if x != nil {
 		return x.Operator
+	}
+	return ""
+}
+
+func (x *RestoreStockRequest) GetWarehouseId() string {
+	if x != nil {
+		return x.WarehouseId
 	}
 	return ""
 }
@@ -423,6 +568,272 @@ func (x *RestoreStockResponse) GetErrorMessage() string {
 	return ""
 }
 
+type RestockRequest struct {
+	ItemId      string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	Quantity    int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
+	WarehouseId string `protobuf:"bytes,3,opt,name=warehouse_id" json:"warehouse_id,omitempty"`
+	Operator    string `protobuf:"bytes,4,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *RestockRequest) Reset() { *x = RestockRequest{} }
+
+func (x *RestockRequest) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *RestockRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *RestockRequest) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *RestockRequest) GetQuantity() int32 {
+	if x != nil {
+		return x.Quantity
+	}
+	return 0
+}
+
+func (x *RestockRequest) GetWarehouseId() string {
+	if x != nil {
+		return x.WarehouseId
+	}
+	return ""
+}
+
+func (x *RestockRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type RestockResponse struct {
+	Success   bool       `protobuf:"varint,1,opt,name=success" json:"success,omitempty"`
+	Inventory *Inventory `protobuf:"bytes,2,opt,name=inventory" json:"inventory,omitempty"`
+	Message   string     `protobuf:"bytes,3,opt,name=message" json:"message,omitempty"`
+}
+
+func (x *RestockResponse) Reset() { *x = RestockResponse{} }
+
+func (x *RestockResponse) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *RestockResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *RestockResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *RestockResponse) GetInventory() *Inventory {
+	if x != nil {
+		return x.Inventory
+	}
+	return nil
+}
+
+func (x *RestockResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type TransferStockRequest struct {
+	ItemId          string `protobuf:"bytes,1,opt,name=item_id" json:"item_id,omitempty"`
+	Quantity        int32  `protobuf:"varint,2,opt,name=quantity" json:"quantity,omitempty"`
+	FromWarehouseId string `protobuf:"bytes,3,opt,name=from_warehouse_id" json:"from_warehouse_id,omitempty"`
+	ToWarehouseId   string `protobuf:"bytes,4,opt,name=to_warehouse_id" json:"to_warehouse_id,omitempty"`
+	Operator        string `protobuf:"bytes,5,opt,name=operator" json:"operator,omitempty"`
+}
+
+func (x *TransferStockRequest) Reset() { *x = TransferStockRequest{} }
+
+func (x *TransferStockRequest) Marshal(in []byte) ([]byte, error) { return prutal.MarshalAppend(in, x) }
+
+func (x *TransferStockRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *TransferStockRequest) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *TransferStockRequest) GetQuantity() int32 {
+	if x != nil {
+		return x.Quantity
+	}
+	return 0
+}
+
+func (x *TransferStockRequest) GetFromWarehouseId() string {
+	if x != nil {
+		return x.FromWarehouseId
+	}
+	return ""
+}
+
+func (x *TransferStockRequest) GetToWarehouseId() string {
+	if x != nil {
+		return x.ToWarehouseId
+	}
+	return ""
+}
+
+func (x *TransferStockRequest) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+type TransferStockResponse struct {
+	Success bool   `protobuf:"varint,1,opt,name=success" json:"success,omitempty"`
+	Message string `protobuf:"bytes,2,opt,name=message" json:"message,omitempty"`
+}
+
+func (x *TransferStockResponse) Reset() { *x = TransferStockResponse{} }
+
+func (x *TransferStockResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *TransferStockResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *TransferStockResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+func (x *TransferStockResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type CreateWarehouseRequest struct {
+	Code      string `protobuf:"bytes,1,opt,name=code" json:"code,omitempty"`
+	Name      string `protobuf:"bytes,2,opt,name=name" json:"name,omitempty"`
+	Location  string `protobuf:"bytes,3,opt,name=location" json:"location,omitempty"`
+	CreatedBy string `protobuf:"bytes,4,opt,name=created_by" json:"created_by,omitempty"`
+}
+
+func (x *CreateWarehouseRequest) Reset() { *x = CreateWarehouseRequest{} }
+
+func (x *CreateWarehouseRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *CreateWarehouseRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CreateWarehouseRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *CreateWarehouseRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateWarehouseRequest) GetLocation() string {
+	if x != nil {
+		return x.Location
+	}
+	return ""
+}
+
+func (x *CreateWarehouseRequest) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+type CreateWarehouseResponse struct {
+	Warehouse *Warehouse `protobuf:"bytes,1,opt,name=warehouse" json:"warehouse,omitempty"`
+}
+
+func (x *CreateWarehouseResponse) Reset() { *x = CreateWarehouseResponse{} }
+
+func (x *CreateWarehouseResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *CreateWarehouseResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *CreateWarehouseResponse) GetWarehouse() *Warehouse {
+	if x != nil {
+		return x.Warehouse
+	}
+	return nil
+}
+
+type ListWarehousesRequest struct {
+	Limit  int32 `protobuf:"varint,1,opt,name=limit" json:"limit,omitempty"`
+	Offset int32 `protobuf:"varint,2,opt,name=offset" json:"offset,omitempty"`
+}
+
+func (x *ListWarehousesRequest) Reset() { *x = ListWarehousesRequest{} }
+
+func (x *ListWarehousesRequest) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *ListWarehousesRequest) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *ListWarehousesRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListWarehousesRequest) GetOffset() int32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+type ListWarehousesResponse struct {
+	Warehouses []*Warehouse `protobuf:"bytes,1,rep,name=warehouses" json:"warehouses,omitempty"`
+	Total      int64        `protobuf:"varint,2,opt,name=total" json:"total,omitempty"`
+}
+
+func (x *ListWarehousesResponse) Reset() { *x = ListWarehousesResponse{} }
+
+func (x *ListWarehousesResponse) Marshal(in []byte) ([]byte, error) {
+	return prutal.MarshalAppend(in, x)
+}
+
+func (x *ListWarehousesResponse) Unmarshal(in []byte) error { return prutal.Unmarshal(in, x) }
+
+func (x *ListWarehousesResponse) GetWarehouses() []*Warehouse {
+	if x != nil {
+		return x.Warehouses
+	}
+	return nil
+}
+
+func (x *ListWarehousesResponse) GetTotal() int64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
 type InventoryService interface {
 	GetInventory(ctx context.Context, req *GetInventoryRequest) (res *GetInventoryResponse, err error)
 	ListInventory(ctx context.Context, req *ListInventoryRequest) (res *ListInventoryResponse, err error)
@@ -430,4 +841,8 @@ type InventoryService interface {
 	DeductStock(ctx context.Context, req *DeductStockRequest) (res *DeductStockResponse, err error)
 	ReleaseStock(ctx context.Context, req *ReleaseStockRequest) (res *ReleaseStockResponse, err error)
 	RestoreStock(ctx context.Context, req *RestoreStockRequest) (res *RestoreStockResponse, err error)
+	Restock(ctx context.Context, req *RestockRequest) (res *RestockResponse, err error)
+	TransferStock(ctx context.Context, req *TransferStockRequest) (res *TransferStockResponse, err error)
+	CreateWarehouse(ctx context.Context, req *CreateWarehouseRequest) (res *CreateWarehouseResponse, err error)
+	ListWarehouses(ctx context.Context, req *ListWarehousesRequest) (res *ListWarehousesResponse, err error)
 }

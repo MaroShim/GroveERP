@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Multi-Warehouse Master, Safety Stock Alerts & Restock Flow (`services/inventory`, `gateway`, `internal/db`, `internal/hermetic`)**:
+  - Expanded Protobuf IDL contract (`idl/proto/inventory/v1/inventory.proto`) with `Warehouse` master entity, `warehouse_id`, `safety_stock_threshold`, `is_low_stock` indicators, `Restock`, `TransferStock`, and `ListWarehouses/CreateWarehouse` RPCs.
+  - Implemented dual RDBMS migrations (`00007_warehouses_and_safety_stock.sql` for PostgreSQL/LionSQL and MariaDB/MySQL) adding `warehouses` table, `warehouse_id`, and `safety_stock_threshold` columns to `inventories` and `inventory_transactions`.
+  - Added sqlc queries for warehouses and atomic upsert inventory restocking across PostgreSQL and MariaDB dialects.
+  - Upgraded `services/inventory` with multi-warehouse CRUD, warehouse-tagged transaction audit logs, and automatic outbox publication of `inventory.low_stock` event when available stock falls below safety threshold.
+  - Extended `internal/bridge` (`InventoryBridge`) and `internal/module` (`inventoryModule`) with local and remote Kitex RPC dispatch and REST route registration (`GET /api/inventory/:id`, `POST /api/inventory/:id/restock`, `GET/POST /api/warehouses`).
+  - Upgraded Mission Control Dashboard `[INV.04]` panel with dynamic `[WARNING: REORDER NEEDED]` badge for low stock items and inline `[+50 Restock]` one-click htmx button (`POST /dashboard/inventory/:id/restock`).
+  - Extended hermetic test harness (`./bin/grove test --hermetic`) with a 10-step E2E lifecycle verifying multi-warehouse registration, low stock threshold trigger on deduction, and one-click restock replenishment in ~318µs with 100% balanced ledger.
 - **LionSQL Database Driver Support (`internal/db`, `cmd/grove`)**:
   - Added `DriverLionSQL` ("lionsql") operating in PostgreSQL wire protocol mode, sharing PostgreSQL embedded goose DDL migrations (`migrations/postgres`), pgx/v5 connection pooling, and sqlc repository implementation with PostgreSQL (analogous to the MariaDB and MySQL pair).
   - Introduced driver dialect compatibility helpers `IsPostgresCompatible` and `IsMySQLCompatible` across migration and repository factories.

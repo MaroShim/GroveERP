@@ -1,8 +1,8 @@
 -- name: CreateInventoryTransaction :exec
 INSERT INTO inventory_transactions (
-    id, item_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+    id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?
 );
 
 -- name: ListInventoryTransactionsByItem :many

@@ -92,6 +92,34 @@ func (m *mockInventoryRepo) Restore(ctx context.Context, itemID string, qty int3
 	return nil
 }
 
+func (m *mockInventoryRepo) Restock(ctx context.Context, itemID, warehouseID string, qty int32, updatedBy string) (*db.Inventory, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	inv, ok := m.data[itemID]
+	if !ok {
+		inv = &db.Inventory{
+			ItemID:               itemID,
+			WarehouseID:          warehouseID,
+			Quantity:             qty,
+			ReservedQuantity:     0,
+			AvailableQuantity:    qty,
+			SafetyStockThreshold: 10,
+			CreatedAt:            time.Now(),
+			CreatedBy:            updatedBy,
+			UpdatedAt:            time.Now(),
+			UpdatedBy:            updatedBy,
+		}
+		m.data[itemID] = inv
+		return inv, nil
+	}
+	inv.Quantity += qty
+	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
+	if warehouseID != "" {
+		inv.WarehouseID = warehouseID
+	}
+	return inv, nil
+}
+
 func (m *mockInventoryRepo) List(_ context.Context, limit int32) ([]*db.Inventory, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -300,5 +328,152 @@ func TestInventoryService_RestoreStock(t *testing.T) {
 	inv, _ = repo.Get(ctx, "item_restore_test")
 	if inv.Quantity != 100 || inv.AvailableQuantity != 100 {
 		t.Errorf("expected 100 after restoration, got %d (available: %d)", inv.Quantity, inv.AvailableQuantity)
+	}
+}
+
+type mockWarehouseRepo struct {
+	mu     sync.Mutex
+	data   map[string]*db.Warehouse
+	byCode map[string]*db.Warehouse
+}
+
+func newMockWarehouseRepo() *mockWarehouseRepo {
+	return &mockWarehouseRepo{
+		data:   make(map[string]*db.Warehouse),
+		byCode: make(map[string]*db.Warehouse),
+	}
+}
+
+func (m *mockWarehouseRepo) Get(ctx context.Context, id string) (*db.Warehouse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.data[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return w, nil
+}
+
+func (m *mockWarehouseRepo) GetByCode(ctx context.Context, code string) (*db.Warehouse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.byCode[code]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return w, nil
+}
+
+func (m *mockWarehouseRepo) List(ctx context.Context, limit, offset int32) ([]*db.Warehouse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	res := make([]*db.Warehouse, 0, len(m.data))
+	for _, w := range m.data {
+		res = append(res, w)
+	}
+	return res, nil
+}
+
+func (m *mockWarehouseRepo) Create(ctx context.Context, w *db.Warehouse) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.byCode[w.Code]; exists {
+		return db.ErrDuplicateKey
+	}
+	m.data[w.ID] = w
+	m.byCode[w.Code] = w
+	return nil
+}
+
+func TestInventoryService_Restock_And_LowStock(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockInventoryRepo()
+	txRepo := &memTxRepo{}
+	svc := NewService(repo, WithTransactionRepo(txRepo))
+
+	// Initial setup: quantity 15, safety threshold 10
+	_ = repo.Create(ctx, &db.Inventory{
+		ItemID:               "item_restock_test",
+		WarehouseID:          "wh_default",
+		Quantity:             15,
+		ReservedQuantity:     0,
+		AvailableQuantity:    15,
+		SafetyStockThreshold: 10,
+	})
+
+	// Reserve 6, then Deduct 6 -> Available 9 <= 10 -> Low stock triggered!
+	_, err := svc.ReserveStock(ctx, &inventoryv1.ReserveStockRequest{
+		ItemId:   "item_restock_test",
+		Quantity: 6,
+		Operator: "tester",
+	})
+	if err != nil {
+		t.Fatalf("reserve failed: %v", err)
+	}
+
+	deductRes, err := svc.DeductStock(ctx, &inventoryv1.DeductStockRequest{
+		ItemId:   "item_restock_test",
+		Quantity: 6,
+		OrderId:  "ord_low_1",
+		Operator: "tester",
+	})
+	if err != nil || !deductRes.Success {
+		t.Fatalf("deduct failed: %v", err)
+	}
+	if !deductRes.LowStockTriggered {
+		t.Errorf("expected low_stock_triggered true when available 9 <= safety stock 10")
+	}
+
+	// Verify GetInventory reports is_low_stock = true
+	getRes, err := svc.GetInventory(ctx, &inventoryv1.GetInventoryRequest{ItemId: "item_restock_test"})
+	if err != nil || getRes.Inventory == nil {
+		t.Fatalf("get inventory failed: %v", err)
+	}
+	if !getRes.Inventory.IsLowStock {
+		t.Errorf("expected IsLowStock true in proto inventory")
+	}
+
+	// Restock +50 units
+	restockRes, err := svc.Restock(ctx, &inventoryv1.RestockRequest{
+		ItemId:      "item_restock_test",
+		Quantity:    50,
+		WarehouseId: "wh_default",
+		Operator:    "tester",
+	})
+	if err != nil || !restockRes.Success {
+		t.Fatalf("restock failed: %v", err)
+	}
+	if restockRes.Inventory.Quantity != 59 {
+		t.Errorf("expected quantity 59 after restock, got %d", restockRes.Inventory.Quantity)
+	}
+	if restockRes.Inventory.IsLowStock {
+		t.Errorf("expected IsLowStock false after restock")
+	}
+}
+
+func TestInventoryService_Warehouse_CRUD(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockInventoryRepo()
+	whRepo := newMockWarehouseRepo()
+	svc := NewService(repo, WithWarehouseRepo(whRepo))
+
+	// Create warehouse
+	created, err := svc.CreateWarehouse(ctx, &inventoryv1.CreateWarehouseRequest{
+		Code:      "WH-BUSAN-01",
+		Name:      "Busan Port Terminal",
+		Location:  "Busan Central",
+		CreatedBy: "admin",
+	})
+	if err != nil || created.Warehouse == nil {
+		t.Fatalf("failed to create warehouse: %v", err)
+	}
+	if created.Warehouse.Code != "WH-BUSAN-01" {
+		t.Errorf("expected code WH-BUSAN-01, got %s", created.Warehouse.Code)
+	}
+
+	// List warehouses
+	list, err := svc.ListWarehouses(ctx, &inventoryv1.ListWarehousesRequest{Limit: 10})
+	if err != nil || len(list.Warehouses) != 1 {
+		t.Fatalf("expected 1 warehouse, got %d (err: %v)", len(list.GetWarehouses()), err)
 	}
 }

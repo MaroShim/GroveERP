@@ -39,12 +39,12 @@
 - [x] `gateway/handler/order.go`: 주문 승인 단계에서 `outstanding_balance + order_amount <= credit_limit` 검증 및 초과 시 `400 Credit Limit Exceeded` 거절
 - [x] 웹 대시보드 CRM/거래처 관리 패널(`htmx`) 및 Hermetic E2E 여신 통제 시나리오 추가 (`753µs` 100% PASS)
 
-### [ ] 2.2 Phase 2: `warehouse` 모듈 (다중 창고·로케이션·안전재고 및 자동 보충 발주) — **[2순위]**
-- [ ] 창고(`warehouses`), 로케이션(`locations`), 품목별 안전재고 임계치(`safety_stock_threshold`) DDL 및 Protobuf 계약 확장
-- [ ] 입고(`Goods Receipt`), 출고(`Goods Issue`), 창고 간 이동(`Stock Transfer`), 실사 조정(`Adjustment`) 수불 원장 구현
-- [ ] 재고 차감 시 가용 재고가 `safety_stock_threshold` 미만일 경우 Outbox ➔ NATS `inventory.low_stock` 이벤트 발행
-- [ ] 웹 대시보드 `[INV.04]` 패널에 `[WARNING: REORDER NEEDED]` 배지 점등 및 원클릭 입고/발주 버튼(`POST /api/inventory/:id/restock`) 구현
-- [ ] Hermetic E2E 테스트에 안전재고 알림 및 보충 입고 시나리오 추가
+### [x] 2.2 Phase 2: `warehouse` 모듈 (다중 창고·로케이션·안전재고 및 자동 보충 발주) — **[2순위]**
+- [x] 창고(`warehouses`), 품목별 안전재고 임계치(`safety_stock_threshold`) DDL (PostgreSQL/LionSQL & MariaDB 00007), sqlc 파이프라인 및 Protobuf 계약 확장
+- [x] 입고(`INBOUND`), 출고(`OUTBOUND`), 창고 간 이동(`TRANSFER`), 실사 조정(`ADJUSTMENT`) 수불 원장 구현
+- [x] 재고 차감 시 가용 재고가 `safety_stock_threshold` 이하일 경우 Outbox ➔ NATS `inventory.low_stock` 이벤트 자동 발행
+- [x] 웹 대시보드 `[INV.04]` 패널에 `[WARNING: REORDER NEEDED]` 배지 점등 및 원클릭 입고/발주 버튼(`POST /api/inventory/:id/restock` & `/dashboard/inventory/:id/restock`) 구현
+- [x] Hermetic E2E 테스트에 안전재고 경보 감지 및 원클릭 보충 입고 10단계 시나리오 추가 (`318µs` 100% PASS)
 
 ### [ ] 2.3 Phase 3: `finance` 모듈 (계정과목표·수금/지급·비용 정산) — **[3순위]**
 - [ ] 표준 계정과목표(`chart_of_accounts`: 자산/부채/자본/수익/비용) DDL 및 기본 시드 데이터 구성

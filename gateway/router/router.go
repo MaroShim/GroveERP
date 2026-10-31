@@ -84,6 +84,7 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		h.POST("/dashboard/orders", dashHandler.CreateOrder)
 		h.POST("/dashboard/orders/:id/cancel", dashHandler.CancelOrder)
 		h.GET("/dashboard/inventory", dashHandler.GetInventory)
+		h.POST("/dashboard/inventory/:id/restock", dashHandler.RestockItem)
 		h.GET("/dashboard/ledger", dashHandler.GetLedger)
 		h.GET("/dashboard/customers", dashHandler.GetCustomers)
 		h.POST("/dashboard/customers", dashHandler.CreateCustomer)

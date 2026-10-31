@@ -213,6 +213,8 @@ func (m *inventoryModule) DefaultPort() string { return "8882" }
 func (m *inventoryModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
 	opts := []inventory.ServiceOption{
 		inventory.WithTransactionRepo(deps.Repo.InventoryTransactions()),
+		inventory.WithWarehouseRepo(deps.Repo.Warehouses()),
+		inventory.WithOutbox(deps.Repo.Outbox()),
 	}
 	if deps.Cache != nil {
 		opts = append(opts, inventory.WithCache(deps.Cache))
@@ -229,6 +231,8 @@ func (m *inventoryModule) StartWorkers(_ context.Context, _ Dependencies) (Worke
 func (m *inventoryModule) RunRPCServer(_ context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error {
 	opts := []inventory.ServiceOption{
 		inventory.WithTransactionRepo(deps.Repo.InventoryTransactions()),
+		inventory.WithWarehouseRepo(deps.Repo.Warehouses()),
+		inventory.WithOutbox(deps.Repo.Outbox()),
 	}
 	if deps.Cache != nil {
 		opts = append(opts, inventory.WithCache(deps.Cache))
@@ -239,7 +243,19 @@ func (m *inventoryModule) RunRPCServer(_ context.Context, deps Dependencies, srv
 	return svr.Run()
 }
 
-func (m *inventoryModule) RegisterRoutes(_ *server.Hertz, _ bridge.BridgeRegistry) {}
+func (m *inventoryModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
+	if b == nil || b.Inventory() == nil {
+		return
+	}
+	invHandler := handler.NewInventoryHandler(b.Inventory())
+	api := h.Group("/api")
+	{
+		api.GET("/inventory/:id", invHandler.GetInventory)
+		api.POST("/inventory/:id/restock", invHandler.RestockItem)
+		api.GET("/warehouses", invHandler.ListWarehouses)
+		api.POST("/warehouses", invHandler.CreateWarehouse)
+	}
+}
 
 // 3. Order Module (Owns Order Service + Transactional Outbox Dispatcher)
 type orderModule struct {

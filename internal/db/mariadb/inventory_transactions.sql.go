@@ -11,15 +11,16 @@ import (
 
 const createInventoryTransaction = `-- name: CreateInventoryTransaction :exec
 INSERT INTO inventory_transactions (
-    id, item_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+    id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
 type CreateInventoryTransactionParams struct {
 	ID              string `json:"id"`
 	ItemID          string `json:"item_id"`
+	WarehouseID     string `json:"warehouse_id"`
 	TransactionType string `json:"transaction_type"`
 	Quantity        int32  `json:"quantity"`
 	BalanceAfter    int32  `json:"balance_after"`
@@ -32,6 +33,7 @@ func (q *Queries) CreateInventoryTransaction(ctx context.Context, arg CreateInve
 	_, err := q.db.ExecContext(ctx, createInventoryTransaction,
 		arg.ID,
 		arg.ItemID,
+		arg.WarehouseID,
 		arg.TransactionType,
 		arg.Quantity,
 		arg.BalanceAfter,
@@ -63,7 +65,7 @@ func (q *Queries) ExistsInventoryTransactionByReference(ctx context.Context, arg
 }
 
 const listInventoryTransactionsByItem = `-- name: ListInventoryTransactionsByItem :many
-SELECT id, item_id, transaction_type, quantity, balance_after, reference_id, created_at, created_by, updated_at, updated_by FROM inventory_transactions
+SELECT id, item_id, transaction_type, quantity, balance_after, reference_id, created_at, created_by, updated_at, updated_by, warehouse_id FROM inventory_transactions
 WHERE item_id = ?
 ORDER BY created_at DESC
 LIMIT ?
@@ -94,6 +96,7 @@ func (q *Queries) ListInventoryTransactionsByItem(ctx context.Context, arg ListI
 			&i.CreatedBy,
 			&i.UpdatedAt,
 			&i.UpdatedBy,
+			&i.WarehouseID,
 		); err != nil {
 			return nil, err
 		}

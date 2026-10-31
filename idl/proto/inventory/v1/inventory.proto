@@ -10,10 +10,24 @@ message Inventory {
   int32 reserved_quantity = 3;
   int32 available_quantity = 4;
   string updated_at = 5;
+  string warehouse_id = 6;
+  int32 safety_stock_threshold = 7;
+  bool is_low_stock = 8;
+}
+
+message Warehouse {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  string location = 4;
+  string status = 5;
+  string created_at = 6;
+  string updated_at = 7;
 }
 
 message GetInventoryRequest {
   string item_id = 1;
+  string warehouse_id = 2;
 }
 
 message GetInventoryResponse {
@@ -25,6 +39,7 @@ message ReserveStockRequest {
   int32 quantity = 2;
   string order_id = 3;
   string operator = 4;
+  string warehouse_id = 5;
 }
 
 message ReserveStockResponse {
@@ -38,12 +53,14 @@ message DeductStockRequest {
   int32 quantity = 2;
   string order_id = 3;
   string operator = 4;
+  string warehouse_id = 5;
 }
 
 message DeductStockResponse {
   bool success = 1;
   int32 remaining_quantity = 2;
   string error_message = 3;
+  bool low_stock_triggered = 4;
 }
 
 message ReleaseStockRequest {
@@ -51,6 +68,7 @@ message ReleaseStockRequest {
   int32 quantity = 2;
   string order_id = 3;
   string operator = 4;
+  string warehouse_id = 5;
 }
 
 message ReleaseStockResponse {
@@ -61,6 +79,7 @@ message ReleaseStockResponse {
 
 message ListInventoryRequest {
   int32 limit = 1;
+  string warehouse_id = 2;
 }
 
 message ListInventoryResponse {
@@ -72,12 +91,60 @@ message RestoreStockRequest {
   int32 quantity = 2;
   string order_id = 3;
   string operator = 4;
+  string warehouse_id = 5;
 }
 
 message RestoreStockResponse {
   bool success = 1;
   int32 remaining_quantity = 2;
   string error_message = 3;
+}
+
+message RestockRequest {
+  string item_id = 1;
+  int32 quantity = 2;
+  string warehouse_id = 3;
+  string operator = 4;
+}
+
+message RestockResponse {
+  bool success = 1;
+  Inventory inventory = 2;
+  string message = 3;
+}
+
+message TransferStockRequest {
+  string item_id = 1;
+  int32 quantity = 2;
+  string from_warehouse_id = 3;
+  string to_warehouse_id = 4;
+  string operator = 5;
+}
+
+message TransferStockResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message CreateWarehouseRequest {
+  string code = 1;
+  string name = 2;
+  string location = 3;
+  string created_by = 4;
+}
+
+message CreateWarehouseResponse {
+  Warehouse warehouse = 1;
+}
+
+message ListWarehousesRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+}
+
+message ListWarehousesResponse {
+  repeated Warehouse warehouses = 1;
+  int64 total = 2;
 }
 
 service InventoryService {
@@ -87,4 +154,8 @@ service InventoryService {
   rpc DeductStock(DeductStockRequest) returns (DeductStockResponse);
   rpc ReleaseStock(ReleaseStockRequest) returns (ReleaseStockResponse);
   rpc RestoreStock(RestoreStockRequest) returns (RestoreStockResponse);
+  rpc Restock(RestockRequest) returns (RestockResponse);
+  rpc TransferStock(TransferStockRequest) returns (TransferStockResponse);
+  rpc CreateWarehouse(CreateWarehouseRequest) returns (CreateWarehouseResponse);
+  rpc ListWarehouses(ListWarehousesRequest) returns (ListWarehousesResponse);
 }

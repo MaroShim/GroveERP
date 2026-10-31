@@ -11,26 +11,30 @@ import (
 
 const createInventory = `-- name: CreateInventory :one
 INSERT INTO inventories (
-    item_id, quantity, reserved_quantity, created_by, updated_by
+    item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_by, updated_by
 ) VALUES (
-    $1, $2, $3, $4, $5
+    $1, $2, $3, $4, $5, $6, $7
 )
-RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by, warehouse_id, safety_stock_threshold
 `
 
 type CreateInventoryParams struct {
-	ItemID           string `json:"item_id"`
-	Quantity         int32  `json:"quantity"`
-	ReservedQuantity int32  `json:"reserved_quantity"`
-	CreatedBy        string `json:"created_by"`
-	UpdatedBy        string `json:"updated_by"`
+	ItemID               string `json:"item_id"`
+	WarehouseID          string `json:"warehouse_id"`
+	Quantity             int32  `json:"quantity"`
+	ReservedQuantity     int32  `json:"reserved_quantity"`
+	SafetyStockThreshold int32  `json:"safety_stock_threshold"`
+	CreatedBy            string `json:"created_by"`
+	UpdatedBy            string `json:"updated_by"`
 }
 
 func (q *Queries) CreateInventory(ctx context.Context, arg CreateInventoryParams) (Inventory, error) {
 	row := q.db.QueryRow(ctx, createInventory,
 		arg.ItemID,
+		arg.WarehouseID,
 		arg.Quantity,
 		arg.ReservedQuantity,
+		arg.SafetyStockThreshold,
 		arg.CreatedBy,
 		arg.UpdatedBy,
 	)
@@ -43,6 +47,8 @@ func (q *Queries) CreateInventory(ctx context.Context, arg CreateInventoryParams
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.WarehouseID,
+		&i.SafetyStockThreshold,
 	)
 	return i, err
 }
@@ -55,7 +61,7 @@ SET quantity = quantity - $2,
     updated_at = CURRENT_TIMESTAMP
 WHERE item_id = $1
   AND reserved_quantity >= $2
-RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by, warehouse_id, safety_stock_threshold
 `
 
 type DeductInventoryParams struct {
@@ -75,12 +81,14 @@ func (q *Queries) DeductInventory(ctx context.Context, arg DeductInventoryParams
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.WarehouseID,
+		&i.SafetyStockThreshold,
 	)
 	return i, err
 }
 
 const getInventory = `-- name: GetInventory :one
-SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by FROM inventories
+SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by, warehouse_id, safety_stock_threshold FROM inventories
 WHERE item_id = $1 LIMIT 1
 `
 
@@ -95,6 +103,8 @@ func (q *Queries) GetInventory(ctx context.Context, itemID string) (Inventory, e
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.WarehouseID,
+		&i.SafetyStockThreshold,
 	)
 	return i, err
 }
@@ -106,7 +116,7 @@ SET reserved_quantity = reserved_quantity - $2,
     updated_at = CURRENT_TIMESTAMP
 WHERE item_id = $1
   AND reserved_quantity >= $2
-RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by, warehouse_id, safety_stock_threshold
 `
 
 type ReleaseInventoryParams struct {
@@ -126,6 +136,8 @@ func (q *Queries) ReleaseInventory(ctx context.Context, arg ReleaseInventoryPara
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.WarehouseID,
+		&i.SafetyStockThreshold,
 	)
 	return i, err
 }
@@ -137,7 +149,7 @@ SET reserved_quantity = reserved_quantity + $2,
     updated_at = CURRENT_TIMESTAMP
 WHERE item_id = $1
   AND (quantity - reserved_quantity) >= $2
-RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by, warehouse_id, safety_stock_threshold
 `
 
 type ReserveInventoryParams struct {
@@ -157,6 +169,51 @@ func (q *Queries) ReserveInventory(ctx context.Context, arg ReserveInventoryPara
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.WarehouseID,
+		&i.SafetyStockThreshold,
+	)
+	return i, err
+}
+
+const restockInventory = `-- name: RestockInventory :one
+INSERT INTO inventories (
+    item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_by, updated_by
+) VALUES (
+    $1, $2, $3, 0, 10, $4, $4
+)
+ON CONFLICT (item_id) DO UPDATE
+SET quantity = inventories.quantity + EXCLUDED.quantity,
+    warehouse_id = CASE WHEN EXCLUDED.warehouse_id <> '' THEN EXCLUDED.warehouse_id ELSE inventories.warehouse_id END,
+    updated_by = EXCLUDED.updated_by,
+    updated_at = CURRENT_TIMESTAMP
+RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by, warehouse_id, safety_stock_threshold
+`
+
+type RestockInventoryParams struct {
+	ItemID      string `json:"item_id"`
+	WarehouseID string `json:"warehouse_id"`
+	Quantity    int32  `json:"quantity"`
+	CreatedBy   string `json:"created_by"`
+}
+
+func (q *Queries) RestockInventory(ctx context.Context, arg RestockInventoryParams) (Inventory, error) {
+	row := q.db.QueryRow(ctx, restockInventory,
+		arg.ItemID,
+		arg.WarehouseID,
+		arg.Quantity,
+		arg.CreatedBy,
+	)
+	var i Inventory
+	err := row.Scan(
+		&i.ItemID,
+		&i.Quantity,
+		&i.ReservedQuantity,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.UpdatedAt,
+		&i.UpdatedBy,
+		&i.WarehouseID,
+		&i.SafetyStockThreshold,
 	)
 	return i, err
 }
@@ -167,7 +224,7 @@ SET quantity = quantity + $2,
     updated_by = $3,
     updated_at = CURRENT_TIMESTAMP
 WHERE item_id = $1
-RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+RETURNING item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by, warehouse_id, safety_stock_threshold
 `
 
 type RestoreInventoryParams struct {
@@ -187,6 +244,8 @@ func (q *Queries) RestoreInventory(ctx context.Context, arg RestoreInventoryPara
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.WarehouseID,
+		&i.SafetyStockThreshold,
 	)
 	return i, err
 }

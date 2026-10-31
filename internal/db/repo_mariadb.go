@@ -55,6 +55,7 @@ type mariadbRegistry struct {
 	items       *mariadbItemRepo
 	inventories *mariadbInventoryRepo
 	invTx       *mariadbInventoryTxRepo
+	warehouses  *mariadbWarehouseRepo
 	orders      *mariadbOrderRepo
 	billing     *mariadbBillingRepo
 	customers   *mariadbCustomerRepo
@@ -72,6 +73,7 @@ func NewMariaDBRegistryWithReplica(db *sql.DB, replicas []*sql.DB) RepositoryReg
 		items:       &mariadbItemRepo{router: router},
 		inventories: &mariadbInventoryRepo{router: router},
 		invTx:       &mariadbInventoryTxRepo{router: router},
+		warehouses:  &mariadbWarehouseRepo{router: router},
 		orders:      &mariadbOrderRepo{router: router},
 		billing:     &mariadbBillingRepo{router: router},
 		customers:   &mariadbCustomerRepo{router: router},
@@ -82,6 +84,7 @@ func NewMariaDBRegistryWithReplica(db *sql.DB, replicas []*sql.DB) RepositoryReg
 func (r *mariadbRegistry) Items() ItemRepository                                   { return r.items }
 func (r *mariadbRegistry) Inventories() InventoryRepository                         { return r.inventories }
 func (r *mariadbRegistry) InventoryTransactions() InventoryTransactionRepository   { return r.invTx }
+func (r *mariadbRegistry) Warehouses() WarehouseRepository                         { return r.warehouses }
 func (r *mariadbRegistry) Orders() OrderRepository                                 { return r.orders }
 func (r *mariadbRegistry) Billing() BillingRepository                               { return r.billing }
 func (r *mariadbRegistry) Customers() CustomerRepository                           { return r.customers }
@@ -215,7 +218,7 @@ func (r *mariadbInventoryRepo) List(ctx context.Context, limit int32) ([]*Invent
 		return nil, nil
 	}
 	rows, err := db.QueryContext(ctx,
-		`SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+		`SELECT item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
 		 FROM inventories ORDER BY item_id LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -225,8 +228,8 @@ func (r *mariadbInventoryRepo) List(ctx context.Context, limit int32) ([]*Invent
 	var result []*Inventory
 	for rows.Next() {
 		var i mariadb.Inventory
-		if err := rows.Scan(&i.ItemID, &i.Quantity, &i.ReservedQuantity,
-			&i.CreatedAt, &i.CreatedBy, &i.UpdatedAt, &i.UpdatedBy); err != nil {
+		if err := rows.Scan(&i.ItemID, &i.WarehouseID, &i.Quantity, &i.ReservedQuantity,
+			&i.SafetyStockThreshold, &i.CreatedAt, &i.CreatedBy, &i.UpdatedAt, &i.UpdatedBy); err != nil {
 			continue
 		}
 		result = append(result, toDomainMariaInventory(i))
@@ -235,12 +238,22 @@ func (r *mariadbInventoryRepo) List(ctx context.Context, limit int32) ([]*Invent
 }
 
 func (r *mariadbInventoryRepo) Create(ctx context.Context, inv *Inventory) error {
+	whID := inv.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
+	safetyStock := inv.SafetyStockThreshold
+	if safetyStock == 0 {
+		safetyStock = 10
+	}
 	err := r.router.masterQueries.CreateInventory(ctx, mariadb.CreateInventoryParams{
-		ItemID:           inv.ItemID,
-		Quantity:         inv.Quantity,
-		ReservedQuantity: inv.ReservedQuantity,
-		CreatedBy:        inv.CreatedBy,
-		UpdatedBy:        inv.UpdatedBy,
+		ItemID:               inv.ItemID,
+		WarehouseID:          whID,
+		Quantity:             inv.Quantity,
+		ReservedQuantity:     inv.ReservedQuantity,
+		SafetyStockThreshold: safetyStock,
+		CreatedBy:            inv.CreatedBy,
+		UpdatedBy:            inv.UpdatedBy,
 	})
 	if err != nil {
 		return err
@@ -332,16 +345,39 @@ func (r *mariadbInventoryRepo) Restore(ctx context.Context, itemID string, qty i
 	return nil
 }
 
+func (r *mariadbInventoryRepo) Restock(ctx context.Context, itemID, warehouseID string, qty int32, updatedBy string) (*Inventory, error) {
+	if warehouseID == "" {
+		warehouseID = "wh_default"
+	}
+	err := r.router.masterQueries.RestockInventory(ctx, mariadb.RestockInventoryParams{
+		ItemID:      itemID,
+		WarehouseID: warehouseID,
+		Quantity:    qty,
+		CreatedBy:   updatedBy,
+		UpdatedBy:   updatedBy,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.Get(ctx, itemID)
+}
+
 func toDomainMariaInventory(i mariadb.Inventory) *Inventory {
+	whID := i.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
 	return &Inventory{
-		ItemID:            i.ItemID,
-		Quantity:          i.Quantity,
-		ReservedQuantity:  i.ReservedQuantity,
-		AvailableQuantity: i.Quantity - i.ReservedQuantity,
-		CreatedAt:         i.CreatedAt,
-		CreatedBy:         i.CreatedBy,
-		UpdatedAt:         i.UpdatedAt,
-		UpdatedBy:         i.UpdatedBy,
+		ItemID:               i.ItemID,
+		WarehouseID:          whID,
+		Quantity:             i.Quantity,
+		ReservedQuantity:     i.ReservedQuantity,
+		AvailableQuantity:    i.Quantity - i.ReservedQuantity,
+		SafetyStockThreshold: i.SafetyStockThreshold,
+		CreatedAt:            i.CreatedAt,
+		CreatedBy:            i.CreatedBy,
+		UpdatedAt:            i.UpdatedAt,
+		UpdatedBy:            i.UpdatedBy,
 	}
 }
 
@@ -627,9 +663,14 @@ type mariadbInventoryTxRepo struct {
 }
 
 func (r *mariadbInventoryTxRepo) Create(ctx context.Context, tx *InventoryTransaction) error {
+	whID := tx.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
 	return r.router.masterQueries.CreateInventoryTransaction(ctx, mariadb.CreateInventoryTransactionParams{
 		ID:              tx.ID,
 		ItemID:          tx.ItemID,
+		WarehouseID:     whID,
 		TransactionType: tx.TransactionType,
 		Quantity:        tx.Quantity,
 		BalanceAfter:    tx.BalanceAfter,
@@ -649,9 +690,14 @@ func (r *mariadbInventoryTxRepo) ListByItem(ctx context.Context, itemID string, 
 	}
 	res := make([]*InventoryTransaction, len(rows))
 	for i, row := range rows {
+		whID := row.WarehouseID
+		if whID == "" {
+			whID = "wh_default"
+		}
 		res[i] = &InventoryTransaction{
 			ID:              row.ID,
 			ItemID:          row.ItemID,
+			WarehouseID:     whID,
 			TransactionType: row.TransactionType,
 			Quantity:        row.Quantity,
 			BalanceAfter:    row.BalanceAfter,
@@ -671,6 +717,87 @@ func (r *mariadbInventoryTxRepo) ExistsByReference(ctx context.Context, itemID, 
 		TransactionType: txType,
 		ReferenceID:     referenceID,
 	})
+}
+
+// --- Warehouses ---
+
+type mariadbWarehouseRepo struct {
+	router *mariadbRouter
+}
+
+func (r *mariadbWarehouseRepo) Get(ctx context.Context, id string) (*Warehouse, error) {
+	row, err := r.router.readQueries().GetWarehouse(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaWarehouse(row), nil
+}
+
+func (r *mariadbWarehouseRepo) GetByCode(ctx context.Context, code string) (*Warehouse, error) {
+	row, err := r.router.readQueries().GetWarehouseByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaWarehouse(row), nil
+}
+
+func (r *mariadbWarehouseRepo) List(ctx context.Context, limit, offset int32) ([]*Warehouse, error) {
+	rows, err := r.router.readQueries().ListWarehouses(ctx, mariadb.ListWarehousesParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*Warehouse, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaWarehouse(row)
+	}
+	return res, nil
+}
+
+func (r *mariadbWarehouseRepo) Create(ctx context.Context, w *Warehouse) error {
+	err := r.router.masterQueries.CreateWarehouse(ctx, mariadb.CreateWarehouseParams{
+		ID:        w.ID,
+		Code:      w.Code,
+		Name:      w.Name,
+		Location:  w.Location,
+		Status:    w.Status,
+		CreatedBy: w.CreatedBy,
+		UpdatedBy: w.UpdatedBy,
+	})
+	if err != nil {
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	fetched, err := r.Get(ctx, w.ID)
+	if err == nil {
+		*w = *fetched
+	}
+	return nil
+}
+
+func toDomainMariaWarehouse(w mariadb.Warehouse) *Warehouse {
+	return &Warehouse{
+		ID:        w.ID,
+		Code:      w.Code,
+		Name:      w.Name,
+		Location:  w.Location,
+		Status:    w.Status,
+		CreatedAt: w.CreatedAt,
+		CreatedBy: w.CreatedBy,
+		UpdatedAt: w.UpdatedAt,
+		UpdatedBy: w.UpdatedBy,
+	}
 }
 
 // --- Billing & Journal Ledger ---

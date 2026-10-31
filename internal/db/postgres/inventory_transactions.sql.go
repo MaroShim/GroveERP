@@ -11,16 +11,17 @@ import (
 
 const createInventoryTransaction = `-- name: CreateInventoryTransaction :one
 INSERT INTO inventory_transactions (
-    id, item_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+    id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
+    $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
-RETURNING id, item_id, transaction_type, quantity, balance_after, reference_id, created_at, created_by, updated_at, updated_by
+RETURNING id, item_id, transaction_type, quantity, balance_after, reference_id, created_at, created_by, updated_at, updated_by, warehouse_id
 `
 
 type CreateInventoryTransactionParams struct {
 	ID              string `json:"id"`
 	ItemID          string `json:"item_id"`
+	WarehouseID     string `json:"warehouse_id"`
 	TransactionType string `json:"transaction_type"`
 	Quantity        int32  `json:"quantity"`
 	BalanceAfter    int32  `json:"balance_after"`
@@ -33,6 +34,7 @@ func (q *Queries) CreateInventoryTransaction(ctx context.Context, arg CreateInve
 	row := q.db.QueryRow(ctx, createInventoryTransaction,
 		arg.ID,
 		arg.ItemID,
+		arg.WarehouseID,
 		arg.TransactionType,
 		arg.Quantity,
 		arg.BalanceAfter,
@@ -52,6 +54,7 @@ func (q *Queries) CreateInventoryTransaction(ctx context.Context, arg CreateInve
 		&i.CreatedBy,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.WarehouseID,
 	)
 	return i, err
 }
@@ -77,7 +80,7 @@ func (q *Queries) ExistsInventoryTransactionByReference(ctx context.Context, arg
 }
 
 const listInventoryTransactionsByItem = `-- name: ListInventoryTransactionsByItem :many
-SELECT id, item_id, transaction_type, quantity, balance_after, reference_id, created_at, created_by, updated_at, updated_by FROM inventory_transactions
+SELECT id, item_id, transaction_type, quantity, balance_after, reference_id, created_at, created_by, updated_at, updated_by, warehouse_id FROM inventory_transactions
 WHERE item_id = $1
 ORDER BY created_at DESC
 LIMIT $2
@@ -108,6 +111,7 @@ func (q *Queries) ListInventoryTransactionsByItem(ctx context.Context, arg ListI
 			&i.CreatedBy,
 			&i.UpdatedAt,
 			&i.UpdatedBy,
+			&i.WarehouseID,
 		); err != nil {
 			return nil, err
 		}

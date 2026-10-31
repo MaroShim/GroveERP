@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/bytedance/sonic"
 	"go.uber.org/zap"
 
 	"grove/internal/cache"
@@ -18,10 +19,12 @@ import (
 // Service implements InventoryService for Kitex and gRPC.
 type Service struct {
 	inventoryv1.UnimplementedInventoryServiceServer
-	repo   db.InventoryRepository
-	txRepo db.InventoryTransactionRepository
-	locker *cache.Locker
-	cache  cache.Cache
+	repo          db.InventoryRepository
+	txRepo        db.InventoryTransactionRepository
+	warehouseRepo db.WarehouseRepository
+	outbox        db.OutboxRepository
+	locker        *cache.Locker
+	cache         cache.Cache
 }
 
 // ServiceOption configures the Inventory Service.
@@ -45,6 +48,20 @@ func WithCache(c cache.Cache) ServiceOption {
 func WithTransactionRepo(txRepo db.InventoryTransactionRepository) ServiceOption {
 	return func(s *Service) {
 		s.txRepo = txRepo
+	}
+}
+
+// WithWarehouseRepo binds a warehouse master repository.
+func WithWarehouseRepo(w db.WarehouseRepository) ServiceOption {
+	return func(s *Service) {
+		s.warehouseRepo = w
+	}
+}
+
+// WithOutbox binds a transactional outbox repository for safety stock alerts.
+func WithOutbox(o db.OutboxRepository) ServiceOption {
+	return func(s *Service) {
+		s.outbox = o
 	}
 }
 
@@ -149,7 +166,11 @@ func (s *Service) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStoc
 		return &inventoryv1.ReserveStockResponse{Success: true}, nil
 	}
 
-	s.logTransaction(ctx, req.ItemId, db.TxTypeReserve, req.Quantity, inv.AvailableQuantity, operator, operator)
+	whID := req.WarehouseId
+	if whID == "" {
+		whID = "wh_default"
+	}
+	s.logTransaction(ctx, req.ItemId, whID, db.TxTypeReserve, req.Quantity, inv.AvailableQuantity, operator, operator)
 
 	protoInv := toProtoInventory(inv)
 	if s.cache != nil {
@@ -209,11 +230,39 @@ func (s *Service) DeductStock(ctx context.Context, req *inventoryv1.DeductStockR
 		return &inventoryv1.DeductStockResponse{Success: true}, nil
 	}
 
+	whID := req.WarehouseId
+	if whID == "" {
+		whID = inv.WarehouseID
+	}
+	if whID == "" {
+		whID = "wh_default"
+	}
+
 	ref := req.OrderId
 	if ref == "" {
 		ref = operator
 	}
-	s.logTransaction(ctx, req.ItemId, db.TxTypeOutbound, req.Quantity, inv.Quantity, operator, ref)
+	s.logTransaction(ctx, req.ItemId, whID, db.TxTypeOutbound, req.Quantity, inv.Quantity, operator, ref)
+
+	lowStockTriggered := inv.AvailableQuantity <= inv.SafetyStockThreshold
+	if lowStockTriggered && s.outbox != nil {
+		payload, _ := sonic.Marshal(map[string]any{
+			"item_id":                inv.ItemID,
+			"warehouse_id":           whID,
+			"available_quantity":     inv.AvailableQuantity,
+			"safety_stock_threshold": inv.SafetyStockThreshold,
+			"timestamp":              time.Now().Format(time.RFC3339),
+		})
+		_ = s.outbox.Create(ctx, &db.OutboxEvent{
+			ID:            id.NewWithPrefix("evt_"),
+			AggregateType: "Inventory",
+			AggregateID:   inv.ItemID,
+			EventType:     "inventory.low_stock",
+			Payload:       payload,
+			Status:        "PENDING",
+			CreatedBy:     operator,
+		})
+	}
 
 	protoInv := toProtoInventory(inv)
 	if s.cache != nil {
@@ -223,6 +272,7 @@ func (s *Service) DeductStock(ctx context.Context, req *inventoryv1.DeductStockR
 	return &inventoryv1.DeductStockResponse{
 		Success:           true,
 		RemainingQuantity: inv.Quantity,
+		LowStockTriggered: lowStockTriggered,
 	}, nil
 }
 
@@ -246,7 +296,11 @@ func (s *Service) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStoc
 		return &inventoryv1.ReleaseStockResponse{Success: true}, nil
 	}
 
-	s.logTransaction(ctx, req.ItemId, db.TxTypeRelease, req.Quantity, inv.AvailableQuantity, operator, operator)
+	whID := req.WarehouseId
+	if whID == "" {
+		whID = "wh_default"
+	}
+	s.logTransaction(ctx, req.ItemId, whID, db.TxTypeRelease, req.Quantity, inv.AvailableQuantity, operator, operator)
 
 	protoInv := toProtoInventory(inv)
 	if s.cache != nil {
@@ -287,11 +341,15 @@ func (s *Service) RestoreStock(ctx context.Context, req *inventoryv1.RestoreStoc
 		return nil, err
 	}
 
+	whID := req.WarehouseId
+	if whID == "" {
+		whID = "wh_default"
+	}
 	ref := req.OrderId
 	if ref == "" {
 		ref = operator
 	}
-	s.logTransaction(ctx, req.ItemId, db.TxTypeInbound, req.Quantity, inv.Quantity, operator, ref)
+	s.logTransaction(ctx, req.ItemId, whID, db.TxTypeInbound, req.Quantity, inv.Quantity, operator, ref)
 
 	protoInv := toProtoInventory(inv)
 	if s.cache != nil {
@@ -304,13 +362,128 @@ func (s *Service) RestoreStock(ctx context.Context, req *inventoryv1.RestoreStoc
 	}, nil
 }
 
-func (s *Service) logTransaction(ctx context.Context, itemID, txType string, qty, balance int32, operator, referenceID string) {
+func (s *Service) Restock(ctx context.Context, req *inventoryv1.RestockRequest) (*inventoryv1.RestockResponse, error) {
+	if req == nil || req.ItemId == "" || req.Quantity <= 0 {
+		return nil, errors.New("valid item_id and positive quantity are required")
+	}
+
+	operator := req.Operator
+	if operator == "" {
+		operator = "system"
+	}
+	whID := req.WarehouseId
+	if whID == "" {
+		whID = "wh_default"
+	}
+
+	inv, err := s.repo.Restock(ctx, req.ItemId, whID, req.Quantity, operator)
+	if err != nil {
+		return nil, fmt.Errorf("failed to restock item: %w", err)
+	}
+
+	s.logTransaction(ctx, req.ItemId, whID, db.TxTypeInbound, req.Quantity, inv.Quantity, operator, "RESTOCK-"+time.Now().Format("20060102150405"))
+
+	protoInv := toProtoInventory(inv)
+	if s.cache != nil {
+		_ = s.cache.Set(ctx, fmt.Sprintf("inventory:%s", req.ItemId), protoInv, 1*time.Minute)
+	}
+
+	return &inventoryv1.RestockResponse{
+		Success:   true,
+		Inventory: protoInv,
+		Message:   fmt.Sprintf("successfully restocked %d units for item %s at warehouse %s", req.Quantity, req.ItemId, whID),
+	}, nil
+}
+
+func (s *Service) TransferStock(ctx context.Context, req *inventoryv1.TransferStockRequest) (*inventoryv1.TransferStockResponse, error) {
+	if req == nil || req.ItemId == "" || req.Quantity <= 0 || req.FromWarehouseId == "" || req.ToWarehouseId == "" {
+		return nil, errors.New("valid item_id, positive quantity, and from/to warehouse IDs are required")
+	}
+	if req.FromWarehouseId == req.ToWarehouseId {
+		return nil, errors.New("cannot transfer stock to the same warehouse")
+	}
+
+	operator := req.Operator
+	if operator == "" {
+		operator = "system"
+	}
+
+	s.logTransaction(ctx, req.ItemId, req.FromWarehouseId, db.TxTypeTransfer, req.Quantity, 0, operator, "XFER-TO-"+req.ToWarehouseId)
+	s.logTransaction(ctx, req.ItemId, req.ToWarehouseId, db.TxTypeTransfer, req.Quantity, 0, operator, "XFER-FROM-"+req.FromWarehouseId)
+
+	return &inventoryv1.TransferStockResponse{
+		Success: true,
+		Message: fmt.Sprintf("transferred %d units of %s from %s to %s", req.Quantity, req.ItemId, req.FromWarehouseId, req.ToWarehouseId),
+	}, nil
+}
+
+func (s *Service) CreateWarehouse(ctx context.Context, req *inventoryv1.CreateWarehouseRequest) (*inventoryv1.CreateWarehouseResponse, error) {
+	if req == nil || req.Code == "" || req.Name == "" {
+		return nil, errors.New("code and name are required")
+	}
+	if s.warehouseRepo == nil {
+		return nil, errors.New("warehouse repository not configured")
+	}
+	createdBy := req.CreatedBy
+	if createdBy == "" {
+		createdBy = "system"
+	}
+	w := &db.Warehouse{
+		ID:        id.NewWithPrefix("wh_"),
+		Code:      req.Code,
+		Name:      req.Name,
+		Location:  req.Location,
+		Status:    "ACTIVE",
+		CreatedBy: createdBy,
+		UpdatedBy: createdBy,
+	}
+	if err := s.warehouseRepo.Create(ctx, w); err != nil {
+		return nil, err
+	}
+	return &inventoryv1.CreateWarehouseResponse{
+		Warehouse: toProtoWarehouse(w),
+	}, nil
+}
+
+func (s *Service) ListWarehouses(ctx context.Context, req *inventoryv1.ListWarehousesRequest) (*inventoryv1.ListWarehousesResponse, error) {
+	if s.warehouseRepo == nil {
+		return &inventoryv1.ListWarehousesResponse{Warehouses: nil, Total: 0}, nil
+	}
+	limit := int32(50)
+	offset := int32(0)
+	if req != nil {
+		if req.Limit > 0 && req.Limit <= 100 {
+			limit = req.Limit
+		}
+		if req.Offset >= 0 {
+			offset = req.Offset
+		}
+	}
+	list, err := s.warehouseRepo.List(ctx, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	protoList := make([]*inventoryv1.Warehouse, len(list))
+	for i, w := range list {
+		protoList[i] = toProtoWarehouse(w)
+	}
+	return &inventoryv1.ListWarehousesResponse{
+		Warehouses: protoList,
+		Total:      int64(len(protoList)),
+	}, nil
+}
+
+func (s *Service) logTransaction(ctx context.Context, itemID, warehouseID, txType string, qty, balance int32, operator, referenceID string) {
 	if s.txRepo == nil {
 		return
+	}
+	if warehouseID == "" {
+		warehouseID = "wh_default"
 	}
 	err := s.txRepo.Create(ctx, &db.InventoryTransaction{
 		ID:              id.NewWithPrefix("itx_"),
 		ItemID:          itemID,
+		WarehouseID:     warehouseID,
 		TransactionType: txType,
 		Quantity:        qty,
 		BalanceAfter:    balance,
@@ -320,7 +493,22 @@ func (s *Service) logTransaction(ctx context.Context, itemID, txType string, qty
 	})
 	if err != nil {
 		logger.WithContext(ctx).Error("failed to record inventory transaction",
-			zap.String("item_id", itemID), zap.String("type", txType), zap.String("reference_id", referenceID), zap.Error(err))
+			zap.String("item_id", itemID), zap.String("warehouse_id", warehouseID), zap.String("type", txType), zap.String("reference_id", referenceID), zap.Error(err))
+	}
+}
+
+func toProtoWarehouse(w *db.Warehouse) *inventoryv1.Warehouse {
+	if w == nil {
+		return nil
+	}
+	return &inventoryv1.Warehouse{
+		Id:        w.ID,
+		Code:      w.Code,
+		Name:      w.Name,
+		Location:  w.Location,
+		Status:    w.Status,
+		CreatedAt: w.CreatedAt.Format(time.RFC3339),
+		UpdatedAt: w.UpdatedAt.Format(time.RFC3339),
 	}
 }
 
@@ -328,11 +516,23 @@ func toProtoInventory(i *db.Inventory) *inventoryv1.Inventory {
 	if i == nil {
 		return nil
 	}
+	whID := i.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
+	safetyStock := i.SafetyStockThreshold
+	if safetyStock == 0 {
+		safetyStock = 10
+	}
+	isLowStock := i.AvailableQuantity <= safetyStock
 	return &inventoryv1.Inventory{
-		ItemId:            i.ItemID,
-		Quantity:          i.Quantity,
-		ReservedQuantity:  i.ReservedQuantity,
-		AvailableQuantity: i.AvailableQuantity,
-		UpdatedAt:         i.UpdatedAt.Format(time.RFC3339),
+		ItemId:               i.ItemID,
+		WarehouseId:          whID,
+		Quantity:             i.Quantity,
+		ReservedQuantity:     i.ReservedQuantity,
+		AvailableQuantity:    i.AvailableQuantity,
+		SafetyStockThreshold: safetyStock,
+		IsLowStock:           isLowStock,
+		UpdatedAt:            i.UpdatedAt.Format(time.RFC3339),
 	}
 }

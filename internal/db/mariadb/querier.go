@@ -21,6 +21,7 @@ type Querier interface {
 	CreateOrder(ctx context.Context, arg CreateOrderParams) error
 	CreateOrderItem(ctx context.Context, arg CreateOrderItemParams) error
 	CreateOutboxEvent(ctx context.Context, arg CreateOutboxEventParams) error
+	CreateWarehouse(ctx context.Context, arg CreateWarehouseParams) error
 	DeductInventory(ctx context.Context, arg DeductInventoryParams) (sql.Result, error)
 	ExistsInventoryTransactionByReference(ctx context.Context, arg ExistsInventoryTransactionByReferenceParams) (bool, error)
 	GetCustomer(ctx context.Context, id string) (Customer, error)
@@ -33,6 +34,8 @@ type Querier interface {
 	GetJournalEntry(ctx context.Context, id string) (JournalEntry, error)
 	GetOrder(ctx context.Context, id string) (Order, error)
 	GetOrderByIdempotencyKey(ctx context.Context, idempotencyKey sql.NullString) (Order, error)
+	GetWarehouse(ctx context.Context, id string) (Warehouse, error)
+	GetWarehouseByCode(ctx context.Context, code string) (Warehouse, error)
 	IncrementOutboxEventRetry(ctx context.Context, arg IncrementOutboxEventRetryParams) error
 	ListCustomers(ctx context.Context, arg ListCustomersParams) ([]Customer, error)
 	ListInventoryTransactionsByItem(ctx context.Context, arg ListInventoryTransactionsByItemParams) ([]InventoryTransaction, error)
@@ -41,9 +44,11 @@ type Querier interface {
 	ListOrderItems(ctx context.Context, orderID string) ([]OrderItem, error)
 	ListOrdersByCustomer(ctx context.Context, arg ListOrdersByCustomerParams) ([]Order, error)
 	ListPendingOutboxEvents(ctx context.Context, limit int32) ([]OutboxEvent, error)
+	ListWarehouses(ctx context.Context, arg ListWarehousesParams) ([]Warehouse, error)
 	MarkOutboxEventPublished(ctx context.Context, arg MarkOutboxEventPublishedParams) error
 	ReleaseInventory(ctx context.Context, arg ReleaseInventoryParams) (sql.Result, error)
 	ReserveInventory(ctx context.Context, arg ReserveInventoryParams) (sql.Result, error)
+	RestockInventory(ctx context.Context, arg RestockInventoryParams) error
 	RestoreInventory(ctx context.Context, arg RestoreInventoryParams) (sql.Result, error)
 	UpdateCustomer(ctx context.Context, arg UpdateCustomerParams) error
 	UpdateItem(ctx context.Context, arg UpdateItemParams) error

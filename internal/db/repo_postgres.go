@@ -82,6 +82,7 @@ type postgresRegistry struct {
 	items       *pgItemRepo
 	inventories *pgInventoryRepo
 	invTx       *pgInventoryTxRepo
+	warehouses  *pgWarehouseRepo
 	orders      *pgOrderRepo
 	billing     *pgBillingRepo
 	customers   *pgCustomerRepo
@@ -99,6 +100,7 @@ func NewPostgresRegistryWithReplica(pool *pgxpool.Pool, replicas []*pgxpool.Pool
 		items:       &pgItemRepo{router: router},
 		inventories: &pgInventoryRepo{router: router},
 		invTx:       &pgInventoryTxRepo{router: router},
+		warehouses:  &pgWarehouseRepo{router: router},
 		orders:      &pgOrderRepo{router: router},
 		billing:     &pgBillingRepo{router: router},
 		customers:   &pgCustomerRepo{router: router},
@@ -109,6 +111,7 @@ func NewPostgresRegistryWithReplica(pool *pgxpool.Pool, replicas []*pgxpool.Pool
 func (r *postgresRegistry) Items() ItemRepository                                   { return r.items }
 func (r *postgresRegistry) Inventories() InventoryRepository                         { return r.inventories }
 func (r *postgresRegistry) InventoryTransactions() InventoryTransactionRepository   { return r.invTx }
+func (r *postgresRegistry) Warehouses() WarehouseRepository                         { return r.warehouses }
 func (r *postgresRegistry) Orders() OrderRepository                                 { return r.orders }
 func (r *postgresRegistry) Billing() BillingRepository                               { return r.billing }
 func (r *postgresRegistry) Customers() CustomerRepository                           { return r.customers }
@@ -235,7 +238,7 @@ func (r *pgInventoryRepo) List(ctx context.Context, limit int32) ([]*Inventory, 
 		return nil, nil
 	}
 	rows, err := pool.Query(ctx,
-		`SELECT item_id, quantity, reserved_quantity, created_at, created_by, updated_at, updated_by
+		`SELECT item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
 		 FROM inventories ORDER BY item_id LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -245,8 +248,8 @@ func (r *pgInventoryRepo) List(ctx context.Context, limit int32) ([]*Inventory, 
 	var result []*Inventory
 	for rows.Next() {
 		var i postgres.Inventory
-		if err := rows.Scan(&i.ItemID, &i.Quantity, &i.ReservedQuantity,
-			&i.CreatedAt, &i.CreatedBy, &i.UpdatedAt, &i.UpdatedBy); err != nil {
+		if err := rows.Scan(&i.ItemID, &i.WarehouseID, &i.Quantity, &i.ReservedQuantity,
+			&i.SafetyStockThreshold, &i.CreatedAt, &i.CreatedBy, &i.UpdatedAt, &i.UpdatedBy); err != nil {
 			continue
 		}
 		result = append(result, toDomainInventory(i))
@@ -255,12 +258,22 @@ func (r *pgInventoryRepo) List(ctx context.Context, limit int32) ([]*Inventory, 
 }
 
 func (r *pgInventoryRepo) Create(ctx context.Context, inv *Inventory) error {
+	whID := inv.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
+	safetyStock := inv.SafetyStockThreshold
+	if safetyStock == 0 {
+		safetyStock = 10
+	}
 	row, err := r.router.masterQueries.CreateInventory(ctx, postgres.CreateInventoryParams{
-		ItemID:           inv.ItemID,
-		Quantity:         inv.Quantity,
-		ReservedQuantity: inv.ReservedQuantity,
-		CreatedBy:        inv.CreatedBy,
-		UpdatedBy:        inv.UpdatedBy,
+		ItemID:               inv.ItemID,
+		WarehouseID:          whID,
+		Quantity:             inv.Quantity,
+		ReservedQuantity:     inv.ReservedQuantity,
+		SafetyStockThreshold: safetyStock,
+		CreatedBy:            inv.CreatedBy,
+		UpdatedBy:            inv.UpdatedBy,
 	})
 	if err != nil {
 		return err
@@ -329,16 +342,38 @@ func (r *pgInventoryRepo) Restore(ctx context.Context, itemID string, qty int32,
 	return nil
 }
 
+func (r *pgInventoryRepo) Restock(ctx context.Context, itemID, warehouseID string, qty int32, updatedBy string) (*Inventory, error) {
+	if warehouseID == "" {
+		warehouseID = "wh_default"
+	}
+	row, err := r.router.masterQueries.RestockInventory(ctx, postgres.RestockInventoryParams{
+		ItemID:      itemID,
+		WarehouseID: warehouseID,
+		Quantity:    qty,
+		CreatedBy:   updatedBy,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toDomainInventory(row), nil
+}
+
 func toDomainInventory(i postgres.Inventory) *Inventory {
+	whID := i.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
 	return &Inventory{
-		ItemID:            i.ItemID,
-		Quantity:          i.Quantity,
-		ReservedQuantity:  i.ReservedQuantity,
-		AvailableQuantity: i.Quantity - i.ReservedQuantity,
-		CreatedAt:         i.CreatedAt.Time,
-		CreatedBy:         i.CreatedBy,
-		UpdatedAt:         i.UpdatedAt.Time,
-		UpdatedBy:         i.UpdatedBy,
+		ItemID:               i.ItemID,
+		WarehouseID:          whID,
+		Quantity:             i.Quantity,
+		ReservedQuantity:     i.ReservedQuantity,
+		AvailableQuantity:    i.Quantity - i.ReservedQuantity,
+		SafetyStockThreshold: i.SafetyStockThreshold,
+		CreatedAt:            i.CreatedAt.Time,
+		CreatedBy:            i.CreatedBy,
+		UpdatedAt:            i.UpdatedAt.Time,
+		UpdatedBy:            i.UpdatedBy,
 	}
 }
 
@@ -621,9 +656,14 @@ type pgInventoryTxRepo struct {
 }
 
 func (r *pgInventoryTxRepo) Create(ctx context.Context, tx *InventoryTransaction) error {
+	whID := tx.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
 	row, err := r.router.masterQueries.CreateInventoryTransaction(ctx, postgres.CreateInventoryTransactionParams{
 		ID:              tx.ID,
 		ItemID:          tx.ItemID,
+		WarehouseID:     whID,
 		TransactionType: tx.TransactionType,
 		Quantity:        tx.Quantity,
 		BalanceAfter:    tx.BalanceAfter,
@@ -662,9 +702,14 @@ func (r *pgInventoryTxRepo) ExistsByReference(ctx context.Context, itemID, txTyp
 }
 
 func toDomainInventoryTx(t postgres.InventoryTransaction) *InventoryTransaction {
+	whID := t.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
 	return &InventoryTransaction{
 		ID:              t.ID,
 		ItemID:          t.ItemID,
+		WarehouseID:     whID,
 		TransactionType: t.TransactionType,
 		Quantity:        t.Quantity,
 		BalanceAfter:    t.BalanceAfter,
@@ -673,6 +718,83 @@ func toDomainInventoryTx(t postgres.InventoryTransaction) *InventoryTransaction 
 		CreatedBy:       t.CreatedBy,
 		UpdatedAt:       t.UpdatedAt.Time,
 		UpdatedBy:       t.UpdatedBy,
+	}
+}
+
+// --- Warehouses ---
+
+type pgWarehouseRepo struct {
+	router *pgRouter
+}
+
+func (r *pgWarehouseRepo) Get(ctx context.Context, id string) (*Warehouse, error) {
+	row, err := r.router.readQueries().GetWarehouse(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainWarehouse(row), nil
+}
+
+func (r *pgWarehouseRepo) GetByCode(ctx context.Context, code string) (*Warehouse, error) {
+	row, err := r.router.readQueries().GetWarehouseByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainWarehouse(row), nil
+}
+
+func (r *pgWarehouseRepo) List(ctx context.Context, limit, offset int32) ([]*Warehouse, error) {
+	rows, err := r.router.readQueries().ListWarehouses(ctx, postgres.ListWarehousesParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*Warehouse, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainWarehouse(row)
+	}
+	return res, nil
+}
+
+func (r *pgWarehouseRepo) Create(ctx context.Context, w *Warehouse) error {
+	row, err := r.router.masterQueries.CreateWarehouse(ctx, postgres.CreateWarehouseParams{
+		ID:        w.ID,
+		Code:      w.Code,
+		Name:      w.Name,
+		Location:  w.Location,
+		Status:    w.Status,
+		CreatedBy: w.CreatedBy,
+		UpdatedBy: w.UpdatedBy,
+	})
+	if err != nil {
+		if isPGUniqueViolation(err) {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*w = *toDomainWarehouse(row)
+	return nil
+}
+
+func toDomainWarehouse(w postgres.Warehouse) *Warehouse {
+	return &Warehouse{
+		ID:        w.ID,
+		Code:      w.Code,
+		Name:      w.Name,
+		Location:  w.Location,
+		Status:    w.Status,
+		CreatedAt: w.CreatedAt.Time,
+		CreatedBy: w.CreatedBy,
+		UpdatedAt: w.UpdatedAt.Time,
+		UpdatedBy: w.UpdatedBy,
 	}
 }
 

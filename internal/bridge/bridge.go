@@ -38,6 +38,10 @@ type InventoryBridge interface {
 	DeductStock(ctx context.Context, req *inventoryv1.DeductStockRequest) (*inventoryv1.DeductStockResponse, error)
 	ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStockRequest) (*inventoryv1.ReleaseStockResponse, error)
 	RestoreStock(ctx context.Context, req *inventoryv1.RestoreStockRequest) (*inventoryv1.RestoreStockResponse, error)
+	Restock(ctx context.Context, req *inventoryv1.RestockRequest) (*inventoryv1.RestockResponse, error)
+	TransferStock(ctx context.Context, req *inventoryv1.TransferStockRequest) (*inventoryv1.TransferStockResponse, error)
+	CreateWarehouse(ctx context.Context, req *inventoryv1.CreateWarehouseRequest) (*inventoryv1.CreateWarehouseResponse, error)
+	ListWarehouses(ctx context.Context, req *inventoryv1.ListWarehousesRequest) (*inventoryv1.ListWarehousesResponse, error)
 }
 
 // OrderBridge abstracts in-memory vs Kitex RPC calls for order domain.
@@ -228,6 +232,18 @@ func (b *localInventoryBridge) ReleaseStock(ctx context.Context, req *inventoryv
 func (b *localInventoryBridge) RestoreStock(ctx context.Context, req *inventoryv1.RestoreStockRequest) (*inventoryv1.RestoreStockResponse, error) {
 	return b.svc.RestoreStock(ctx, req)
 }
+func (b *localInventoryBridge) Restock(ctx context.Context, req *inventoryv1.RestockRequest) (*inventoryv1.RestockResponse, error) {
+	return b.svc.Restock(ctx, req)
+}
+func (b *localInventoryBridge) TransferStock(ctx context.Context, req *inventoryv1.TransferStockRequest) (*inventoryv1.TransferStockResponse, error) {
+	return b.svc.TransferStock(ctx, req)
+}
+func (b *localInventoryBridge) CreateWarehouse(ctx context.Context, req *inventoryv1.CreateWarehouseRequest) (*inventoryv1.CreateWarehouseResponse, error) {
+	return b.svc.CreateWarehouse(ctx, req)
+}
+func (b *localInventoryBridge) ListWarehouses(ctx context.Context, req *inventoryv1.ListWarehousesRequest) (*inventoryv1.ListWarehousesResponse, error) {
+	return b.svc.ListWarehouses(ctx, req)
+}
 
 type localOrderBridge struct{ svc orderv1.OrderService }
 
@@ -293,6 +309,18 @@ func (b *remoteInventoryBridge) ReleaseStock(ctx context.Context, req *inventory
 }
 func (b *remoteInventoryBridge) RestoreStock(ctx context.Context, req *inventoryv1.RestoreStockRequest) (*inventoryv1.RestoreStockResponse, error) {
 	return b.cli.RestoreStock(ctx, req)
+}
+func (b *remoteInventoryBridge) Restock(ctx context.Context, req *inventoryv1.RestockRequest) (*inventoryv1.RestockResponse, error) {
+	return b.cli.Restock(ctx, req)
+}
+func (b *remoteInventoryBridge) TransferStock(ctx context.Context, req *inventoryv1.TransferStockRequest) (*inventoryv1.TransferStockResponse, error) {
+	return b.cli.TransferStock(ctx, req)
+}
+func (b *remoteInventoryBridge) CreateWarehouse(ctx context.Context, req *inventoryv1.CreateWarehouseRequest) (*inventoryv1.CreateWarehouseResponse, error) {
+	return b.cli.CreateWarehouse(ctx, req)
+}
+func (b *remoteInventoryBridge) ListWarehouses(ctx context.Context, req *inventoryv1.ListWarehousesRequest) (*inventoryv1.ListWarehousesResponse, error) {
+	return b.cli.ListWarehouses(ctx, req)
 }
 
 type remoteOrderBridge struct{ cli orderservice.Client }

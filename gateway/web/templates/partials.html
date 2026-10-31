@@ -152,10 +152,13 @@
         <thead>
             <tr>
                 <th>Item / SKU ID</th>
+                <th>Warehouse</th>
                 <th>Total Stock</th>
                 <th>Reserved</th>
                 <th>Available</th>
+                <th>Safety Stock</th>
                 <th>Status</th>
+                <th>Actions</th>
                 <th>Last Updated</th>
             </tr>
         </thead>
@@ -163,21 +166,32 @@
             {{range .Items}}
             <tr>
                 <td><code>{{.ItemId}}</code></td>
+                <td><span class="badge badge-accent">{{if .WarehouseId}}{{.WarehouseId}}{{else}}wh_default{{end}}</span></td>
                 <td style="font-weight: 600;">{{.Quantity}}</td>
                 <td style="color: var(--text-accent);">{{.ReservedQuantity}}</td>
-                <td style="color: var(--text-success); font-weight: 600;">{{.AvailableQuantity}}</td>
+                <td style="color: {{if .IsLowStock}}var(--text-danger){{else}}var(--text-success){{end}}; font-weight: 600;">{{.AvailableQuantity}}</td>
+                <td style="color: var(--text-dim);">{{.SafetyStockThreshold}}</td>
                 <td>
-                    {{if gt .AvailableQuantity 0}}
+                    {{if .IsLowStock}}
+                        <span class="badge" style="background-color: var(--text-danger); color: #fff;">WARNING: REORDER NEEDED</span>
+                    {{else if gt .AvailableQuantity 0}}
                         <span class="badge badge-success">IN STOCK</span>
                     {{else}}
                         <span class="badge" style="background-color: var(--text-danger); color: #fff;">OUT OF STOCK</span>
                     {{end}}
                 </td>
+                <td>
+                    <form hx-post="/dashboard/inventory/{{.ItemId}}/restock" hx-target="#inventory-table-wrapper" hx-swap="outerHTML" style="margin: 0;">
+                        <input type="hidden" name="warehouse_id" value="{{.WarehouseId}}">
+                        <input type="hidden" name="quantity" value="50">
+                        <button type="submit" class="btn btn-secondary" style="padding: 2px 8px; font-size: 11px;">+50 Restock</button>
+                    </form>
+                </td>
                 <td style="color: var(--text-dim); font-size: 11px;">{{.UpdatedAt}}</td>
             </tr>
             {{else}}
             <tr>
-                <td colspan="6" style="text-align: center; color: var(--text-dim); padding: 12px;">
+                <td colspan="9" style="text-align: center; color: var(--text-dim); padding: 12px;">
                     No inventory records found. Products will appear here upon initial stock receipt.
                 </td>
             </tr>

@@ -18,14 +18,29 @@ type Item struct {
 
 // Inventory represents stock quantity and reservations for an item.
 type Inventory struct {
-	ItemID           string    `json:"item_id"`
-	Quantity         int32     `json:"quantity"`
-	ReservedQuantity int32     `json:"reserved_quantity"`
-	AvailableQuantity int32    `json:"available_quantity"`
-	CreatedAt        time.Time `json:"created_at"`
-	CreatedBy        string    `json:"created_by"`
-	UpdatedAt        time.Time `json:"updated_at"`
-	UpdatedBy        string    `json:"updated_by"`
+	ItemID               string    `json:"item_id"`
+	WarehouseID          string    `json:"warehouse_id"`
+	Quantity             int32     `json:"quantity"`
+	ReservedQuantity     int32     `json:"reserved_quantity"`
+	AvailableQuantity    int32     `json:"available_quantity"`
+	SafetyStockThreshold int32     `json:"safety_stock_threshold"`
+	CreatedAt            time.Time `json:"created_at"`
+	CreatedBy            string    `json:"created_by"`
+	UpdatedAt            time.Time `json:"updated_at"`
+	UpdatedBy            string    `json:"updated_by"`
+}
+
+// Warehouse represents a physical storage facility or fulfillment location.
+type Warehouse struct {
+	ID        string    `json:"id"`
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	Location  string    `json:"location"`
+	Status    string    `json:"status"` // "ACTIVE", "INACTIVE"
+	CreatedAt time.Time `json:"created_at"`
+	CreatedBy string    `json:"created_by"`
+	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedBy string    `json:"updated_by"`
 }
 
 // Customer represents a B2B partner or customer entity.
@@ -89,16 +104,19 @@ type OutboxEvent struct {
 
 // Transaction types for inventory stock ledger.
 const (
-	TxTypeInbound  = "INBOUND"
-	TxTypeReserve  = "RESERVE"
-	TxTypeOutbound = "OUTBOUND"
-	TxTypeRelease  = "RELEASE"
+	TxTypeInbound    = "INBOUND"
+	TxTypeReserve    = "RESERVE"
+	TxTypeOutbound   = "OUTBOUND"
+	TxTypeRelease    = "RELEASE"
+	TxTypeTransfer   = "TRANSFER"
+	TxTypeAdjustment = "ADJUSTMENT"
 )
 
 // InventoryTransaction represents an immutable stock movement log.
 type InventoryTransaction struct {
 	ID              string    `json:"id"`
 	ItemID          string    `json:"item_id"`
+	WarehouseID     string    `json:"warehouse_id"`
 	TransactionType string    `json:"transaction_type"`
 	Quantity        int32     `json:"quantity"`
 	BalanceAfter    int32     `json:"balance_after"`
