@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Fiscal Localization Engine & Korea Regulatory Compliance Package (`internal/l10n`, `internal/l10n/kr`, `notes/GROVE_L10N_KOREA_PLAN.ko.md`)**:
+  - Implemented Country-First fiscal localization framework (`internal/l10n`) decoupling national tax and payroll rules from core accounting engines via clean Go strategy interfaces.
+  - Implemented Korean National Tax Service 10-digit Business Registration Number (사업자등록번호) weighted Modulus-10 checksum validator (`internal/l10n/kr/bno.go`) with zero-allocation performance.
+  - Implemented Value-Added Tax Act engine (`internal/l10n/kr/tax.go`) supporting 10% standard VAT, zero-rate exports, exemptions, and non-deductible input taxes mapped to statutory output VAT (`2550`) and input VAT (`2560`) accounts.
+  - Standardized K-GAAP / K-IFRS 4-digit Chart of Accounts master (`internal/l10n/kr/coa.go`) spanning assets (`1001`~`1460`), liabilities (`2100`~`2560`), equity (`3100`~`3700`), revenue (`4010`~`4040`), and expenses (`5010`~`8310`).
+  - Implemented statutory 4-insurance and income tax deduction rules (`internal/l10n/kr/payroll.go`) modeling monthly 200,000 KRW meal allowance tax exemptions, National Pension (4.5%), Health Insurance (3.545%), Long-Term Care (12.95%), Employment Insurance (0.9%), and progressive withholding income tax.
+  - Validated 100% test pass with comprehensive unit tests for real Korean enterprise identifiers, tax calculations, and payroll balancing.
 - **Grove Ambient Misty Forest Background & Embedded Static Asset Pipeline (`gateway/web`, `gateway/router`, `gateway/web/templates/layout.html`)**:
   - Embedded high-resolution misty evergreen forest wallpaper (`/static/grove_bg.jpg`) in single binary via `//go:embed templates/* static/*`.
   - Added ultra-fast static file serving endpoint `GET /static/:file` with content-type resolution and aggressive HTTP caching headers.

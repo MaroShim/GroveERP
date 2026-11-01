@@ -101,6 +101,14 @@
 - [x] LNB `[08] Payroll` 전용 뷰(`view_payroll.html`) 및 REST API 핸들러 연동
 - [x] Hermetic E2E 테스트 15단계 시나리오 추가 (< 1ms 유지: 615µs) 및 3단계 파이프라인 검증 통과 (100% PASS, 0 data races)
 
+### [x] 2.9 Phase 8: `l10n` 국가별 세법·회계 로컬라이제이션 엔진 및 한국(`kr`) 패키지 — **[완료]**
+- [x] `internal/l10n/l10n.go`: 세무 계산(`TaxEngine`), 사업자등록번호 검증(`BusinessNumberValidator`), 법정 계정과목 템플릿(`ChartOfAccountsProvider`), 급여 공제 규칙(`PayrollRules`) 공통 인터페이스 정의
+- [x] `internal/l10n/kr/bno.go`: 대한민국 국세청 표준 10자리 사업자등록번호 가중치(Modulus 10) 제로 알로케이션 유효성 검증기
+- [x] `internal/l10n/kr/tax.go`: 대한민국 부가가치세법 10% 과세, 영세율, 면세, 매입세액 불공제 엔진 및 부가세예수금(`2550`)/부가세대급금(`2560`) 자동 분개 룰
+- [x] `internal/l10n/kr/coa.go`: 대한민국 기업회계기준(K-GAAP/K-IFRS) 4자리 표준 계정과목 마스터 템플릿 (1001 현금 ~ 8xxx 판관비)
+- [x] `internal/l10n/kr/payroll.go`: 4대 보험(국민연금 4.5%, 건강보험 3.545%, 장기요양 12.95%, 고용보험 0.9%) 및 식대 비과세(20만원), 근로소득 간이세액 산출기
+- [x] 단위 테스트 작성 및 3단계 파이프라인(빌드 ➔ Hermetic/Race 테스트 ➔ 커밋) 검증 통과 (100% PASS, 0 data races)
+
 ---
 
 ## Priority 3. 벤치마크 편의성 및 런타임 / IPC 튜닝 (Performance & Ops)

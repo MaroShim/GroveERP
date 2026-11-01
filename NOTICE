@@ -54,3 +54,9 @@ Third-Party Software and Copyright Notices
    - Copyright: Copyright (c) 2016-2026 Peter Bourgon. All rights reserved.
    - License: Apache License 2.0
    - Source: https://github.com/oklog/ulid
+
+9. Odoo Community Edition
+   - Description: Open-source enterprise resource planning platform reference for country fiscal localization rules (l10n_kr).
+   - Copyright: Copyright (c) 2004-2026 Odoo S.A. All rights reserved.
+   - License: GNU Lesser General Public License v3.0 (LGPL-3.0)
+   - Source: https://github.com/odoo/odoo
