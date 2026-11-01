@@ -24,6 +24,7 @@ import (
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	procurementv1 "grove/kitex_gen/procurement/v1"
+	payrollv1 "grove/kitex_gen/payroll/v1"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/services/auth"
 )
@@ -46,7 +47,101 @@ func (m *mockBridge) Billing() bridge.BillingBridge     { return &mockBillingBri
 func (m *mockBridge) Customer() bridge.CustomerBridge   { return &mockCustomerBridge{m} }
 func (m *mockBridge) HRM() bridge.HRMBridge             { return &mockHRMBridge{m} }
 func (m *mockBridge) Procurement() bridge.ProcurementBridge { return &mockProcurementBridge{} }
+func (m *mockBridge) Payroll() bridge.PayrollBridge     { return &mockPayrollBridge{} }
 func (m *mockBridge) Mode() string                      { return "monolith" }
+
+type mockPayrollBridge struct{}
+
+func (p *mockPayrollBridge) CreateSalaryStructure(ctx context.Context, req *payrollv1.CreateSalaryStructureRequest) (*payrollv1.CreateSalaryStructureResponse, error) {
+	return &payrollv1.CreateSalaryStructureResponse{
+		Structure: &payrollv1.SalaryStructure{
+			Id:                 "sal_mock",
+			EmployeeId:         req.EmployeeId,
+			BaseSalary:         req.BaseSalary,
+			MealAllowance:      req.MealAllowance,
+			TransportAllowance: req.TransportAllowance,
+			Status:             "ACTIVE",
+		},
+	}, nil
+}
+func (p *mockPayrollBridge) GetSalaryStructure(ctx context.Context, req *payrollv1.GetSalaryStructureRequest) (*payrollv1.GetSalaryStructureResponse, error) {
+	return &payrollv1.GetSalaryStructureResponse{
+		Structure: &payrollv1.SalaryStructure{
+			Id:         "sal_mock",
+			EmployeeId: req.EmployeeId,
+			BaseSalary: 4000000,
+			Status:     "ACTIVE",
+		},
+	}, nil
+}
+func (p *mockPayrollBridge) ListSalaryStructures(ctx context.Context, req *payrollv1.ListSalaryStructuresRequest) (*payrollv1.ListSalaryStructuresResponse, error) {
+	return &payrollv1.ListSalaryStructuresResponse{
+		Structures: []*payrollv1.SalaryStructure{
+			{Id: "sal_mock", EmployeeId: "EMP-001", BaseSalary: 4000000, Status: "ACTIVE"},
+		},
+		Total: 1,
+	}, nil
+}
+func (p *mockPayrollBridge) CreatePayrollRun(ctx context.Context, req *payrollv1.CreatePayrollRunRequest) (*payrollv1.CreatePayrollRunResponse, error) {
+	return &payrollv1.CreatePayrollRunResponse{
+		Run: &payrollv1.PayrollRun{
+			Id:             "run_mock",
+			RunNumber:      "PAY-2026-11-001",
+			PeriodMonth:    req.PeriodMonth,
+			TotalGross:     4300000,
+			TotalDeduction: 477800,
+			TotalNet:       3822200,
+			Status:         "DRAFT",
+		},
+		Payslips: []*payrollv1.Payslip{
+			{
+				Id:             "slip_mock",
+				PayrollRunId:   "run_mock",
+				EmployeeId:     "EMP-001",
+				GrossPay:       4300000,
+				TotalDeduction: 477800,
+				NetPay:         3822200,
+				Status:         "GENERATED",
+			},
+		},
+	}, nil
+}
+func (p *mockPayrollBridge) GetPayrollRun(ctx context.Context, req *payrollv1.GetPayrollRunRequest) (*payrollv1.GetPayrollRunResponse, error) {
+	return &payrollv1.GetPayrollRunResponse{
+		Run: &payrollv1.PayrollRun{
+			Id:          req.Id,
+			RunNumber:   "PAY-2026-11-001",
+			PeriodMonth: "2026-11",
+			Status:      "DRAFT",
+		},
+	}, nil
+}
+func (p *mockPayrollBridge) ListPayrollRuns(ctx context.Context, req *payrollv1.ListPayrollRunsRequest) (*payrollv1.ListPayrollRunsResponse, error) {
+	return &payrollv1.ListPayrollRunsResponse{
+		Runs: []*payrollv1.PayrollRun{
+			{Id: "run_mock", RunNumber: "PAY-2026-11-001", PeriodMonth: "2026-11", Status: "DRAFT"},
+		},
+		Total: 1,
+	}, nil
+}
+func (p *mockPayrollBridge) ApprovePayrollRun(ctx context.Context, req *payrollv1.ApprovePayrollRunRequest) (*payrollv1.ApprovePayrollRunResponse, error) {
+	return &payrollv1.ApprovePayrollRunResponse{
+		Run: &payrollv1.PayrollRun{
+			Id:             req.Id,
+			Status:         "APPROVED",
+			JournalEntryId: "je_payroll_mock",
+		},
+		JournalEntryId: "je_payroll_mock",
+	}, nil
+}
+func (p *mockPayrollBridge) ListPayslips(ctx context.Context, req *payrollv1.ListPayslipsRequest) (*payrollv1.ListPayslipsResponse, error) {
+	return &payrollv1.ListPayslipsResponse{
+		Payslips: []*payrollv1.Payslip{
+			{Id: "slip_mock", PayrollRunId: req.PayrollRunId, EmployeeId: "EMP-001", NetPay: 3822200},
+		},
+		Total: 1,
+	}, nil
+}
 
 type mockProcurementBridge struct{}
 

@@ -231,6 +231,40 @@ type PaymentReceipt struct {
 	UpdatedBy      string    `json:"updated_by"`
 }
 
+type PayrollRun struct {
+	ID             string    `json:"id"`
+	RunNumber      string    `json:"run_number"`
+	PeriodMonth    string    `json:"period_month"`
+	TotalGross     int64     `json:"total_gross"`
+	TotalDeduction int64     `json:"total_deduction"`
+	TotalNet       int64     `json:"total_net"`
+	Status         string    `json:"status"`
+	JournalEntryID string    `json:"journal_entry_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
+}
+
+type Payslip struct {
+	ID                  string    `json:"id"`
+	PayrollRunID        string    `json:"payroll_run_id"`
+	EmployeeID          string    `json:"employee_id"`
+	BaseSalary          int64     `json:"base_salary"`
+	MealAllowance       int64     `json:"meal_allowance"`
+	TransportAllowance  int64     `json:"transport_allowance"`
+	GrossPay            int64     `json:"gross_pay"`
+	NationalPension     int64     `json:"national_pension"`
+	HealthInsurance     int64     `json:"health_insurance"`
+	EmploymentInsurance int64     `json:"employment_insurance"`
+	IncomeTax           int64     `json:"income_tax"`
+	TotalDeduction      int64     `json:"total_deduction"`
+	NetPay              int64     `json:"net_pay"`
+	Status              string    `json:"status"`
+	CreatedAt           time.Time `json:"created_at"`
+	CreatedBy           string    `json:"created_by"`
+}
+
 type PurchaseOrder struct {
 	ID          string    `json:"id"`
 	PoNumber    string    `json:"po_number"`
@@ -252,6 +286,19 @@ type PurchaseOrderItem struct {
 	Subtotal  int64     `json:"subtotal"`
 	CreatedAt time.Time `json:"created_at"`
 	CreatedBy string    `json:"created_by"`
+}
+
+type SalaryStructure struct {
+	ID                 string    `json:"id"`
+	EmployeeID         string    `json:"employee_id"`
+	BaseSalary         int64     `json:"base_salary"`
+	MealAllowance      int64     `json:"meal_allowance"`
+	TransportAllowance int64     `json:"transport_allowance"`
+	Status             string    `json:"status"`
+	CreatedAt          time.Time `json:"created_at"`
+	CreatedBy          string    `json:"created_by"`
+	UpdatedAt          time.Time `json:"updated_at"`
+	UpdatedBy          string    `json:"updated_by"`
 }
 
 type Vendor struct {

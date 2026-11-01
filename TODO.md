@@ -93,13 +93,13 @@
 - [x] LNB `[07] Procurement` 전용 뷰(`view_procurement.html`) 및 REST API 핸들러 연동
 - [x] Hermetic E2E 테스트 14단계 시나리오 추가 (< 1ms 유지: 611µs) 및 3단계 파이프라인 검증 통과 (100% PASS, 0 data races)
 
-### [ ] 2.8 Phase 7: `payroll` 모듈 (급여·수당·4대보험 공제 및 회계 분개 연동) — **[Next Priority: 도메인 완결]**
-- [ ] `idl/proto/payroll/v1/payroll.proto`: 급여체계(`SalaryStructure`), 정산(`PayrollRun`), 명세서(`Payslip`), 공제항목 계약 정의
-- [ ] 듀얼 RDBMS(`salary_structures`, `payroll_runs`, `payslips`) goose 마이그레이션 및 Repository 구현
-- [ ] `services/payroll`: `hrm` 일일 출결 집계 ➔ 기본급/수당/공제액 산출 ➔ `finance` 급여비용 복식부기(Dr. 급여 / Cr. 예수금, 보통예금) 자동 기표
-- [ ] `internal/bridge` 및 `internal/module`: `PayrollBridge` 및 `payrollModule` 등록
-- [ ] LNB `[08] Payroll` 전용 뷰(`view_payroll.html`) 및 REST API 핸들러 연동
-- [ ] Hermetic E2E 테스트 15단계 시나리오 추가 및 3단계 파이프라인 통과
+### [x] 2.8 Phase 7: `payroll` 모듈 (급여·수당·4대보험 공제 및 회계 분개 연동) — **[완료: 8대 도메인 100% 완결]**
+- [x] `idl/proto/payroll/v1/payroll.proto`: 급여체계(`SalaryStructure`), 정산(`PayrollRun`), 명세서(`Payslip`), 공제항목 계약 정의 및 `grove idl gen`
+- [x] 듀얼 RDBMS(`salary_structures`, `payroll_runs`, `payslips`) goose 마이그레이션 (`00011_payroll_master.sql`) 및 `sqlc` Repository 구현
+- [x] `services/payroll`: 사원별 급여체계 등록, 4대보험/소득세 공제 산출, `finance` 급여비용 복식부기(Dr. 급여 / Cr. 예수금, 보통예금) 자동 기표 연계
+- [x] `internal/bridge` 및 `internal/module`: `PayrollBridge` 및 `payrollModule` 등록 (포트 8888)
+- [x] LNB `[08] Payroll` 전용 뷰(`view_payroll.html`) 및 REST API 핸들러 연동
+- [x] Hermetic E2E 테스트 15단계 시나리오 추가 (< 1ms 유지: 615µs) 및 3단계 파이프라인 검증 통과 (100% PASS, 0 data races)
 
 ---
 

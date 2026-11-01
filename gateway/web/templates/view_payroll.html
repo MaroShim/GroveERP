@@ -1,0 +1,76 @@
+{{define "view_payroll"}}
+<div class="dashboard-grid">
+    <!-- Employee Salary Structure Master -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[PAYROLL.01] Employee Compensation &amp; Salary Structure Master</span>
+            <span class="badge badge-accent">Compensation SSOT</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/payroll/structures" hx-target="#salary-structures-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 2;">
+                        <label for="sal_emp_id">Employee ID</label>
+                        <input type="text" id="sal_emp_id" name="employee_id" placeholder="e.g. EMP-001 or UUID" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="sal_base">Base Salary (KRW)</label>
+                        <input type="number" id="sal_base" name="base_salary" value="4000000" min="1" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="sal_meal">Meal Allowance</label>
+                        <input type="number" id="sal_meal" name="meal_allowance" value="200000" min="0">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="sal_transport">Transport Allowance</label>
+                        <input type="number" id="sal_transport" name="transport_allowance" value="100000" min="0">
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Save Structure</button>
+                    </div>
+                </div>
+            </form>
+            <div id="salary-structures-list-container">
+                {{template "salary_structures_table" .PayrollData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- Monthly Payroll Batch & Balanced Double-Entry Settlement -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[PAYROLL.02] Monthly Payroll Batch Run &amp; Double-Entry Journal (H2R Settlement)</span>
+            <span class="badge badge-success">Auto-Ledger Balanced</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/payroll/runs" hx-target="#payroll-runs-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 2;">
+                        <label for="pr_month">Period Month</label>
+                        <input type="text" id="pr_month" name="period_month" value="2026-11" placeholder="YYYY-MM" required>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn btn-primary" style="height: 31px;">Execute Batch Calculation</button>
+                    </div>
+                </div>
+            </form>
+            <div id="payroll-runs-list-container">
+                {{template "payroll_runs_table" .PayrollData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- Payslip Breakdown Directory -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[PAYROLL.03] Payslip Statutory Deduction Breakdown (4대보험 &amp; 소득세)</span>
+            <span class="badge badge-warning">Statutory Audit</span>
+        </div>
+        <div class="box-body">
+            <div id="payslips-list-container">
+                {{template "payslips_table" .PayrollData}}
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

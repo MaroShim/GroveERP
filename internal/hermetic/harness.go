@@ -18,6 +18,7 @@ import (
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	procurementv1 "grove/kitex_gen/procurement/v1"
+	payrollv1 "grove/kitex_gen/payroll/v1"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/services/auth"
 	"grove/services/billing"
@@ -25,6 +26,7 @@ import (
 	"grove/services/hrm"
 	"grove/services/inventory"
 	"grove/services/order"
+	"grove/services/payroll"
 	"grove/services/procurement"
 	"grove/services/product"
 )
@@ -40,6 +42,7 @@ type Harness struct {
 	Customer    *customer.Service
 	HRM         *hrm.Service
 	Procurement *procurement.Service
+	Payroll     *payroll.Service
 }
 
 // Result records the latency and validation details of a hermetic run.
@@ -76,6 +79,10 @@ func NewHarness() (*Harness, error) {
 		procurement.WithInventory(invSvc),
 		procurement.WithBilling(billSvc),
 	)
+	paySvc := payroll.NewService(mem.Payroll(),
+		payroll.WithBillingRepo(mem.Billing()),
+		payroll.WithBilling(billSvc),
+	)
 
 	b, err := bridge.NewBridge(bridge.Config{
 		Mode:             bridge.ModeMonolith,
@@ -86,6 +93,7 @@ func NewHarness() (*Harness, error) {
 		LocalCustomer:    custSvc,
 		LocalHRM:         hrmSvc,
 		LocalProcurement: procSvc,
+		LocalPayroll:     paySvc,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bridge: %w", err)
@@ -101,6 +109,7 @@ func NewHarness() (*Harness, error) {
 		Customer:    custSvc,
 		HRM:         hrmSvc,
 		Procurement: procSvc,
+		Payroll:     paySvc,
 	}, nil
 }
 
@@ -736,6 +745,73 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		return nil, fmt.Errorf("step 14.6 failed: 3-way matching journal unbalanced (debit: %d, credit: %d, expected: 1,000,000)", poDebit, poCredit)
 	}
 
+	// 15. Payroll Compensation & Monthly Payroll Batch Run with Automatic Double-Entry Journaling (H2R Cycle)
+	// 15.1 Register Employee Salary Structure
+	salRes, err := h.Bridge.Payroll().CreateSalaryStructure(ctx, &payrollv1.CreateSalaryStructureRequest{
+		EmployeeId:         empRes.Item.Id,
+		BaseSalary:         4000000,
+		MealAllowance:      200000,
+		TransportAllowance: 100000,
+		Operator:           "hr_manager",
+	})
+	if err != nil || salRes == nil || salRes.Structure == nil || salRes.Structure.EmployeeId != empRes.Item.Id {
+		return nil, fmt.Errorf("step 15.1 failed: create salary structure failed: %w", err)
+	}
+
+	// 15.2 Get Salary Structure
+	getSalRes, err := h.Bridge.Payroll().GetSalaryStructure(ctx, &payrollv1.GetSalaryStructureRequest{
+		EmployeeId: empRes.Item.Id,
+	})
+	if err != nil || getSalRes == nil || getSalRes.Structure == nil || getSalRes.Structure.BaseSalary != 4000000 {
+		return nil, fmt.Errorf("step 15.2 failed: get salary structure failed: %w", err)
+	}
+
+	// 15.3 Create Monthly Payroll Run for period 2026-11
+	payRunRes, err := h.Bridge.Payroll().CreatePayrollRun(ctx, &payrollv1.CreatePayrollRunRequest{
+		PeriodMonth: "2026-11",
+		Operator:    "payroll_clerk",
+	})
+	if err != nil || payRunRes == nil || payRunRes.Run == nil || payRunRes.Run.Status != "DRAFT" {
+		return nil, fmt.Errorf("step 15.3 failed: create payroll run failed: %w", err)
+	}
+
+	// 15.4 Verify gross, deductions, and net pay
+	if payRunRes.Run.TotalGross != 4300000 || payRunRes.Run.TotalDeduction != 477800 || payRunRes.Run.TotalNet != 3822200 {
+		return nil, fmt.Errorf("step 15.4 failed: unexpected payroll calculation (gross: %d, deduction: %d, net: %d)",
+			payRunRes.Run.TotalGross, payRunRes.Run.TotalDeduction, payRunRes.Run.TotalNet)
+	}
+
+	// 15.5 Approve Payroll Run & Post Double-Entry Accounting Journal
+	apprRunRes, err := h.Bridge.Payroll().ApprovePayrollRun(ctx, &payrollv1.ApprovePayrollRunRequest{
+		Id:       payRunRes.Run.Id,
+		Operator: "cfo_executive",
+	})
+	if err != nil || apprRunRes == nil || apprRunRes.Run == nil || apprRunRes.Run.Status != "APPROVED" || apprRunRes.JournalEntryId == "" {
+		return nil, fmt.Errorf("step 15.5 failed: approve payroll run failed: %w", err)
+	}
+
+	// 15.6 Verify Double-Entry Journal Entry in Ledger
+	payJournal, err := h.Registry.Billing().GetJournal(ctx, apprRunRes.JournalEntryId)
+	if err != nil || payJournal == nil {
+		return nil, fmt.Errorf("step 15.6 failed: payroll journal entry %s not found: %w", apprRunRes.JournalEntryId, err)
+	}
+	var payDebit, payCredit int64
+	for _, l := range payJournal.Lines {
+		payDebit += l.DebitAmount
+		payCredit += l.CreditAmount
+	}
+	if payDebit != payCredit || payDebit != 4300000 {
+		return nil, fmt.Errorf("step 15.6 failed: payroll journal unbalanced (debit: %d, credit: %d, expected: 4,300,000)", payDebit, payCredit)
+	}
+
+	// 15.7 Verify Payslip List
+	slipsRes, err := h.Bridge.Payroll().ListPayslips(ctx, &payrollv1.ListPayslipsRequest{
+		PayrollRunId: payRunRes.Run.Id,
+	})
+	if err != nil || slipsRes == nil || len(slipsRes.Payslips) < 1 {
+		return nil, fmt.Errorf("step 15.7 failed: list payslips failed: %w", err)
+	}
+
 	duration := time.Since(t0)
 	res := &Result{
 		Duration:    duration,
@@ -745,7 +821,7 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		TotalCredit: totalCredit,
 		ItemsCount:  len(orderRes.Order.Items),
 		Passed:      true,
-		Message:     fmt.Sprintf("Hermetic cycle (14-step E2E + Procurement 3-Way Matching + Core RBAC/i18n/Notify + HRM/Org/Attendance + COA/AR/AP/Expenses + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
+		Message:     fmt.Sprintf("Hermetic cycle (15-step E2E + Payroll Auto-Journaling + Procurement 3-Way Matching + Core RBAC/i18n/Notify + HRM/Org/Attendance + COA/AR/AP/Expenses + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
 	}
 	return res, nil
 }

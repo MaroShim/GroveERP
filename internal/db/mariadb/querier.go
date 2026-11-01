@@ -18,7 +18,10 @@ type Querier interface {
 	CountEmployees(ctx context.Context, arg CountEmployeesParams) (int64, error)
 	CountExpenseClaims(ctx context.Context, arg CountExpenseClaimsParams) (int64, error)
 	CountGoodsReceipts(ctx context.Context, arg CountGoodsReceiptsParams) (int64, error)
+	CountPayrollRuns(ctx context.Context) (int64, error)
+	CountPayslipsByEmployee(ctx context.Context, employeeID string) (int64, error)
 	CountPurchaseOrders(ctx context.Context, arg CountPurchaseOrdersParams) (int64, error)
+	CountSalaryStructures(ctx context.Context) (int64, error)
 	CountVendors(ctx context.Context) (int64, error)
 	CreateAccount(ctx context.Context, arg CreateAccountParams) error
 	CreateCustomer(ctx context.Context, arg CreateCustomerParams) error
@@ -36,8 +39,11 @@ type Querier interface {
 	CreateOrderItem(ctx context.Context, arg CreateOrderItemParams) error
 	CreateOutboxEvent(ctx context.Context, arg CreateOutboxEventParams) error
 	CreatePaymentReceipt(ctx context.Context, arg CreatePaymentReceiptParams) error
+	CreatePayrollRun(ctx context.Context, arg CreatePayrollRunParams) error
+	CreatePayslip(ctx context.Context, arg CreatePayslipParams) error
 	CreatePurchaseOrder(ctx context.Context, arg CreatePurchaseOrderParams) error
 	CreatePurchaseOrderItem(ctx context.Context, arg CreatePurchaseOrderItemParams) error
+	CreateSalaryStructure(ctx context.Context, arg CreateSalaryStructureParams) error
 	CreateVendor(ctx context.Context, arg CreateVendorParams) error
 	CreateVendorPayment(ctx context.Context, arg CreateVendorPaymentParams) error
 	CreateWarehouse(ctx context.Context, arg CreateWarehouseParams) error
@@ -62,8 +68,10 @@ type Querier interface {
 	GetOrder(ctx context.Context, id string) (Order, error)
 	GetOrderByIdempotencyKey(ctx context.Context, idempotencyKey sql.NullString) (Order, error)
 	GetPaymentReceipt(ctx context.Context, id string) (PaymentReceipt, error)
+	GetPayrollRun(ctx context.Context, id string) (PayrollRun, error)
 	GetPurchaseOrder(ctx context.Context, id string) (PurchaseOrder, error)
 	GetPurchaseOrderByNumber(ctx context.Context, poNumber string) (PurchaseOrder, error)
+	GetSalaryStructureByEmployee(ctx context.Context, employeeID string) (SalaryStructure, error)
 	GetVendor(ctx context.Context, id string) (Vendor, error)
 	GetVendorByCode(ctx context.Context, code string) (Vendor, error)
 	GetVendorPayment(ctx context.Context, id string) (VendorPayment, error)
@@ -71,6 +79,7 @@ type Querier interface {
 	GetWarehouseByCode(ctx context.Context, code string) (Warehouse, error)
 	IncrementOutboxEventRetry(ctx context.Context, arg IncrementOutboxEventRetryParams) error
 	ListAccounts(ctx context.Context, arg ListAccountsParams) ([]ChartOfAccount, error)
+	ListActiveSalaryStructures(ctx context.Context) ([]SalaryStructure, error)
 	ListAttendances(ctx context.Context, arg ListAttendancesParams) ([]Attendance, error)
 	ListCustomers(ctx context.Context, arg ListCustomersParams) ([]Customer, error)
 	ListDepartments(ctx context.Context, arg ListDepartmentsParams) ([]Department, error)
@@ -83,9 +92,13 @@ type Querier interface {
 	ListOrderItems(ctx context.Context, orderID string) ([]OrderItem, error)
 	ListOrdersByCustomer(ctx context.Context, arg ListOrdersByCustomerParams) ([]Order, error)
 	ListPaymentReceipts(ctx context.Context, arg ListPaymentReceiptsParams) ([]PaymentReceipt, error)
+	ListPayrollRuns(ctx context.Context, arg ListPayrollRunsParams) ([]PayrollRun, error)
+	ListPayslipsByEmployee(ctx context.Context, arg ListPayslipsByEmployeeParams) ([]Payslip, error)
+	ListPayslipsByRun(ctx context.Context, payrollRunID string) ([]Payslip, error)
 	ListPendingOutboxEvents(ctx context.Context, limit int32) ([]OutboxEvent, error)
 	ListPurchaseOrderItems(ctx context.Context, poID string) ([]PurchaseOrderItem, error)
 	ListPurchaseOrders(ctx context.Context, arg ListPurchaseOrdersParams) ([]PurchaseOrder, error)
+	ListSalaryStructures(ctx context.Context, arg ListSalaryStructuresParams) ([]SalaryStructure, error)
 	ListVendorPayments(ctx context.Context, arg ListVendorPaymentsParams) ([]VendorPayment, error)
 	ListVendors(ctx context.Context, arg ListVendorsParams) ([]Vendor, error)
 	ListWarehouses(ctx context.Context, arg ListWarehousesParams) ([]Warehouse, error)
@@ -100,6 +113,7 @@ type Querier interface {
 	UpdateExpenseClaimStatus(ctx context.Context, arg UpdateExpenseClaimStatusParams) error
 	UpdateItem(ctx context.Context, arg UpdateItemParams) error
 	UpdateOrderStatus(ctx context.Context, arg UpdateOrderStatusParams) error
+	UpdatePayrollRunStatus(ctx context.Context, arg UpdatePayrollRunStatusParams) error
 	UpdatePurchaseOrderStatus(ctx context.Context, arg UpdatePurchaseOrderStatusParams) error
 }
 

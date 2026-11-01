@@ -47,6 +47,12 @@ const (
 	PermProcurementOrderCreate  = "procurement.order.create"
 	PermProcurementOrderApprove = "procurement.order.approve"
 	PermProcurementGoodsReceive = "procurement.goods.receive"
+
+	// Payroll
+	PermPayrollRead            = "payroll.read"
+	PermPayrollStructureCreate = "payroll.structure.create"
+	PermPayrollRunCreate       = "payroll.run.create"
+	PermPayrollRunApprove      = "payroll.run.approve"
 )
 
 // DefaultRolePermissions maps standard roles to their default granted permissions.
@@ -62,6 +68,7 @@ var DefaultRolePermissions = map[string][]string{
 		PermFinanceRead, PermFinanceWrite, PermFinanceReceipt, PermFinancePayment, PermFinanceExpenseSubmit,
 		PermHRMRead, PermHRMDepartmentCreate, PermHRMEmployeeCreate, PermHRMAttendanceRecord,
 		PermProcurementRead, PermProcurementVendorCreate, PermProcurementOrderCreate, PermProcurementOrderApprove, PermProcurementGoodsReceive,
+		PermPayrollRead, PermPayrollStructureCreate, PermPayrollRunCreate, PermPayrollRunApprove,
 	},
 	RoleViewer: {
 		PermProductRead,
@@ -71,6 +78,7 @@ var DefaultRolePermissions = map[string][]string{
 		PermFinanceRead,
 		PermHRMRead,
 		PermProcurementRead,
+		PermPayrollRead,
 	},
 }
 

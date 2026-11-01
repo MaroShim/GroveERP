@@ -8,6 +8,7 @@
   "nav.hrm": "🏢 [05] 인사 & 조직",
   "nav.events": "⚡ [06] 이벤트 & DLQ",
   "nav.procurement": "🛒 [07] 구매 & 발주",
+  "nav.payroll": "💰 [08] 급여 & 정산",
   "common.save": "저장",
   "common.cancel": "취소",
   "common.refresh": "새로고침",

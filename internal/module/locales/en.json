@@ -5,5 +5,6 @@
   "billing.name": "Finance & Billing",
   "customer.name": "Customer & CRM",
   "hrm.name": "Human Resources & Org",
-  "procurement.name": "Procurement & Purchasing"
+  "procurement.name": "Procurement & Purchasing",
+  "payroll.name": "Payroll & Settlement Management"
 }

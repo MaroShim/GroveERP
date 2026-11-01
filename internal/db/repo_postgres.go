@@ -90,6 +90,7 @@ type postgresRegistry struct {
 	customers   *pgCustomerRepo
 	hrm         *pgHRMRepo
 	procurement *pgProcurementRepo
+	payroll     *pgPayrollRepo
 	outbox      *pgOutboxRepo
 }
 
@@ -111,6 +112,7 @@ func NewPostgresRegistryWithReplica(pool *pgxpool.Pool, replicas []*pgxpool.Pool
 		customers:   &pgCustomerRepo{router: router},
 		hrm:         &pgHRMRepo{router: router},
 		procurement: &pgProcurementRepo{router: router},
+		payroll:     &pgPayrollRepo{router: router},
 		outbox:      &pgOutboxRepo{router: router},
 	}
 }
@@ -125,6 +127,7 @@ func (r *postgresRegistry) Finance() FinanceRepository                          
 func (r *postgresRegistry) Customers() CustomerRepository                           { return r.customers }
 func (r *postgresRegistry) HRM() HRMRepository                                       { return r.hrm }
 func (r *postgresRegistry) Procurement() ProcurementRepository                       { return r.procurement }
+func (r *postgresRegistry) Payroll() PayrollRepository                               { return r.payroll }
 func (r *postgresRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *postgresRegistry) Close() error {
 	r.router.masterPool.Close()
@@ -1975,6 +1978,262 @@ func toDomainPostgresGoodsReceipt(gr postgres.GoodsReceipt) *GoodsReceipt {
 		ReceivedBy:     gr.ReceivedBy,
 	}
 }
+
+// --- Payroll ---
+
+type pgPayrollRepo struct {
+	router *pgRouter
+}
+
+func (r *pgPayrollRepo) CreateSalaryStructure(ctx context.Context, s *SalaryStructure) error {
+	now := pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	if !s.CreatedAt.IsZero() {
+		now.Time = s.CreatedAt
+	}
+	row, err := r.router.masterQueries.CreateSalaryStructure(ctx, postgres.CreateSalaryStructureParams{
+		ID:                 s.ID,
+		EmployeeID:         s.EmployeeID,
+		BaseSalary:         s.BaseSalary,
+		MealAllowance:      s.MealAllowance,
+		TransportAllowance: s.TransportAllowance,
+		Status:             s.Status,
+		CreatedAt:          now,
+		CreatedBy:          s.CreatedBy,
+		UpdatedAt:          now,
+		UpdatedBy:          s.UpdatedBy,
+	})
+	if err != nil {
+		return err
+	}
+	*s = *toDomainPostgresSalaryStructure(row)
+	return nil
+}
+
+func (r *pgPayrollRepo) GetSalaryStructureByEmployee(ctx context.Context, employeeID string) (*SalaryStructure, error) {
+	row, err := r.router.readQueries().GetSalaryStructureByEmployee(ctx, employeeID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresSalaryStructure(row), nil
+}
+
+func (r *pgPayrollRepo) ListSalaryStructures(ctx context.Context, limit, offset int32) ([]*SalaryStructure, int64, error) {
+	total, err := r.router.readQueries().CountSalaryStructures(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListSalaryStructures(ctx, postgres.ListSalaryStructuresParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	list := make([]*SalaryStructure, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainPostgresSalaryStructure(row)
+	}
+	return list, total, nil
+}
+
+func (r *pgPayrollRepo) ListActiveSalaryStructures(ctx context.Context) ([]*SalaryStructure, error) {
+	rows, err := r.router.readQueries().ListActiveSalaryStructures(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]*SalaryStructure, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainPostgresSalaryStructure(row)
+	}
+	return list, nil
+}
+
+func (r *pgPayrollRepo) CreatePayrollRun(ctx context.Context, run *PayrollRun) error {
+	now := pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	if !run.CreatedAt.IsZero() {
+		now.Time = run.CreatedAt
+	}
+	row, err := r.router.masterQueries.CreatePayrollRun(ctx, postgres.CreatePayrollRunParams{
+		ID:             run.ID,
+		RunNumber:      run.RunNumber,
+		PeriodMonth:    run.PeriodMonth,
+		TotalGross:     run.TotalGross,
+		TotalDeduction: run.TotalDeduction,
+		TotalNet:       run.TotalNet,
+		Status:         run.Status,
+		JournalEntryID: run.JournalEntryID,
+		CreatedAt:      now,
+		CreatedBy:      run.CreatedBy,
+		UpdatedAt:      now,
+		UpdatedBy:      run.UpdatedBy,
+	})
+	if err != nil {
+		if isPGUniqueViolation(err) {
+			return ErrDuplicateKey
+		}
+		return err
+	}
+	*run = *toDomainPostgresPayrollRun(row)
+	return nil
+}
+
+func (r *pgPayrollRepo) GetPayrollRun(ctx context.Context, id string) (*PayrollRun, error) {
+	row, err := r.router.readQueries().GetPayrollRun(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresPayrollRun(row), nil
+}
+
+func (r *pgPayrollRepo) ListPayrollRuns(ctx context.Context, limit, offset int32) ([]*PayrollRun, int64, error) {
+	total, err := r.router.readQueries().CountPayrollRuns(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListPayrollRuns(ctx, postgres.ListPayrollRunsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	list := make([]*PayrollRun, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainPostgresPayrollRun(row)
+	}
+	return list, total, nil
+}
+
+func (r *pgPayrollRepo) UpdatePayrollRunStatus(ctx context.Context, id, status, journalEntryID, updatedBy string) error {
+	return r.router.masterQueries.UpdatePayrollRunStatus(ctx, postgres.UpdatePayrollRunStatusParams{
+		ID:             id,
+		Status:         status,
+		JournalEntryID: journalEntryID,
+		UpdatedBy:      updatedBy,
+	})
+}
+
+func (r *pgPayrollRepo) CreatePayslip(ctx context.Context, p *Payslip) error {
+	now := pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	if !p.CreatedAt.IsZero() {
+		now.Time = p.CreatedAt
+	}
+	row, err := r.router.masterQueries.CreatePayslip(ctx, postgres.CreatePayslipParams{
+		ID:                  p.ID,
+		PayrollRunID:        p.PayrollRunID,
+		EmployeeID:          p.EmployeeID,
+		BaseSalary:          p.BaseSalary,
+		MealAllowance:       p.MealAllowance,
+		TransportAllowance:  p.TransportAllowance,
+		GrossPay:            p.GrossPay,
+		NationalPension:     p.NationalPension,
+		HealthInsurance:     p.HealthInsurance,
+		EmploymentInsurance: p.EmploymentInsurance,
+		IncomeTax:           p.IncomeTax,
+		TotalDeduction:      p.TotalDeduction,
+		NetPay:              p.NetPay,
+		Status:              p.Status,
+		CreatedAt:           now,
+		CreatedBy:           p.CreatedBy,
+	})
+	if err != nil {
+		return err
+	}
+	*p = *toDomainPostgresPayslip(row)
+	return nil
+}
+
+func (r *pgPayrollRepo) ListPayslipsByRun(ctx context.Context, runID string) ([]*Payslip, error) {
+	rows, err := r.router.readQueries().ListPayslipsByRun(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]*Payslip, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainPostgresPayslip(row)
+	}
+	return list, nil
+}
+
+func (r *pgPayrollRepo) ListPayslipsByEmployee(ctx context.Context, employeeID string, limit, offset int32) ([]*Payslip, int64, error) {
+	total, err := r.router.readQueries().CountPayslipsByEmployee(ctx, employeeID)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListPayslipsByEmployee(ctx, postgres.ListPayslipsByEmployeeParams{
+		EmployeeID: employeeID,
+		Limit:      limit,
+		Offset:     offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	list := make([]*Payslip, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainPostgresPayslip(row)
+	}
+	return list, total, nil
+}
+
+func toDomainPostgresSalaryStructure(s postgres.SalaryStructure) *SalaryStructure {
+	return &SalaryStructure{
+		ID:                 s.ID,
+		EmployeeID:         s.EmployeeID,
+		BaseSalary:         s.BaseSalary,
+		MealAllowance:      s.MealAllowance,
+		TransportAllowance: s.TransportAllowance,
+		Status:             s.Status,
+		CreatedAt:          s.CreatedAt.Time,
+		CreatedBy:          s.CreatedBy,
+		UpdatedAt:          s.UpdatedAt.Time,
+		UpdatedBy:          s.UpdatedBy,
+	}
+}
+
+func toDomainPostgresPayrollRun(r postgres.PayrollRun) *PayrollRun {
+	return &PayrollRun{
+		ID:             r.ID,
+		RunNumber:      r.RunNumber,
+		PeriodMonth:    r.PeriodMonth,
+		TotalGross:     r.TotalGross,
+		TotalDeduction: r.TotalDeduction,
+		TotalNet:       r.TotalNet,
+		Status:         r.Status,
+		JournalEntryID: r.JournalEntryID,
+		CreatedAt:      r.CreatedAt.Time,
+		CreatedBy:      r.CreatedBy,
+		UpdatedAt:      r.UpdatedAt.Time,
+		UpdatedBy:      r.UpdatedBy,
+	}
+}
+
+func toDomainPostgresPayslip(p postgres.Payslip) *Payslip {
+	return &Payslip{
+		ID:                  p.ID,
+		PayrollRunID:        p.PayrollRunID,
+		EmployeeID:          p.EmployeeID,
+		BaseSalary:          p.BaseSalary,
+		MealAllowance:       p.MealAllowance,
+		TransportAllowance:  p.TransportAllowance,
+		GrossPay:            p.GrossPay,
+		NationalPension:     p.NationalPension,
+		HealthInsurance:     p.HealthInsurance,
+		EmploymentInsurance: p.EmploymentInsurance,
+		IncomeTax:           p.IncomeTax,
+		TotalDeduction:      p.TotalDeduction,
+		NetPay:              p.NetPay,
+		Status:              p.Status,
+		CreatedAt:           p.CreatedAt.Time,
+		CreatedBy:           p.CreatedBy,
+	}
+}
+
 
 
 

@@ -266,6 +266,71 @@ type GoodsReceipt struct {
 	ReceivedBy     string
 }
 
+// Payroll Domain Models
+type SalaryStructure struct {
+	ID                 string
+	EmployeeID         string
+	BaseSalary         int64
+	MealAllowance      int64
+	TransportAllowance int64
+	Status             string
+	CreatedAt          time.Time
+	CreatedBy          string
+	UpdatedAt          time.Time
+	UpdatedBy          string
+}
+
+type PayrollRun struct {
+	ID             string
+	RunNumber      string
+	PeriodMonth    string
+	TotalGross     int64
+	TotalDeduction int64
+	TotalNet       int64
+	Status         string
+	JournalEntryID string
+	CreatedAt      time.Time
+	CreatedBy      string
+	UpdatedAt      time.Time
+	UpdatedBy      string
+}
+
+type Payslip struct {
+	ID                  string
+	PayrollRunID        string
+	EmployeeID          string
+	BaseSalary          int64
+	MealAllowance       int64
+	TransportAllowance  int64
+	GrossPay            int64
+	NationalPension     int64
+	HealthInsurance     int64
+	EmploymentInsurance int64
+	IncomeTax           int64
+	TotalDeduction      int64
+	NetPay              int64
+	Status              string
+	CreatedAt           time.Time
+	CreatedBy           string
+}
+
+// PayrollRepository defines operations for compensation structures, batch payroll runs, and payslips.
+type PayrollRepository interface {
+	CreateSalaryStructure(ctx context.Context, s *SalaryStructure) error
+	GetSalaryStructureByEmployee(ctx context.Context, employeeID string) (*SalaryStructure, error)
+	ListSalaryStructures(ctx context.Context, limit, offset int32) ([]*SalaryStructure, int64, error)
+	ListActiveSalaryStructures(ctx context.Context) ([]*SalaryStructure, error)
+
+	CreatePayrollRun(ctx context.Context, r *PayrollRun) error
+	GetPayrollRun(ctx context.Context, id string) (*PayrollRun, error)
+	ListPayrollRuns(ctx context.Context, limit, offset int32) ([]*PayrollRun, int64, error)
+	UpdatePayrollRunStatus(ctx context.Context, id, status, journalEntryID, updatedBy string) error
+
+	CreatePayslip(ctx context.Context, p *Payslip) error
+	ListPayslipsByRun(ctx context.Context, runID string) ([]*Payslip, error)
+	ListPayslipsByEmployee(ctx context.Context, employeeID string, limit, offset int32) ([]*Payslip, int64, error)
+}
+
 // ProcurementRepository defines operations for vendors, purchase orders, and goods receipts.
 type ProcurementRepository interface {
 	GetVendor(ctx context.Context, id string) (*Vendor, error)
@@ -296,6 +361,7 @@ type RepositoryRegistry interface {
 	Customers() CustomerRepository
 	HRM() HRMRepository
 	Procurement() ProcurementRepository
+	Payroll() PayrollRepository
 	Outbox() OutboxRepository
 	Close() error
 }

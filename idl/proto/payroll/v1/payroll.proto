@@ -1,0 +1,150 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+option go_package = "grove/kitex_gen/payroll/v1;payrollv1";
+
+message SalaryStructure {
+  string id = 1;
+  string employee_id = 2;
+  int64 base_salary = 3;
+  int64 meal_allowance = 4;
+  int64 transport_allowance = 5;
+  string status = 6; // ACTIVE, INACTIVE
+  string created_at = 7;
+  string updated_at = 8;
+}
+
+message PayrollRun {
+  string id = 1;
+  string run_number = 2;
+  string period_month = 3; // e.g. "2026-11"
+  int64 total_gross = 4;
+  int64 total_deduction = 5;
+  int64 total_net = 6;
+  string status = 7; // DRAFT, APPROVED, PAID
+  string journal_entry_id = 8;
+  string created_at = 9;
+  string created_by = 10;
+  string updated_at = 11;
+  string updated_by = 12;
+}
+
+message Payslip {
+  string id = 1;
+  string payroll_run_id = 2;
+  string employee_id = 3;
+  int64 base_salary = 4;
+  int64 meal_allowance = 5;
+  int64 transport_allowance = 6;
+  int64 gross_pay = 7;
+  int64 national_pension = 8;
+  int64 health_insurance = 9;
+  int64 employment_insurance = 10;
+  int64 income_tax = 11;
+  int64 total_deduction = 12;
+  int64 net_pay = 13;
+  string status = 14;
+  string created_at = 15;
+}
+
+// SalaryStructure RPCs
+message CreateSalaryStructureRequest {
+  string employee_id = 1;
+  int64 base_salary = 2;
+  int64 meal_allowance = 3;
+  int64 transport_allowance = 4;
+  string operator = 5;
+}
+
+message CreateSalaryStructureResponse {
+  SalaryStructure structure = 1;
+}
+
+message GetSalaryStructureRequest {
+  string employee_id = 1;
+}
+
+message GetSalaryStructureResponse {
+  SalaryStructure structure = 1;
+}
+
+message ListSalaryStructuresRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+}
+
+message ListSalaryStructuresResponse {
+  repeated SalaryStructure structures = 1;
+  int64 total = 2;
+}
+
+// PayrollRun RPCs
+message CreatePayrollRunRequest {
+  string period_month = 1;
+  repeated string employee_ids = 2; // if empty, calculates for all active salary structures
+  string operator = 3;
+}
+
+message CreatePayrollRunResponse {
+  PayrollRun run = 1;
+  repeated Payslip payslips = 2;
+}
+
+message GetPayrollRunRequest {
+  string id = 1;
+}
+
+message GetPayrollRunResponse {
+  PayrollRun run = 1;
+  repeated Payslip payslips = 2;
+}
+
+message ListPayrollRunsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+}
+
+message ListPayrollRunsResponse {
+  repeated PayrollRun runs = 1;
+  int64 total = 2;
+}
+
+message ApprovePayrollRunRequest {
+  string id = 1;
+  string operator = 2;
+}
+
+message ApprovePayrollRunResponse {
+  PayrollRun run = 1;
+  string journal_entry_id = 2;
+}
+
+// Payslip RPCs
+message ListPayslipsRequest {
+  string payroll_run_id = 1;
+  string employee_id = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListPayslipsResponse {
+  repeated Payslip payslips = 1;
+  int64 total = 2;
+}
+
+service PayrollService {
+  // Salary Structure (Employee Compensation Master)
+  rpc CreateSalaryStructure(CreateSalaryStructureRequest) returns (CreateSalaryStructureResponse);
+  rpc GetSalaryStructure(GetSalaryStructureRequest) returns (GetSalaryStructureResponse);
+  rpc ListSalaryStructures(ListSalaryStructuresRequest) returns (ListSalaryStructuresResponse);
+
+  // Payroll Batch Run (Monthly Calculation & Auto Accounting Journal)
+  rpc CreatePayrollRun(CreatePayrollRunRequest) returns (CreatePayrollRunResponse);
+  rpc GetPayrollRun(GetPayrollRunRequest) returns (GetPayrollRunResponse);
+  rpc ListPayrollRuns(ListPayrollRunsRequest) returns (ListPayrollRunsResponse);
+  rpc ApprovePayrollRun(ApprovePayrollRunRequest) returns (ApprovePayrollRunResponse);
+
+  // Payslip Directory
+  rpc ListPayslips(ListPayslipsRequest) returns (ListPayslipsResponse);
+}

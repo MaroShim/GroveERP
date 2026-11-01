@@ -815,4 +815,148 @@
 </div>
 {{end}}
 
+{{define "salary_structures_table"}}
+<div id="salary-structures-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Employee ID</th>
+                <th>Base Salary</th>
+                <th>Meal Allowance</th>
+                <th>Transport Allowance</th>
+                <th>Status</th>
+                <th>Created</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Structures}}
+            <tr>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-accent);">{{.EmployeeId}}</td>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-highlight);">{{.BaseSalary}} KRW</td>
+                <td style="font-family: monospace;">{{.MealAllowance}} KRW</td>
+                <td style="font-family: monospace;">{{.TransportAllowance}} KRW</td>
+                <td><span class="badge badge-success">{{.Status}}</span></td>
+                <td style="font-size: 11px; color: var(--text-dim);">{{.CreatedAt}}</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="6" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No salary structures registered yet.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+{{define "payroll_runs_table"}}
+<div id="payroll-runs-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Run Number</th>
+                <th>Period</th>
+                <th>Total Gross</th>
+                <th>Total Deductions</th>
+                <th>Total Net</th>
+                <th>Status</th>
+                <th>Journal Entry ID</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Runs}}
+            <tr>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-accent);">{{.RunNumber}}</td>
+                <td style="font-family: monospace;">{{.PeriodMonth}}</td>
+                <td style="font-family: monospace; color: var(--text-highlight);">{{.TotalGross}} KRW</td>
+                <td style="font-family: monospace; color: var(--text-dim);">{{.TotalDeduction}} KRW</td>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-success);">{{.TotalNet}} KRW</td>
+                <td>
+                    {{if eq .Status "DRAFT"}}
+                        <span class="badge badge-warn">DRAFT</span>
+                    {{else if eq .Status "APPROVED"}}
+                        <span class="badge badge-success">APPROVED</span>
+                    {{else}}
+                        <span class="badge">{{.Status}}</span>
+                    {{end}}
+                </td>
+                <td style="font-family: monospace; font-size: 11px;">
+                    {{if .JournalEntryId}}
+                        <span class="badge badge-accent">#{{.JournalEntryId}}</span>
+                    {{else}}
+                        -
+                    {{end}}
+                </td>
+                <td>
+                    {{if eq .Status "DRAFT"}}
+                        <form hx-post="/dashboard/payroll/runs/{{.Id}}/approve" hx-target="#payroll-runs-table-wrapper" hx-swap="outerHTML" style="display:inline;">
+                            <button type="submit" class="btn btn-primary" style="padding: 2px 8px; font-size: 10px;">[Approve &amp; Post Ledger]</button>
+                        </form>
+                    {{else}}
+                        <span class="badge badge-success">Settled</span>
+                    {{end}}
+                </td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="8" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No payroll batch runs executed yet.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+{{define "payslips_table"}}
+<div id="payslips-table-wrapper">
+    <table>
+        <thead>
+            <tr>
+                <th>Employee ID</th>
+                <th>Gross Pay</th>
+                <th>국민연금 (4.5%)</th>
+                <th>건강보험 (3.545%)</th>
+                <th>고용보험 (0.9%)</th>
+                <th>소득세 (3%)</th>
+                <th>Total Deduction</th>
+                <th>Net Pay (실지급액)</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Payslips}}
+            <tr>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-accent);">{{.EmployeeId}}</td>
+                <td style="font-family: monospace; font-weight: bold;">{{.GrossPay}} KRW</td>
+                <td style="font-family: monospace; font-size: 11px; color: var(--text-dim);">{{.NationalPension}}</td>
+                <td style="font-family: monospace; font-size: 11px; color: var(--text-dim);">{{.HealthInsurance}}</td>
+                <td style="font-family: monospace; font-size: 11px; color: var(--text-dim);">{{.EmploymentInsurance}}</td>
+                <td style="font-family: monospace; font-size: 11px; color: var(--text-dim);">{{.IncomeTax}}</td>
+                <td style="font-family: monospace; color: var(--text-warn);">{{.TotalDeduction}} KRW</td>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-success);">{{.NetPay}} KRW</td>
+                <td><span class="badge badge-success">{{.Status}}</span></td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="9" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No payslips generated for this period yet.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+
 

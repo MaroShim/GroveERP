@@ -436,6 +436,14 @@
                        onclick="setActiveLNB(this)">
                         <span>🛒 [07] Procurement &amp; PO</span>
                     </a>
+                    <a href="/dashboard?tab=payroll"
+                       hx-get="/dashboard/views/payroll"
+                       hx-target="#workspace"
+                       hx-push-url="/dashboard?tab=payroll"
+                       class="lnb-link {{if eq .ActiveTab "payroll"}}active{{end}}"
+                       onclick="setActiveLNB(this)">
+                        <span>💰 [08] Payroll &amp; Salary</span>
+                    </a>
                 </div>
             </div>
 

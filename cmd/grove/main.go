@@ -38,12 +38,14 @@ import (
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
 	procurementv1 "grove/kitex_gen/procurement/v1/procurementservice"
+	payrollv1 "grove/kitex_gen/payroll/v1/payrollservice"
 	productv1 "grove/kitex_gen/product/v1/productservice"
 	"grove/services/billing"
 	"grove/services/customer"
 	"grove/services/hrm"
 	"grove/services/inventory"
 	"grove/services/order"
+	"grove/services/payroll"
 	"grove/services/procurement"
 	"grove/services/product"
 )
@@ -118,8 +120,8 @@ func printUsage() {
 func handleRunCli(args []string) {
 	runCmd := flag.NewFlagSet("run", flag.ExitOnError)
 	modeFlag := runCmd.String("mode", "monolith", "Run mode: monolith | microservice")
-	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing | customer | hrm)")
-	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884, customer=8885, hrm=8886, procurement=8887)")
+	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing | customer | hrm | procurement | payroll)")
+	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884, customer=8885, hrm=8886, procurement=8887, payroll=8888)")
 	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql)")
 	dsnFlag := runCmd.String("dsn", "", "Database connection string")
 	natsFlag := runCmd.String("nats", defaultNatsURL, "NATS JetStream URL")
@@ -488,6 +490,18 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			os.Exit(1)
 		}
 
+		payCli, err := ipc.ConfigureClient(ipc.ClientConfig{
+			ServiceName:     "payroll",
+			DefaultHostPort: "127.0.0.1:8888",
+			Transport:       transport,
+			EnableShm:       enableShm,
+			SocketDir:       ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure payroll client: %v\n", err)
+			os.Exit(1)
+		}
+
 		b, err := bridge.NewBridge(bridge.Config{
 			Mode:                  bridge.ModeMicroservice,
 			ProductAddr:           prodCli.Endpoint,
@@ -504,6 +518,8 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			HRMClientOpts:         hrmCli.Options,
 			ProcurementAddr:       procCli.Endpoint,
 			ProcurementClientOpts: procCli.Options,
+			PayrollAddr:           payCli.Endpoint,
+			PayrollClientOpts:     payCli.Options,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: failed to create microservice bridge: %v\n", err)
@@ -736,8 +752,39 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
 		}
 
+	case "payroll":
+		if port == "" {
+			port = "8888"
+		}
+		repo, err := initRepository(ctx, driver, dsn)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
+			os.Exit(1)
+		}
+		defer repo.Close()
+		svc := payroll.NewService(repo.Payroll(), payroll.WithBillingRepo(repo.Billing()))
+
+		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
+			ServiceName: "payroll",
+			TCPPort:     port,
+			Transport:   transport,
+			EnableShm:   enableShm,
+			SocketDir:   ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure server transport: %v\n", err)
+			os.Exit(1)
+		}
+		defer srvCfg.Cleanup()
+
+		svr := payrollv1.NewServer(svc, srvCfg.Options...)
+		fmt.Printf("[Kitex PayrollService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+		if err := svr.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
+		}
+
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown service %q (supported: gateway, product, inventory, order, billing, customer, hrm, procurement)\n", svcName)
+		fmt.Fprintf(os.Stderr, "Unknown service %q (supported: gateway, product, inventory, order, billing, customer, hrm, procurement, payroll)\n", svcName)
 		os.Exit(1)
 	}
 }
@@ -1207,6 +1254,7 @@ func handleTestCli(args []string) {
 	fmt.Println(" 12. HRM organization hierarchy, employee directory & daily attendance logs")
 	fmt.Println(" 13. Platform core invariants: Declarative RBAC, embedded i18n & real-time notification engine")
 	fmt.Println(" 14. Procurement vendor onboarding & PO inbound 3-way matching (PO ➔ Restock ➔ AP Journal)")
+	fmt.Println(" 15. Payroll compensation master, monthly run & double-entry journal (H2R Settlement)")
 
 	res, err := harness.RunCycle(ctx)
 	if err != nil {

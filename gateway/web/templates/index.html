@@ -11,6 +11,8 @@
     {{template "view_events" .}}
 {{else if eq .ActiveTab "procurement"}}
     {{template "view_procurement" .}}
+{{else if eq .ActiveTab "payroll"}}
+    {{template "view_payroll" .}}
 {{else}}
     {{template "view_overview" .}}
 {{end}}

@@ -18,6 +18,8 @@ import (
 	"grove/kitex_gen/order/v1/orderservice"
 	procurementv1 "grove/kitex_gen/procurement/v1"
 	"grove/kitex_gen/procurement/v1/procurementservice"
+	payrollv1 "grove/kitex_gen/payroll/v1"
+	"grove/kitex_gen/payroll/v1/payrollservice"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/kitex_gen/product/v1/productservice"
 )
@@ -111,6 +113,20 @@ type ProcurementBridge interface {
 	ReceiveGoods(ctx context.Context, req *procurementv1.ReceiveGoodsRequest) (*procurementv1.ReceiveGoodsResponse, error)
 }
 
+// PayrollBridge abstracts in-memory vs Kitex RPC calls for payroll/salary domain.
+type PayrollBridge interface {
+	CreateSalaryStructure(ctx context.Context, req *payrollv1.CreateSalaryStructureRequest) (*payrollv1.CreateSalaryStructureResponse, error)
+	GetSalaryStructure(ctx context.Context, req *payrollv1.GetSalaryStructureRequest) (*payrollv1.GetSalaryStructureResponse, error)
+	ListSalaryStructures(ctx context.Context, req *payrollv1.ListSalaryStructuresRequest) (*payrollv1.ListSalaryStructuresResponse, error)
+
+	CreatePayrollRun(ctx context.Context, req *payrollv1.CreatePayrollRunRequest) (*payrollv1.CreatePayrollRunResponse, error)
+	GetPayrollRun(ctx context.Context, req *payrollv1.GetPayrollRunRequest) (*payrollv1.GetPayrollRunResponse, error)
+	ListPayrollRuns(ctx context.Context, req *payrollv1.ListPayrollRunsRequest) (*payrollv1.ListPayrollRunsResponse, error)
+	ApprovePayrollRun(ctx context.Context, req *payrollv1.ApprovePayrollRunRequest) (*payrollv1.ApprovePayrollRunResponse, error)
+
+	ListPayslips(ctx context.Context, req *payrollv1.ListPayslipsRequest) (*payrollv1.ListPayslipsResponse, error)
+}
+
 // BridgeRegistry aggregates all service bridges for the API Gateway and consumers.
 type BridgeRegistry interface {
 	Product() ProductBridge
@@ -120,6 +136,7 @@ type BridgeRegistry interface {
 	Customer() CustomerBridge
 	HRM() HRMBridge
 	Procurement() ProcurementBridge
+	Payroll() PayrollBridge
 	Mode() string
 }
 
@@ -134,6 +151,7 @@ type Config struct {
 	LocalCustomer    customerv1.CustomerService
 	LocalHRM         hrmv1.HRMService
 	LocalProcurement procurementv1.ProcurementService
+	LocalPayroll     payrollv1.PayrollService
 
 	// Remote endpoints for Microservice distributed Kitex calls
 	ProductAddr     string
@@ -143,6 +161,7 @@ type Config struct {
 	CustomerAddr    string
 	HRMAddr         string
 	ProcurementAddr string
+	PayrollAddr     string
 
 	// Client options allowing custom IPC transport (UDS, shmipc) or middleware
 	ProductClientOpts     []client.Option
@@ -152,6 +171,7 @@ type Config struct {
 	CustomerClientOpts    []client.Option
 	HRMClientOpts         []client.Option
 	ProcurementClientOpts []client.Option
+	PayrollClientOpts     []client.Option
 }
 
 type bridgeRegistry struct {
@@ -163,6 +183,7 @@ type bridgeRegistry struct {
 	customer    CustomerBridge
 	hrm         HRMBridge
 	procurement ProcurementBridge
+	payroll     PayrollBridge
 }
 
 func (b *bridgeRegistry) Product() ProductBridge         { return b.product }
@@ -172,6 +193,7 @@ func (b *bridgeRegistry) Billing() BillingBridge         { return b.billing }
 func (b *bridgeRegistry) Customer() CustomerBridge       { return b.customer }
 func (b *bridgeRegistry) HRM() HRMBridge                 { return b.hrm }
 func (b *bridgeRegistry) Procurement() ProcurementBridge { return b.procurement }
+func (b *bridgeRegistry) Payroll() PayrollBridge         { return b.payroll }
 func (b *bridgeRegistry) Mode() string                   { return b.mode }
 
 // NewBridge creates a new BridgeRegistry switching seamlessly between local in-memory and remote Kitex RPC.
@@ -204,6 +226,9 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 		}
 		if cfg.LocalProcurement != nil {
 			reg.procurement = &localProcurementBridge{svc: cfg.LocalProcurement}
+		}
+		if cfg.LocalPayroll != nil {
+			reg.payroll = &localPayrollBridge{svc: cfg.LocalPayroll}
 		}
 		return reg, nil
 	}
@@ -270,6 +295,15 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 			return nil, fmt.Errorf("failed to create remote procurement client: %w", err)
 		}
 		reg.procurement = &remoteProcurementBridge{cli: cli}
+	}
+
+	if cfg.PayrollAddr != "" {
+		opts := append([]client.Option{client.WithHostPorts(cfg.PayrollAddr)}, cfg.PayrollClientOpts...)
+		cli, err := payrollservice.NewClient("payroll-service", opts...)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create remote payroll client: %w", err)
+		}
+		reg.payroll = &remotePayrollBridge{cli: cli}
 	}
 
 	return reg, nil
@@ -637,6 +671,63 @@ func (b *remoteProcurementBridge) ApprovePurchaseOrder(ctx context.Context, req 
 func (b *remoteProcurementBridge) ReceiveGoods(ctx context.Context, req *procurementv1.ReceiveGoodsRequest) (*procurementv1.ReceiveGoodsResponse, error) {
 	return b.cli.ReceiveGoods(ctx, req)
 }
+
+// --- Payroll Bridge Implementations ---
+
+type localPayrollBridge struct{ svc payrollv1.PayrollService }
+
+func (b *localPayrollBridge) CreateSalaryStructure(ctx context.Context, req *payrollv1.CreateSalaryStructureRequest) (*payrollv1.CreateSalaryStructureResponse, error) {
+	return b.svc.CreateSalaryStructure(ctx, req)
+}
+func (b *localPayrollBridge) GetSalaryStructure(ctx context.Context, req *payrollv1.GetSalaryStructureRequest) (*payrollv1.GetSalaryStructureResponse, error) {
+	return b.svc.GetSalaryStructure(ctx, req)
+}
+func (b *localPayrollBridge) ListSalaryStructures(ctx context.Context, req *payrollv1.ListSalaryStructuresRequest) (*payrollv1.ListSalaryStructuresResponse, error) {
+	return b.svc.ListSalaryStructures(ctx, req)
+}
+func (b *localPayrollBridge) CreatePayrollRun(ctx context.Context, req *payrollv1.CreatePayrollRunRequest) (*payrollv1.CreatePayrollRunResponse, error) {
+	return b.svc.CreatePayrollRun(ctx, req)
+}
+func (b *localPayrollBridge) GetPayrollRun(ctx context.Context, req *payrollv1.GetPayrollRunRequest) (*payrollv1.GetPayrollRunResponse, error) {
+	return b.svc.GetPayrollRun(ctx, req)
+}
+func (b *localPayrollBridge) ListPayrollRuns(ctx context.Context, req *payrollv1.ListPayrollRunsRequest) (*payrollv1.ListPayrollRunsResponse, error) {
+	return b.svc.ListPayrollRuns(ctx, req)
+}
+func (b *localPayrollBridge) ApprovePayrollRun(ctx context.Context, req *payrollv1.ApprovePayrollRunRequest) (*payrollv1.ApprovePayrollRunResponse, error) {
+	return b.svc.ApprovePayrollRun(ctx, req)
+}
+func (b *localPayrollBridge) ListPayslips(ctx context.Context, req *payrollv1.ListPayslipsRequest) (*payrollv1.ListPayslipsResponse, error) {
+	return b.svc.ListPayslips(ctx, req)
+}
+
+type remotePayrollBridge struct{ cli payrollservice.Client }
+
+func (b *remotePayrollBridge) CreateSalaryStructure(ctx context.Context, req *payrollv1.CreateSalaryStructureRequest) (*payrollv1.CreateSalaryStructureResponse, error) {
+	return b.cli.CreateSalaryStructure(ctx, req)
+}
+func (b *remotePayrollBridge) GetSalaryStructure(ctx context.Context, req *payrollv1.GetSalaryStructureRequest) (*payrollv1.GetSalaryStructureResponse, error) {
+	return b.cli.GetSalaryStructure(ctx, req)
+}
+func (b *remotePayrollBridge) ListSalaryStructures(ctx context.Context, req *payrollv1.ListSalaryStructuresRequest) (*payrollv1.ListSalaryStructuresResponse, error) {
+	return b.cli.ListSalaryStructures(ctx, req)
+}
+func (b *remotePayrollBridge) CreatePayrollRun(ctx context.Context, req *payrollv1.CreatePayrollRunRequest) (*payrollv1.CreatePayrollRunResponse, error) {
+	return b.cli.CreatePayrollRun(ctx, req)
+}
+func (b *remotePayrollBridge) GetPayrollRun(ctx context.Context, req *payrollv1.GetPayrollRunRequest) (*payrollv1.GetPayrollRunResponse, error) {
+	return b.cli.GetPayrollRun(ctx, req)
+}
+func (b *remotePayrollBridge) ListPayrollRuns(ctx context.Context, req *payrollv1.ListPayrollRunsRequest) (*payrollv1.ListPayrollRunsResponse, error) {
+	return b.cli.ListPayrollRuns(ctx, req)
+}
+func (b *remotePayrollBridge) ApprovePayrollRun(ctx context.Context, req *payrollv1.ApprovePayrollRunRequest) (*payrollv1.ApprovePayrollRunResponse, error) {
+	return b.cli.ApprovePayrollRun(ctx, req)
+}
+func (b *remotePayrollBridge) ListPayslips(ctx context.Context, req *payrollv1.ListPayslipsRequest) (*payrollv1.ListPayslipsResponse, error) {
+	return b.cli.ListPayslips(ctx, req)
+}
+
 
 
 

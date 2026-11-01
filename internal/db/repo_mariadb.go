@@ -62,6 +62,7 @@ type mariadbRegistry struct {
 	customers   *mariadbCustomerRepo
 	hrm         *mariadbHRMRepo
 	procurement *mariadbProcurementRepo
+	payroll     *mariadbPayrollRepo
 	outbox      *mariadbOutboxRepo
 }
 
@@ -83,6 +84,7 @@ func NewMariaDBRegistryWithReplica(db *sql.DB, replicas []*sql.DB) RepositoryReg
 		customers:   &mariadbCustomerRepo{router: router},
 		hrm:         &mariadbHRMRepo{router: router},
 		procurement: &mariadbProcurementRepo{router: router},
+		payroll:     &mariadbPayrollRepo{router: router},
 		outbox:      &mariadbOutboxRepo{router: router},
 	}
 }
@@ -97,6 +99,7 @@ func (r *mariadbRegistry) Finance() FinanceRepository                           
 func (r *mariadbRegistry) Customers() CustomerRepository                           { return r.customers }
 func (r *mariadbRegistry) HRM() HRMRepository                                       { return r.hrm }
 func (r *mariadbRegistry) Procurement() ProcurementRepository                       { return r.procurement }
+func (r *mariadbRegistry) Payroll() PayrollRepository                               { return r.payroll }
 func (r *mariadbRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *mariadbRegistry) Close() error {
 	var firstErr error
@@ -2006,6 +2009,241 @@ func toDomainMariaGoodsReceipt(gr mariadb.GoodsReceipt) *GoodsReceipt {
 		ReceivedBy:     gr.ReceivedBy,
 	}
 }
+
+// --- Payroll ---
+
+type mariadbPayrollRepo struct {
+	router *mariadbRouter
+}
+
+func (r *mariadbPayrollRepo) CreateSalaryStructure(ctx context.Context, s *SalaryStructure) error {
+	now := time.Now()
+	if s.CreatedAt.IsZero() {
+		s.CreatedAt = now
+	}
+	s.UpdatedAt = now
+	return r.router.masterQueries.CreateSalaryStructure(ctx, mariadb.CreateSalaryStructureParams{
+		ID:                 s.ID,
+		EmployeeID:         s.EmployeeID,
+		BaseSalary:         s.BaseSalary,
+		MealAllowance:      s.MealAllowance,
+		TransportAllowance: s.TransportAllowance,
+		Status:             s.Status,
+		CreatedBy:          s.CreatedBy,
+		UpdatedBy:          s.UpdatedBy,
+	})
+}
+
+func (r *mariadbPayrollRepo) GetSalaryStructureByEmployee(ctx context.Context, employeeID string) (*SalaryStructure, error) {
+	row, err := r.router.readQueries().GetSalaryStructureByEmployee(ctx, employeeID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaDBSalaryStructure(row), nil
+}
+
+func (r *mariadbPayrollRepo) ListSalaryStructures(ctx context.Context, limit, offset int32) ([]*SalaryStructure, int64, error) {
+	total, err := r.router.readQueries().CountSalaryStructures(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListSalaryStructures(ctx, mariadb.ListSalaryStructuresParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	list := make([]*SalaryStructure, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainMariaDBSalaryStructure(row)
+	}
+	return list, total, nil
+}
+
+func (r *mariadbPayrollRepo) ListActiveSalaryStructures(ctx context.Context) ([]*SalaryStructure, error) {
+	rows, err := r.router.readQueries().ListActiveSalaryStructures(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]*SalaryStructure, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainMariaDBSalaryStructure(row)
+	}
+	return list, nil
+}
+
+func (r *mariadbPayrollRepo) CreatePayrollRun(ctx context.Context, run *PayrollRun) error {
+	now := time.Now()
+	if run.CreatedAt.IsZero() {
+		run.CreatedAt = now
+	}
+	run.UpdatedAt = now
+	return r.router.masterQueries.CreatePayrollRun(ctx, mariadb.CreatePayrollRunParams{
+		ID:             run.ID,
+		RunNumber:      run.RunNumber,
+		PeriodMonth:    run.PeriodMonth,
+		TotalGross:     run.TotalGross,
+		TotalDeduction: run.TotalDeduction,
+		TotalNet:       run.TotalNet,
+		Status:         run.Status,
+		JournalEntryID: run.JournalEntryID,
+		CreatedBy:      run.CreatedBy,
+		UpdatedBy:      run.UpdatedBy,
+	})
+}
+
+func (r *mariadbPayrollRepo) GetPayrollRun(ctx context.Context, id string) (*PayrollRun, error) {
+	row, err := r.router.readQueries().GetPayrollRun(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaDBPayrollRun(row), nil
+}
+
+func (r *mariadbPayrollRepo) ListPayrollRuns(ctx context.Context, limit, offset int32) ([]*PayrollRun, int64, error) {
+	total, err := r.router.readQueries().CountPayrollRuns(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListPayrollRuns(ctx, mariadb.ListPayrollRunsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	list := make([]*PayrollRun, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainMariaDBPayrollRun(row)
+	}
+	return list, total, nil
+}
+
+func (r *mariadbPayrollRepo) UpdatePayrollRunStatus(ctx context.Context, id, status, journalEntryID, updatedBy string) error {
+	return r.router.masterQueries.UpdatePayrollRunStatus(ctx, mariadb.UpdatePayrollRunStatusParams{
+		Status:         status,
+		JournalEntryID: journalEntryID,
+		UpdatedBy:      updatedBy,
+		ID:             id,
+	})
+}
+
+func (r *mariadbPayrollRepo) CreatePayslip(ctx context.Context, p *Payslip) error {
+	now := time.Now()
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = now
+	}
+	return r.router.masterQueries.CreatePayslip(ctx, mariadb.CreatePayslipParams{
+		ID:                  p.ID,
+		PayrollRunID:        p.PayrollRunID,
+		EmployeeID:          p.EmployeeID,
+		BaseSalary:          p.BaseSalary,
+		MealAllowance:       p.MealAllowance,
+		TransportAllowance:  p.TransportAllowance,
+		GrossPay:            p.GrossPay,
+		NationalPension:     p.NationalPension,
+		HealthInsurance:     p.HealthInsurance,
+		EmploymentInsurance: p.EmploymentInsurance,
+		IncomeTax:           p.IncomeTax,
+		TotalDeduction:      p.TotalDeduction,
+		NetPay:              p.NetPay,
+		Status:              p.Status,
+		CreatedBy:           p.CreatedBy,
+	})
+}
+
+func (r *mariadbPayrollRepo) ListPayslipsByRun(ctx context.Context, runID string) ([]*Payslip, error) {
+	rows, err := r.router.readQueries().ListPayslipsByRun(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]*Payslip, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainMariaDBPayslip(row)
+	}
+	return list, nil
+}
+
+func (r *mariadbPayrollRepo) ListPayslipsByEmployee(ctx context.Context, employeeID string, limit, offset int32) ([]*Payslip, int64, error) {
+	total, err := r.router.readQueries().CountPayslipsByEmployee(ctx, employeeID)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListPayslipsByEmployee(ctx, mariadb.ListPayslipsByEmployeeParams{
+		EmployeeID: employeeID,
+		Limit:      limit,
+		Offset:     offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	list := make([]*Payslip, len(rows))
+	for i, row := range rows {
+		list[i] = toDomainMariaDBPayslip(row)
+	}
+	return list, total, nil
+}
+
+func toDomainMariaDBSalaryStructure(s mariadb.SalaryStructure) *SalaryStructure {
+	return &SalaryStructure{
+		ID:                 s.ID,
+		EmployeeID:         s.EmployeeID,
+		BaseSalary:         s.BaseSalary,
+		MealAllowance:      s.MealAllowance,
+		TransportAllowance: s.TransportAllowance,
+		Status:             s.Status,
+		CreatedAt:          s.CreatedAt,
+		CreatedBy:          s.CreatedBy,
+		UpdatedAt:          s.UpdatedAt,
+		UpdatedBy:          s.UpdatedBy,
+	}
+}
+
+func toDomainMariaDBPayrollRun(r mariadb.PayrollRun) *PayrollRun {
+	return &PayrollRun{
+		ID:             r.ID,
+		RunNumber:      r.RunNumber,
+		PeriodMonth:    r.PeriodMonth,
+		TotalGross:     r.TotalGross,
+		TotalDeduction: r.TotalDeduction,
+		TotalNet:       r.TotalNet,
+		Status:         r.Status,
+		JournalEntryID: r.JournalEntryID,
+		CreatedAt:      r.CreatedAt,
+		CreatedBy:      r.CreatedBy,
+		UpdatedAt:      r.UpdatedAt,
+		UpdatedBy:      r.UpdatedBy,
+	}
+}
+
+func toDomainMariaDBPayslip(p mariadb.Payslip) *Payslip {
+	return &Payslip{
+		ID:                  p.ID,
+		PayrollRunID:        p.PayrollRunID,
+		EmployeeID:          p.EmployeeID,
+		BaseSalary:          p.BaseSalary,
+		MealAllowance:       p.MealAllowance,
+		TransportAllowance:  p.TransportAllowance,
+		GrossPay:            p.GrossPay,
+		NationalPension:     p.NationalPension,
+		HealthInsurance:     p.HealthInsurance,
+		EmploymentInsurance: p.EmploymentInsurance,
+		IncomeTax:           p.IncomeTax,
+		TotalDeduction:      p.TotalDeduction,
+		NetPay:              p.NetPay,
+		Status:              p.Status,
+		CreatedAt:           p.CreatedAt,
+		CreatedBy:           p.CreatedBy,
+	}
+}
+
 
 
 

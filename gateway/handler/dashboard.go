@@ -31,6 +31,7 @@ import (
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
 	procurementv1 "grove/kitex_gen/procurement/v1"
+	payrollv1 "grove/kitex_gen/payroll/v1"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/internal/tracer"
 	"grove/services/auth"
@@ -211,6 +212,13 @@ type ProcurementTableViewData struct {
 	Alert   *AlertData
 }
 
+type PayrollTableViewData struct {
+	Structures []*payrollv1.SalaryStructure
+	Runs       []*payrollv1.PayrollRun
+	Payslips   []*payrollv1.Payslip
+	Alert      *AlertData
+}
+
 type NotificationTableViewData struct {
 	Notifications []notify.Notification
 	Alert         *AlertData
@@ -231,6 +239,7 @@ type DashboardFullViewData struct {
 	FinanceData      FinanceTableViewData
 	HRMData          HRMTableViewData
 	ProcurementData  ProcurementTableViewData
+	PayrollData      PayrollTableViewData
 	NotificationData NotificationTableViewData
 	User             *auth.UserClaims
 }
@@ -254,6 +263,7 @@ func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string, 
 	accounts, claims := h.fetchFinance(ctx)
 	departments, employees, attendances := h.fetchHRM(ctx)
 	vendors, poOrders := h.fetchProcurement(ctx)
+	structures, runs, payslips := h.fetchPayroll(ctx)
 	notifs := h.notify.ListRecent(20)
 	user := middleware.GetCurrentUser(ctx)
 
@@ -299,6 +309,11 @@ func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string, 
 		ProcurementData: ProcurementTableViewData{
 			Vendors: vendors,
 			Orders:  poOrders,
+		},
+		PayrollData: PayrollTableViewData{
+			Structures: structures,
+			Runs:       runs,
+			Payslips:   payslips,
 		},
 		NotificationData: NotificationTableViewData{
 			Notifications: notifs,
@@ -1068,6 +1083,11 @@ func (h *DashboardHandler) GetViewProcurement(ctx context.Context, c *app.Reques
 	_ = web.Render(c, h.templates, "view_procurement", data)
 }
 
+func (h *DashboardHandler) GetViewPayroll(ctx context.Context, c *app.RequestContext) {
+	data := h.collectFullViewData(ctx, "payroll", h.getLang(c))
+	_ = web.Render(c, h.templates, "view_payroll", data)
+}
+
 // SetLang handles one-click language toggle (ko <-> en) via cookie.
 func (h *DashboardHandler) SetLang(ctx context.Context, c *app.RequestContext) {
 	targetLang := strings.TrimSpace(c.Query("lang"))
@@ -1656,6 +1676,154 @@ func (h *DashboardHandler) ReceiveGoods(ctx context.Context, c *app.RequestConte
 		Alert:   &AlertData{Type: "success", Message: fmt.Sprintf("3-Way Matching Complete: Inbound Goods Received, Stock Restocked, and AP Journal #%s Posted.", res.Receipt.JournalEntryId)},
 	})
 }
+
+// Dashboard Payroll Actions
+
+func (h *DashboardHandler) fetchPayroll(ctx context.Context) ([]*payrollv1.SalaryStructure, []*payrollv1.PayrollRun, []*payrollv1.Payslip) {
+	if h.bridge.Payroll() == nil {
+		return nil, nil, nil
+	}
+	var structures []*payrollv1.SalaryStructure
+	var runs []*payrollv1.PayrollRun
+	var payslips []*payrollv1.Payslip
+
+	if res, err := h.bridge.Payroll().ListSalaryStructures(ctx, &payrollv1.ListSalaryStructuresRequest{Limit: 50}); err == nil && res != nil {
+		structures = res.Structures
+	}
+	if res, err := h.bridge.Payroll().ListPayrollRuns(ctx, &payrollv1.ListPayrollRunsRequest{Limit: 50}); err == nil && res != nil {
+		runs = res.Runs
+	}
+	if len(runs) > 0 {
+		if res, err := h.bridge.Payroll().ListPayslips(ctx, &payrollv1.ListPayslipsRequest{PayrollRunId: runs[0].Id, Limit: 50}); err == nil && res != nil {
+			payslips = res.Payslips
+		}
+	}
+	return structures, runs, payslips
+}
+
+func (h *DashboardHandler) CreateSalaryStructure(ctx context.Context, c *app.RequestContext) {
+	empID := strings.TrimSpace(string(c.PostForm("employee_id")))
+	baseStr := strings.TrimSpace(string(c.PostForm("base_salary")))
+	mealStr := strings.TrimSpace(string(c.PostForm("meal_allowance")))
+	transStr := strings.TrimSpace(string(c.PostForm("transport_allowance")))
+
+	structures, runs, payslips := h.fetchPayroll(ctx)
+	base, err := strconv.ParseInt(baseStr, 10, 64)
+	if err != nil || base <= 0 {
+		_ = web.Render(c, h.templates, "salary_structures_table", PayrollTableViewData{
+			Structures: structures,
+			Runs:       runs,
+			Payslips:   payslips,
+			Alert:      &AlertData{Type: "error", Message: "Valid positive base salary is required."},
+		})
+		return
+	}
+
+	meal, _ := strconv.ParseInt(mealStr, 10, 64)
+	trans, _ := strconv.ParseInt(transStr, 10, 64)
+
+	operator := "web-dashboard"
+	if user := middleware.GetCurrentUser(ctx); user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Payroll().CreateSalaryStructure(ctx, &payrollv1.CreateSalaryStructureRequest{
+		EmployeeId:         empID,
+		BaseSalary:         base,
+		MealAllowance:      meal,
+		TransportAllowance: trans,
+		Operator:           operator,
+	})
+	structures, runs, payslips = h.fetchPayroll(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "salary_structures_table", PayrollTableViewData{
+			Structures: structures,
+			Runs:       runs,
+			Payslips:   payslips,
+			Alert:      &AlertData{Type: "error", Message: fmt.Sprintf("Failed to register salary structure: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "salary_structures_table", PayrollTableViewData{
+		Structures: structures,
+		Runs:       runs,
+		Payslips:   payslips,
+		Alert:      &AlertData{Type: "success", Message: fmt.Sprintf("Salary structure for employee %s registered successfully.", res.Structure.EmployeeId)},
+	})
+}
+
+func (h *DashboardHandler) CreatePayrollRun(ctx context.Context, c *app.RequestContext) {
+	periodMonth := strings.TrimSpace(string(c.PostForm("period_month")))
+	structures, runs, payslips := h.fetchPayroll(ctx)
+	if periodMonth == "" {
+		_ = web.Render(c, h.templates, "payroll_runs_table", PayrollTableViewData{
+			Structures: structures,
+			Runs:       runs,
+			Payslips:   payslips,
+			Alert:      &AlertData{Type: "error", Message: "Period month (e.g. 2026-11) is required."},
+		})
+		return
+	}
+
+	operator := "web-dashboard"
+	if user := middleware.GetCurrentUser(ctx); user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Payroll().CreatePayrollRun(ctx, &payrollv1.CreatePayrollRunRequest{
+		PeriodMonth: periodMonth,
+		Operator:    operator,
+	})
+	structures, runs, payslips = h.fetchPayroll(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "payroll_runs_table", PayrollTableViewData{
+			Structures: structures,
+			Runs:       runs,
+			Payslips:   payslips,
+			Alert:      &AlertData{Type: "error", Message: fmt.Sprintf("Failed to create payroll run: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "payroll_runs_table", PayrollTableViewData{
+		Structures: structures,
+		Runs:       runs,
+		Payslips:   payslips,
+		Alert:      &AlertData{Type: "success", Message: fmt.Sprintf("Payroll batch %s calculated successfully (Gross: %d KRW, Net: %d KRW).", res.Run.RunNumber, res.Run.TotalGross, res.Run.TotalNet)},
+	})
+}
+
+func (h *DashboardHandler) ApprovePayrollRun(ctx context.Context, c *app.RequestContext) {
+	runID := c.Param("id")
+	operator := "web-dashboard"
+	if user := middleware.GetCurrentUser(ctx); user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Payroll().ApprovePayrollRun(ctx, &payrollv1.ApprovePayrollRunRequest{
+		Id:       runID,
+		Operator: operator,
+	})
+	structures, runs, payslips := h.fetchPayroll(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "payroll_runs_table", PayrollTableViewData{
+			Structures: structures,
+			Runs:       runs,
+			Payslips:   payslips,
+			Alert:      &AlertData{Type: "error", Message: fmt.Sprintf("Failed to approve payroll run: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "payroll_runs_table", PayrollTableViewData{
+		Structures: structures,
+		Runs:       runs,
+		Payslips:   payslips,
+		Alert:      &AlertData{Type: "success", Message: fmt.Sprintf("Payroll Run %s APPROVED. Double-entry accounting journal #%s posted.", res.Run.RunNumber, res.JournalEntryId)},
+	})
+}
+
 
 
 

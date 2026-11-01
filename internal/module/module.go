@@ -25,6 +25,7 @@ import (
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
 	procurementv1 "grove/kitex_gen/procurement/v1/procurementservice"
+	payrollv1 "grove/kitex_gen/payroll/v1/payrollservice"
 	productv1 "grove/kitex_gen/product/v1/productservice"
 	"grove/services/auth"
 	"grove/services/billing"
@@ -32,6 +33,7 @@ import (
 	"grove/services/hrm"
 	"grove/services/inventory"
 	"grove/services/order"
+	"grove/services/payroll"
 	"grove/services/procurement"
 	"grove/services/product"
 )
@@ -101,6 +103,7 @@ func DefaultRegistry() *Registry {
 		NewCustomerModule(),
 		NewHRMModule(),
 		NewProcurementModule(),
+		NewPayrollModule(),
 	)
 }
 
@@ -686,6 +689,79 @@ func (m *procurementModule) Permissions() []string {
 func (m *procurementModule) Locales() fs.FS {
 	return moduleLocales
 }
+
+// 8. Payroll Module
+type payrollModule struct {
+	svc *payroll.Service
+}
+
+func NewPayrollModule() Module { return &payrollModule{} }
+
+func (m *payrollModule) Name() string        { return "payroll" }
+func (m *payrollModule) DefaultPort() string { return "8888" }
+
+func (m *payrollModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
+	var opts []payroll.Option
+	if deps.Repo != nil && deps.Repo.Billing() != nil {
+		opts = append(opts, payroll.WithBillingRepo(deps.Repo.Billing()))
+	}
+	if deps.Bridge != nil && deps.Bridge.Billing() != nil {
+		opts = append(opts, payroll.WithBilling(deps.Bridge.Billing()))
+	}
+	m.svc = payroll.NewService(deps.Repo.Payroll(), opts...)
+	cfg.LocalPayroll = m.svc
+	return nil
+}
+
+func (m *payrollModule) StartWorkers(_ context.Context, _ Dependencies) (WorkerStopper, error) {
+	return func() {}, nil
+}
+
+func (m *payrollModule) RunRPCServer(_ context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	var opts []payroll.Option
+	if deps.Repo != nil && deps.Repo.Billing() != nil {
+		opts = append(opts, payroll.WithBillingRepo(deps.Repo.Billing()))
+	}
+	if deps.Bridge != nil && deps.Bridge.Billing() != nil {
+		opts = append(opts, payroll.WithBilling(deps.Bridge.Billing()))
+	}
+	svc := payroll.NewService(deps.Repo.Payroll(), opts...)
+	svr := payrollv1.NewServer(svc, srvCfg.Options...)
+	fmt.Printf("[Kitex PayrollService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+	return svr.Run()
+}
+
+func (m *payrollModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
+	if b == nil || b.Payroll() == nil {
+		return
+	}
+	payHandler := handler.NewPayrollHandler(b.Payroll())
+	api := h.Group("/api/payroll")
+	{
+		api.GET("/structures", payHandler.ListSalaryStructures)
+		api.GET("/structures/:employee_id", payHandler.GetSalaryStructure)
+		api.POST("/structures", middleware.RequireRole(auth.RoleOperator), payHandler.CreateSalaryStructure)
+		api.GET("/runs", payHandler.ListPayrollRuns)
+		api.GET("/runs/:id", payHandler.GetPayrollRun)
+		api.POST("/runs", middleware.RequireRole(auth.RoleOperator), payHandler.CreatePayrollRun)
+		api.POST("/runs/:id/approve", middleware.RequireRole(auth.RoleOperator), payHandler.ApprovePayrollRun)
+		api.GET("/payslips", payHandler.ListPayslips)
+	}
+}
+
+func (m *payrollModule) Permissions() []string {
+	return []string{
+		auth.PermPayrollRead,
+		auth.PermPayrollStructureCreate,
+		auth.PermPayrollRunCreate,
+		auth.PermPayrollRunApprove,
+	}
+}
+
+func (m *payrollModule) Locales() fs.FS {
+	return moduleLocales
+}
+
 
 
 

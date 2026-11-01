@@ -22,6 +22,7 @@ type MemoryRegistry struct {
 	customers    *memoryCustomerRepo
 	hrm          *memoryHRMRepo
 	procurement  *memoryProcurementRepo
+	payroll      *memoryPayrollRepo
 	outbox       *memoryOutboxRepo
 	dlq          *event.MemoryDLQManager
 }
@@ -68,6 +69,8 @@ func NewMemoryRegistry() *MemoryRegistry {
 		{Code: "5001", Name: "매출원가", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "6001", Name: "여비교통비", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "6002", Name: "복리후생비", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "6003", Name: "급여", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "2200", Name: "예수금", Type: "LIABILITY", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 	}
 	for _, acc := range defaultAccounts {
 		finRepo.accounts[acc.Code] = acc
@@ -97,6 +100,7 @@ func NewMemoryRegistry() *MemoryRegistry {
 		},
 		hrm:         newMemoryHRMRepo(),
 		procurement: newMemoryProcurementRepo(),
+		payroll:     newMemoryPayrollRepo(),
 		outbox:      outboxRepo,
 		dlq:         event.NewMemoryDLQManager(),
 	}
@@ -112,6 +116,7 @@ func (r *MemoryRegistry) Finance() db.FinanceRepository                         
 func (r *MemoryRegistry) Customers() db.CustomerRepository                         { return r.customers }
 func (r *MemoryRegistry) HRM() db.HRMRepository                                     { return r.hrm }
 func (r *MemoryRegistry) Procurement() db.ProcurementRepository                     { return r.procurement }
+func (r *MemoryRegistry) Payroll() db.PayrollRepository                             { return r.payroll }
 func (r *MemoryRegistry) Outbox() db.OutboxRepository                               { return r.outbox }
 func (r *MemoryRegistry) DLQ() *event.MemoryDLQManager                             { return r.dlq }
 func (r *MemoryRegistry) Close() error                                              { return nil }
@@ -1567,5 +1572,198 @@ func (r *memoryProcurementRepo) ListGoodsReceipts(ctx context.Context, poID stri
 		end = len(list)
 	}
 	return list[start:end], total, nil
+}
+
+// --- In-Memory Payroll ---
+
+type memoryPayrollRepo struct {
+	mu         sync.RWMutex
+	structures map[string]*db.SalaryStructure
+	runs       map[string]*db.PayrollRun
+	runsOrder  []string
+	payslips   map[string][]*db.Payslip
+	byEmpSlip  map[string][]*db.Payslip
+}
+
+func newMemoryPayrollRepo() *memoryPayrollRepo {
+	return &memoryPayrollRepo{
+		structures: make(map[string]*db.SalaryStructure),
+		runs:       make(map[string]*db.PayrollRun),
+		runsOrder:  make([]string, 0),
+		payslips:   make(map[string][]*db.Payslip),
+		byEmpSlip:  make(map[string][]*db.Payslip),
+	}
+}
+
+func (r *memoryPayrollRepo) CreateSalaryStructure(ctx context.Context, s *db.SalaryStructure) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.structures[s.EmployeeID]; ok {
+		return db.ErrDuplicateKey
+	}
+	if s.ID == "" {
+		s.ID = id.NewWithPrefix("sal_")
+	}
+	now := time.Now()
+	s.CreatedAt = now
+	s.UpdatedAt = now
+	cp := *s
+	r.structures[s.EmployeeID] = &cp
+	return nil
+}
+
+func (r *memoryPayrollRepo) GetSalaryStructureByEmployee(ctx context.Context, employeeID string) (*db.SalaryStructure, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	s, ok := r.structures[employeeID]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *s
+	return &cp, nil
+}
+
+func (r *memoryPayrollRepo) ListSalaryStructures(ctx context.Context, limit, offset int32) ([]*db.SalaryStructure, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var list []*db.SalaryStructure
+	for _, s := range r.structures {
+		cp := *s
+		list = append(list, &cp)
+	}
+	total := int64(len(list))
+	start := int(offset)
+	if start > len(list) {
+		start = len(list)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(list) {
+		end = len(list)
+	}
+	return list[start:end], total, nil
+}
+
+func (r *memoryPayrollRepo) ListActiveSalaryStructures(ctx context.Context) ([]*db.SalaryStructure, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var list []*db.SalaryStructure
+	for _, s := range r.structures {
+		if s.Status == "ACTIVE" {
+			cp := *s
+			list = append(list, &cp)
+		}
+	}
+	return list, nil
+}
+
+func (r *memoryPayrollRepo) CreatePayrollRun(ctx context.Context, run *db.PayrollRun) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.runs[run.ID]; ok {
+		return db.ErrDuplicateKey
+	}
+	if run.ID == "" {
+		run.ID = id.NewWithPrefix("prun_")
+	}
+	now := time.Now()
+	run.CreatedAt = now
+	run.UpdatedAt = now
+	cp := *run
+	r.runs[run.ID] = &cp
+	r.runsOrder = append([]string{run.ID}, r.runsOrder...)
+	return nil
+}
+
+func (r *memoryPayrollRepo) GetPayrollRun(ctx context.Context, id string) (*db.PayrollRun, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	run, ok := r.runs[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *run
+	return &cp, nil
+}
+
+func (r *memoryPayrollRepo) ListPayrollRuns(ctx context.Context, limit, offset int32) ([]*db.PayrollRun, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var list []*db.PayrollRun
+	for _, id := range r.runsOrder {
+		if run, ok := r.runs[id]; ok {
+			cp := *run
+			list = append(list, &cp)
+		}
+	}
+	total := int64(len(list))
+	start := int(offset)
+	if start > len(list) {
+		start = len(list)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(list) {
+		end = len(list)
+	}
+	return list[start:end], total, nil
+}
+
+func (r *memoryPayrollRepo) UpdatePayrollRunStatus(ctx context.Context, id, status, journalEntryID, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	run, ok := r.runs[id]
+	if !ok {
+		return db.ErrNotFound
+	}
+	run.Status = status
+	run.JournalEntryID = journalEntryID
+	run.UpdatedBy = updatedBy
+	run.UpdatedAt = time.Now()
+	return nil
+}
+
+func (r *memoryPayrollRepo) CreatePayslip(ctx context.Context, p *db.Payslip) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p.ID == "" {
+		p.ID = id.NewWithPrefix("pslip_")
+	}
+	p.CreatedAt = time.Now()
+	cp := *p
+	r.payslips[p.PayrollRunID] = append(r.payslips[p.PayrollRunID], &cp)
+	r.byEmpSlip[p.EmployeeID] = append(r.byEmpSlip[p.EmployeeID], &cp)
+	return nil
+}
+
+func (r *memoryPayrollRepo) ListPayslipsByRun(ctx context.Context, runID string) ([]*db.Payslip, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	slips := r.payslips[runID]
+	res := make([]*db.Payslip, len(slips))
+	for i, s := range slips {
+		cp := *s
+		res[i] = &cp
+	}
+	return res, nil
+}
+
+func (r *memoryPayrollRepo) ListPayslipsByEmployee(ctx context.Context, employeeID string, limit, offset int32) ([]*db.Payslip, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	slips := r.byEmpSlip[employeeID]
+	total := int64(len(slips))
+	start := int(offset)
+	if start > len(slips) {
+		start = len(slips)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(slips) {
+		end = len(slips)
+	}
+	res := make([]*db.Payslip, 0, end-start)
+	for _, s := range slips[start:end] {
+		cp := *s
+		res = append(res, &cp)
+	}
+	return res, total, nil
 }
 
