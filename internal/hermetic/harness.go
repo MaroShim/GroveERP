@@ -17,6 +17,7 @@ import (
 	hrmv1 "grove/kitex_gen/hrm/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
+	procurementv1 "grove/kitex_gen/procurement/v1"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/services/auth"
 	"grove/services/billing"
@@ -24,19 +25,21 @@ import (
 	"grove/services/hrm"
 	"grove/services/inventory"
 	"grove/services/order"
+	"grove/services/procurement"
 	"grove/services/product"
 )
 
 // Harness runs an end-to-end transaction cycle completely in-memory without external infrastructure.
 type Harness struct {
-	Registry *MemoryRegistry
-	Bridge   bridge.BridgeRegistry
-	Product  *product.Service
-	Inv      *inventory.Service
-	Order    *order.Service
-	Billing  *billing.Service
-	Customer *customer.Service
-	HRM      *hrm.Service
+	Registry    *MemoryRegistry
+	Bridge      bridge.BridgeRegistry
+	Product     *product.Service
+	Inv         *inventory.Service
+	Order       *order.Service
+	Billing     *billing.Service
+	Customer    *customer.Service
+	HRM         *hrm.Service
+	Procurement *procurement.Service
 }
 
 // Result records the latency and validation details of a hermetic run.
@@ -69,29 +72,35 @@ func NewHarness() (*Harness, error) {
 	orderSvc := order.NewService(mem.Orders(), mem.Outbox())
 	custSvc := customer.NewService(mem.Customers())
 	hrmSvc := hrm.NewService(mem.HRM())
+	procSvc := procurement.NewService(mem.Procurement(),
+		procurement.WithInventory(invSvc),
+		procurement.WithBilling(billSvc),
+	)
 
 	b, err := bridge.NewBridge(bridge.Config{
-		Mode:           bridge.ModeMonolith,
-		LocalProduct:   prodSvc,
-		LocalInventory: invSvc,
-		LocalOrder:     orderSvc,
-		LocalBilling:   billSvc,
-		LocalCustomer:  custSvc,
-		LocalHRM:       hrmSvc,
+		Mode:             bridge.ModeMonolith,
+		LocalProduct:     prodSvc,
+		LocalInventory:   invSvc,
+		LocalOrder:       orderSvc,
+		LocalBilling:     billSvc,
+		LocalCustomer:    custSvc,
+		LocalHRM:         hrmSvc,
+		LocalProcurement: procSvc,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create bridge: %w", err)
 	}
 
 	return &Harness{
-		Registry: mem,
-		Bridge:   b,
-		Product:  prodSvc,
-		Inv:      invSvc,
-		Order:    orderSvc,
-		Billing:  billSvc,
-		Customer: custSvc,
-		HRM:      hrmSvc,
+		Registry:    mem,
+		Bridge:      b,
+		Product:     prodSvc,
+		Inv:         invSvc,
+		Order:       orderSvc,
+		Billing:     billSvc,
+		Customer:    custSvc,
+		HRM:         hrmSvc,
+		Procurement: procSvc,
 	}, nil
 }
 
@@ -148,7 +157,22 @@ func (h *Harness) SeedDemoData(ctx context.Context) error {
 		CreatedBy:          "hermetic_seed",
 		UpdatedBy:          "hermetic_seed",
 	}
-	return h.Registry.Customers().Create(ctx, cust)
+	if err := h.Registry.Customers().Create(ctx, cust); err != nil {
+		return err
+	}
+
+	vnd := &db.Vendor{
+		ID:           "vnd_hermetic_supplier",
+		Code:         "VEND-GLOBAL-01",
+		Name:         "Global Components Ltd",
+		ContactEmail: "supply@globalcomponents.com",
+		ContactPhone: "02-987-6543",
+		PaymentTerms: "NET30",
+		Status:       "ACTIVE",
+		CreatedBy:    "hermetic_seed",
+		UpdatedBy:    "hermetic_seed",
+	}
+	return h.Registry.Procurement().CreateVendor(ctx, vnd)
 }
 
 // RunCycle executes a full 5-step E2E transactional cycle in memory.
@@ -637,6 +661,81 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		return nil, fmt.Errorf("step 13.3 failed: expected 1 recent notification, got %d", len(recentNotifs))
 	}
 
+	// 14. Procurement Vendor Onboarding & PO Inbound 3-Way Matching (PO -> Restock -> AP Journal)
+	// 14.1 Create Vendor
+	vndRes, err := h.Bridge.Procurement().CreateVendor(ctx, &procurementv1.CreateVendorRequest{
+		Code:         "VEND-HERMETIC-02",
+		Name:         "Hermetic Chipsets Inc",
+		ContactEmail: "orders@hermeticchipsets.com",
+		ContactPhone: "031-111-2222",
+		PaymentTerms: "NET30",
+		Operator:     "hermetic_runner",
+	})
+	if err != nil || vndRes == nil || vndRes.Vendor == nil {
+		return nil, fmt.Errorf("step 14.1 failed: create vendor failed: %w", err)
+	}
+
+	// 14.2 Create PO for item_hermetic_aeron (20 items @ 50,000 KRW = 1,000,000 KRW)
+	poRes, err := h.Bridge.Procurement().CreatePurchaseOrder(ctx, &procurementv1.CreatePurchaseOrderRequest{
+		VendorId: vndRes.Vendor.Id,
+		Items: []*procurementv1.CreatePOItemRequest{
+			{
+				ItemId:    catRes.Product.Id,
+				Quantity:  20,
+				UnitPrice: 50000,
+			},
+		},
+		Operator: "hermetic_runner",
+	})
+	if err != nil || poRes == nil || poRes.Order == nil || poRes.Order.TotalAmount != 1000000 || poRes.Order.Status != "DRAFT" {
+		return nil, fmt.Errorf("step 14.2 failed: create purchase order failed: %w", err)
+	}
+
+	// 14.3 Approve Purchase Order
+	apprPoRes, err := h.Bridge.Procurement().ApprovePurchaseOrder(ctx, &procurementv1.ApprovePurchaseOrderRequest{
+		Id:       poRes.Order.Id,
+		Operator: "procurement_manager",
+	})
+	if err != nil || apprPoRes == nil || apprPoRes.Order == nil || apprPoRes.Order.Status != "APPROVED" {
+		return nil, fmt.Errorf("step 14.3 failed: approve purchase order failed: %w", err)
+	}
+
+	// 14.4 Inbound Goods Receipt & 3-Way Matching
+	stockBefore, err := h.Registry.Inventories().Get(ctx, catRes.Product.Id)
+	if err != nil {
+		return nil, fmt.Errorf("step 14.4 failed: get inventory before receipt failed: %w", err)
+	}
+	qtyBefore := stockBefore.Quantity
+
+	recRes, err := h.Bridge.Procurement().ReceiveGoods(ctx, &procurementv1.ReceiveGoodsRequest{
+		PoId:        poRes.Order.Id,
+		WarehouseId: "wh_seoul_01",
+		Operator:    "receiving_clerk",
+	})
+	if err != nil || recRes == nil || recRes.Receipt == nil || recRes.Receipt.JournalEntryId == "" || recRes.Order.Status != "RECEIVED" {
+		return nil, fmt.Errorf("step 14.4 failed: receive goods and 3-way match failed: %w", err)
+	}
+
+	// 14.5 Verify stock increased by 20
+	stockAfter, err := h.Registry.Inventories().Get(ctx, catRes.Product.Id)
+	if err != nil || stockAfter.Quantity != qtyBefore+20 {
+		return nil, fmt.Errorf("step 14.5 failed: expected stock %d, got %d", qtyBefore+20, stockAfter.Quantity)
+	}
+
+	// 14.6 Verify AP Vendor Payment Journal entry exists and is balanced
+	poJournal, err := h.Registry.Billing().GetJournal(ctx, recRes.Receipt.JournalEntryId)
+	if err != nil || poJournal == nil {
+		return nil, fmt.Errorf("step 14.6 failed: journal entry %s not found: %w", recRes.Receipt.JournalEntryId, err)
+	}
+	var poDebit, poCredit int64
+	for _, l := range poJournal.Lines {
+		poDebit += l.DebitAmount
+		poCredit += l.CreditAmount
+	}
+	if poDebit != poCredit || poDebit != 1000000 {
+		return nil, fmt.Errorf("step 14.6 failed: 3-way matching journal unbalanced (debit: %d, credit: %d, expected: 1,000,000)", poDebit, poCredit)
+	}
+
 	duration := time.Since(t0)
 	res := &Result{
 		Duration:    duration,
@@ -646,7 +745,7 @@ func (h *Harness) RunCycle(ctx context.Context) (*Result, error) {
 		TotalCredit: totalCredit,
 		ItemsCount:  len(orderRes.Order.Items),
 		Passed:      true,
-		Message:     fmt.Sprintf("Hermetic cycle (13-step E2E + Core RBAC/i18n/Notify + HRM/Org/Attendance + COA/AR/AP/Expenses + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
+		Message:     fmt.Sprintf("Hermetic cycle (14-step E2E + Procurement 3-Way Matching + Core RBAC/i18n/Notify + HRM/Org/Attendance + COA/AR/AP/Expenses + Warehouse/Safety Stock + B2B Credit Control + Saga compensation + DLQ Auto-Replay) completed in %v with 100%% balanced ledger", duration),
 	}
 	return res, nil
 }

@@ -98,6 +98,13 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		h.GET("/dashboard/views/finance", dashHandler.GetViewFinance)
 		h.GET("/dashboard/views/hrm", dashHandler.GetViewHRM)
 		h.GET("/dashboard/views/events", dashHandler.GetViewEvents)
+		h.GET("/dashboard/views/procurement", dashHandler.GetViewProcurement)
+
+		// Dashboard Procurement Actions
+		h.POST("/dashboard/procurement/vendors", dashHandler.CreateVendor)
+		h.POST("/dashboard/procurement/orders", dashHandler.CreatePurchaseOrder)
+		h.POST("/dashboard/procurement/orders/:id/approve", dashHandler.ApprovePurchaseOrder)
+		h.POST("/dashboard/procurement/orders/:id/receive", dashHandler.ReceiveGoods)
 
 		// Dashboard Finance Actions
 		h.POST("/dashboard/finance/accounts", dashHandler.CreateAccount)

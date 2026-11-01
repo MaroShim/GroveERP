@@ -85,6 +85,22 @@
 - [x] `doc/NEW_MODULE_DEVELOPER_GUIDE.ko.md`: 7단계 신규 도메인 모듈 스캐폴딩 및 하이브리드 브릿지 연동 튜토리얼
 - [x] `doc/HERMETIC_TESTING_GUIDE.ko.md`: Docker 없는 0.2ms(~180µs) 13단계 E2E 밀폐형 테스트 하네스 아키텍처 가이드
 
+### [x] 2.7 Phase 6: `procurement` 모듈 (공급사·발주서·입고 검수 및 3-Way Matching) — **[완료]**
+- [x] `idl/proto/procurement/v1/procurement.proto`: 공급사(`Vendor`), 발주서(`PurchaseOrder`), 입고(`GoodsReceipt`) 정의 및 `grove idl gen`
+- [x] 듀얼 RDBMS goose 마이그레이션 (`00010_procurement_master.sql`) 및 Repository 인터페이스 구현
+- [x] `services/procurement`: 공급사 관리, 발주서 작성/승인, 입고 시 `Inventory` 재고 가산 및 `Finance` 매입 전표 연계 (3-Way Matching)
+- [x] `internal/bridge` 및 `internal/module`: `ProcurementBridge` 및 `procurementModule` 등록
+- [x] LNB `[07] Procurement` 전용 뷰(`view_procurement.html`) 및 REST API 핸들러 연동
+- [x] Hermetic E2E 테스트 14단계 시나리오 추가 (< 1ms 유지: 611µs) 및 3단계 파이프라인 검증 통과 (100% PASS, 0 data races)
+
+### [ ] 2.8 Phase 7: `payroll` 모듈 (급여·수당·4대보험 공제 및 회계 분개 연동) — **[Next Priority: 도메인 완결]**
+- [ ] `idl/proto/payroll/v1/payroll.proto`: 급여체계(`SalaryStructure`), 정산(`PayrollRun`), 명세서(`Payslip`), 공제항목 계약 정의
+- [ ] 듀얼 RDBMS(`salary_structures`, `payroll_runs`, `payslips`) goose 마이그레이션 및 Repository 구현
+- [ ] `services/payroll`: `hrm` 일일 출결 집계 ➔ 기본급/수당/공제액 산출 ➔ `finance` 급여비용 복식부기(Dr. 급여 / Cr. 예수금, 보통예금) 자동 기표
+- [ ] `internal/bridge` 및 `internal/module`: `PayrollBridge` 및 `payrollModule` 등록
+- [ ] LNB `[08] Payroll` 전용 뷰(`view_payroll.html`) 및 REST API 핸들러 연동
+- [ ] Hermetic E2E 테스트 15단계 시나리오 추가 및 3단계 파이프라인 통과
+
 ---
 
 ## Priority 3. 벤치마크 편의성 및 런타임 / IPC 튜닝 (Performance & Ops)
@@ -101,6 +117,30 @@
 - [ ] Linux 환경에서 `shmipc-go` 제로카피 공유 메모리 IPC 지속 지원 및 연결 풀링 튜닝 (`--enable-shmipc`, `--transport=shmipc`)
 - [ ] Hertz HTTP 서버 UDS/커스텀 리스너(`server.WithListener`) 바인딩 옵션 검토
 - [ ] macOS/개발 환경 무중단 자동 UDS 폴백(`transport_fallback.go`) 유지 및 크로스 컴파일 레이스 검증
+
+### [ ] 3.4 대규모 동시성(Concurrency 100~500) 부하 실측 및 극한 TPS 튜닝
+- [ ] 초당 10,000 ~ 50,000+ TPS 목표 동시성 부하 스트레스 테스트 실행
+- [ ] Outbox 디스패처 병목 진단 및 워커 풀 최적화
+
+---
+
+## Priority 4. v1.0.0 공식 릴리즈 & 프로덕션 패키징 (Production Packaging & Release)
+
+### [ ] 4.1 초경량 프로덕션 Dockerfile 최적화
+- [ ] 멀티스테이지 정적 컴파일(`CGO_ENABLED=0`) 기반의 30MB 이하 순수 스크래치 컨테이너 이미지 패키징
+- [ ] `/livez`, `/readyz` 헬스체크 프로브 연동
+
+### [ ] 4.2 원클릭 프로덕션 인프라 매니페스트 (`docker-compose.prod.yml`)
+- [ ] PostgreSQL 16 + Valkey + NATS JetStream + Grove 통합 단일 명령어 원클릭 배포 스크립트 작성
+- [ ] 환경변수 프로덕션 프리셋 템플릿(`.env.prod.example`) 구성
+
+### [ ] 4.3 Nomad HCL 프로덕션 잡 스펙 및 Consul 연동 검증
+- [ ] 멀티 데이터센터 Nomad Job HCL 파일 및 트래픽 로드밸런싱 검증
+- [ ] 마이크로서비스 모드 무중단 롤링 배포(Rolling Update) 시나리오 점검
+
+### [ ] 4.4 v1.0.0 공식 릴리즈 태깅 및 CHANGELOG 마감
+- [ ] `CHANGELOG.md` 전면 업데이트 및 SemVer v1.0.0 태그 릴리즈
+
 
 ---
 

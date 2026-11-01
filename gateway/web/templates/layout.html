@@ -428,6 +428,14 @@
                        onclick="setActiveLNB(this)">
                         <span>⚡ [06] Events &amp; DLQ</span>
                     </a>
+                    <a href="/dashboard?tab=procurement"
+                       hx-get="/dashboard/views/procurement"
+                       hx-target="#workspace"
+                       hx-push-url="/dashboard?tab=procurement"
+                       class="lnb-link {{if eq .ActiveTab "procurement"}}active{{end}}"
+                       onclick="setActiveLNB(this)">
+                        <span>🛒 [07] Procurement &amp; PO</span>
+                    </a>
                 </div>
             </div>
 

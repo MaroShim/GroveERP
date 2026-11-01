@@ -24,6 +24,7 @@ import (
 	hrmv1 "grove/kitex_gen/hrm/v1/hrmservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
+	procurementv1 "grove/kitex_gen/procurement/v1/procurementservice"
 	productv1 "grove/kitex_gen/product/v1/productservice"
 	"grove/services/auth"
 	"grove/services/billing"
@@ -31,6 +32,7 @@ import (
 	"grove/services/hrm"
 	"grove/services/inventory"
 	"grove/services/order"
+	"grove/services/procurement"
 	"grove/services/product"
 )
 
@@ -98,6 +100,7 @@ func DefaultRegistry() *Registry {
 		NewBillingModule(),
 		NewCustomerModule(),
 		NewHRMModule(),
+		NewProcurementModule(),
 	)
 }
 
@@ -606,5 +609,83 @@ func (m *hrmModule) Permissions() []string {
 func (m *hrmModule) Locales() fs.FS {
 	return moduleLocales
 }
+
+// 7. Procurement Module
+type procurementModule struct {
+	svc *procurement.Service
+}
+
+func NewProcurementModule() Module { return &procurementModule{} }
+
+func (m *procurementModule) Name() string        { return "procurement" }
+func (m *procurementModule) DefaultPort() string { return "8887" }
+
+func (m *procurementModule) InitLocal(deps Dependencies, cfg *bridge.Config) error {
+	var opts []procurement.Option
+	if deps.Bridge != nil {
+		if deps.Bridge.Inventory() != nil {
+			opts = append(opts, procurement.WithInventory(deps.Bridge.Inventory()))
+		}
+		if deps.Bridge.Billing() != nil {
+			opts = append(opts, procurement.WithBilling(deps.Bridge.Billing()))
+		}
+	}
+	m.svc = procurement.NewService(deps.Repo.Procurement(), opts...)
+	cfg.LocalProcurement = m.svc
+	return nil
+}
+
+func (m *procurementModule) StartWorkers(_ context.Context, _ Dependencies) (WorkerStopper, error) {
+	return func() {}, nil
+}
+
+func (m *procurementModule) RunRPCServer(_ context.Context, deps Dependencies, srvCfg *ipc.ServerTransportResult) error {
+	var opts []procurement.Option
+	if deps.Bridge != nil {
+		if deps.Bridge.Inventory() != nil {
+			opts = append(opts, procurement.WithInventory(deps.Bridge.Inventory()))
+		}
+		if deps.Bridge.Billing() != nil {
+			opts = append(opts, procurement.WithBilling(deps.Bridge.Billing()))
+		}
+	}
+	svc := procurement.NewService(deps.Repo.Procurement(), opts...)
+	svr := procurementv1.NewServer(svc, srvCfg.Options...)
+	fmt.Printf("[Kitex ProcurementService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+	return svr.Run()
+}
+
+func (m *procurementModule) RegisterRoutes(h *server.Hertz, b bridge.BridgeRegistry) {
+	if b == nil || b.Procurement() == nil {
+		return
+	}
+	procHandler := handler.NewProcurementHandler(b.Procurement())
+	api := h.Group("/api/procurement")
+	{
+		api.GET("/vendors", procHandler.ListVendors)
+		api.GET("/vendors/:id", procHandler.GetVendor)
+		api.POST("/vendors", middleware.RequireRole(auth.RoleOperator), procHandler.CreateVendor)
+		api.GET("/orders", procHandler.ListPurchaseOrders)
+		api.GET("/orders/:id", procHandler.GetPurchaseOrder)
+		api.POST("/orders", middleware.RequireRole(auth.RoleOperator), procHandler.CreatePurchaseOrder)
+		api.POST("/orders/:id/approve", middleware.RequireRole(auth.RoleOperator), procHandler.ApprovePurchaseOrder)
+		api.POST("/orders/:id/receive", middleware.RequireRole(auth.RoleOperator), procHandler.ReceiveGoods)
+	}
+}
+
+func (m *procurementModule) Permissions() []string {
+	return []string{
+		auth.PermProcurementRead,
+		auth.PermProcurementVendorCreate,
+		auth.PermProcurementOrderCreate,
+		auth.PermProcurementOrderApprove,
+		auth.PermProcurementGoodsReceive,
+	}
+}
+
+func (m *procurementModule) Locales() fs.FS {
+	return moduleLocales
+}
+
 
 

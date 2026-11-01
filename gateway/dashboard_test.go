@@ -23,6 +23,7 @@ import (
 	hrmv1 "grove/kitex_gen/hrm/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
+	procurementv1 "grove/kitex_gen/procurement/v1"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/services/auth"
 )
@@ -44,7 +45,74 @@ func (m *mockBridge) Order() bridge.OrderBridge         { return &mockOrderBridg
 func (m *mockBridge) Billing() bridge.BillingBridge     { return &mockBillingBridge{} }
 func (m *mockBridge) Customer() bridge.CustomerBridge   { return &mockCustomerBridge{m} }
 func (m *mockBridge) HRM() bridge.HRMBridge             { return &mockHRMBridge{m} }
+func (m *mockBridge) Procurement() bridge.ProcurementBridge { return &mockProcurementBridge{} }
 func (m *mockBridge) Mode() string                      { return "monolith" }
+
+type mockProcurementBridge struct{}
+
+func (p *mockProcurementBridge) CreateVendor(ctx context.Context, req *procurementv1.CreateVendorRequest) (*procurementv1.CreateVendorResponse, error) {
+	return &procurementv1.CreateVendorResponse{
+		Vendor: &procurementv1.Vendor{
+			Id:           "vend_mock",
+			Code:         req.Code,
+			Name:         req.Name,
+			ContactEmail: req.ContactEmail,
+			ContactPhone: req.ContactPhone,
+			PaymentTerms: req.PaymentTerms,
+			Status:       "ACTIVE",
+		},
+	}, nil
+}
+func (p *mockProcurementBridge) ListVendors(ctx context.Context, req *procurementv1.ListVendorsRequest) (*procurementv1.ListVendorsResponse, error) {
+	return &procurementv1.ListVendorsResponse{Vendors: []*procurementv1.Vendor{}}, nil
+}
+func (p *mockProcurementBridge) GetVendor(ctx context.Context, req *procurementv1.GetVendorRequest) (*procurementv1.GetVendorResponse, error) {
+	return &procurementv1.GetVendorResponse{
+		Vendor: &procurementv1.Vendor{Id: req.Id, Code: "VEND-1", Name: "Mock Vendor"},
+	}, nil
+}
+func (p *mockProcurementBridge) CreatePurchaseOrder(ctx context.Context, req *procurementv1.CreatePurchaseOrderRequest) (*procurementv1.CreatePurchaseOrderResponse, error) {
+	return &procurementv1.CreatePurchaseOrderResponse{
+		Order: &procurementv1.PurchaseOrder{
+			Id:          "po_mock",
+			PoNumber:    "PO-20261101-0001",
+			VendorId:    req.VendorId,
+			TotalAmount: 100000,
+			Status:      "DRAFT",
+		},
+	}, nil
+}
+func (p *mockProcurementBridge) ListPurchaseOrders(ctx context.Context, req *procurementv1.ListPurchaseOrdersRequest) (*procurementv1.ListPurchaseOrdersResponse, error) {
+	return &procurementv1.ListPurchaseOrdersResponse{Orders: []*procurementv1.PurchaseOrder{}}, nil
+}
+func (p *mockProcurementBridge) GetPurchaseOrder(ctx context.Context, req *procurementv1.GetPurchaseOrderRequest) (*procurementv1.GetPurchaseOrderResponse, error) {
+	return &procurementv1.GetPurchaseOrderResponse{
+		Order: &procurementv1.PurchaseOrder{Id: req.Id, PoNumber: "PO-20261101-0001", Status: "DRAFT"},
+	}, nil
+}
+func (p *mockProcurementBridge) ApprovePurchaseOrder(ctx context.Context, req *procurementv1.ApprovePurchaseOrderRequest) (*procurementv1.ApprovePurchaseOrderResponse, error) {
+	return &procurementv1.ApprovePurchaseOrderResponse{
+		Order: &procurementv1.PurchaseOrder{
+			Id:       req.Id,
+			PoNumber: "PO-20261101-0001",
+			Status:   "APPROVED",
+		},
+	}, nil
+}
+func (p *mockProcurementBridge) ReceiveGoods(ctx context.Context, req *procurementv1.ReceiveGoodsRequest) (*procurementv1.ReceiveGoodsResponse, error) {
+	return &procurementv1.ReceiveGoodsResponse{
+		Receipt: &procurementv1.GoodsReceipt{
+			Id:             "rec_mock",
+			PoId:           req.PoId,
+			JournalEntryId: "je_mock",
+			Status:         "RECEIVED",
+		},
+		Order: &procurementv1.PurchaseOrder{
+			Id:     req.PoId,
+			Status: "RECEIVED",
+		},
+	}, nil
+}
 
 type mockProductBridge struct{ m *mockBridge }
 

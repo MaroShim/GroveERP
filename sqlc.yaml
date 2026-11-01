@@ -9,6 +9,7 @@ sql:
       - "internal/db/migrations/postgres/00007_warehouses_and_safety_stock.sql"
       - "internal/db/migrations/postgres/00008_finance_and_coa.sql"
       - "internal/db/migrations/postgres/00009_hrm_master.sql"
+      - "internal/db/migrations/postgres/00010_procurement_master.sql"
     queries: "internal/db/queries/postgres"
     gen:
       go:
@@ -29,6 +30,7 @@ sql:
       - "internal/db/migrations/mariadb/00007_warehouses_and_safety_stock.sql"
       - "internal/db/migrations/mariadb/00008_finance_and_coa.sql"
       - "internal/db/migrations/mariadb/00009_hrm_master.sql"
+      - "internal/db/migrations/mariadb/00010_procurement_master.sql"
     queries: "internal/db/queries/mariadb"
     gen:
       go:

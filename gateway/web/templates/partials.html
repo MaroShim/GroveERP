@@ -671,6 +671,107 @@
 </div>
 {{end}}
 
+{{define "vendors_table"}}
+<div id="vendors-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>Code</th>
+                <th>Vendor Name</th>
+                <th>Contact</th>
+                <th>Payment Terms</th>
+                <th>Status</th>
+                <th>Created</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Vendors}}
+            <tr>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-accent);">{{.Code}}</td>
+                <td><strong>{{.Name}}</strong></td>
+                <td>{{.ContactEmail}} {{if .ContactPhone}}({{.ContactPhone}}){{end}}</td>
+                <td><span class="badge badge-accent">{{.PaymentTerms}}</span></td>
+                <td><span class="badge badge-success">{{.Status}}</span></td>
+                <td style="font-size: 11px; color: var(--text-dim);">{{.CreatedAt}}</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="6" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No vendors registered yet.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
+{{define "purchase_orders_table"}}
+<div id="purchase-orders-table-wrapper">
+    {{if .Alert}}
+        <div class="alert alert-{{.Alert.Type}}">{{.Alert.Message}}</div>
+    {{end}}
+    <table>
+        <thead>
+            <tr>
+                <th>PO Number</th>
+                <th>Vendor ID</th>
+                <th>Total Amount</th>
+                <th>Status</th>
+                <th>Actions</th>
+                <th>Created</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .Orders}}
+            <tr>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-accent);">{{.PoNumber}}</td>
+                <td style="font-family: monospace; color: var(--text-dim);">{{.VendorId}}</td>
+                <td style="font-family: monospace; font-weight: bold; color: var(--text-highlight);">{{.TotalAmount}} KRW</td>
+                <td>
+                    {{if eq .Status "DRAFT"}}
+                        <span class="badge badge-warn">DRAFT</span>
+                    {{else if eq .Status "APPROVED"}}
+                        <span class="badge badge-accent">APPROVED</span>
+                    {{else if eq .Status "RECEIVED"}}
+                        <span class="badge badge-success">RECEIVED</span>
+                    {{else}}
+                        <span class="badge">{{.Status}}</span>
+                    {{end}}
+                </td>
+                <td>
+                    {{if eq .Status "DRAFT"}}
+                        <form hx-post="/dashboard/procurement/orders/{{.Id}}/approve" hx-target="#purchase-orders-table-wrapper" hx-swap="outerHTML" style="display:inline;">
+                            <button type="submit" class="btn" style="padding: 2px 6px; font-size: 10px;">[Approve PO]</button>
+                        </form>
+                    {{else if eq .Status "APPROVED"}}
+                        <form hx-post="/dashboard/procurement/orders/{{.Id}}/receive" hx-target="#purchase-orders-table-wrapper" hx-swap="outerHTML" style="display:inline;">
+                            <input type="hidden" name="warehouse_id" value="wh_central">
+                            <button type="submit" class="btn" style="padding: 2px 6px; font-size: 10px; border-color: var(--text-success); color: var(--text-success);">[Receive &amp; 3-Way Match]</button>
+                        </form>
+                    {{else if eq .Status "RECEIVED"}}
+                        <span class="badge badge-success">3-Way Matched</span>
+                    {{else}}
+                        -
+                    {{end}}
+                </td>
+                <td style="font-size: 11px; color: var(--text-dim);">{{.CreatedAt}}</td>
+            </tr>
+            {{else}}
+            <tr>
+                <td colspan="6" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                    No purchase orders found.
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+</div>
+{{end}}
+
 {{define "notifications_table"}}
 <div id="notifications-table-wrapper">
     <table class="data-table">

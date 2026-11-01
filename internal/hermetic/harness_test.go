@@ -32,17 +32,17 @@ func TestHermeticHarness_FullCycle(t *testing.T) {
 		t.Errorf("hermetic run too slow: took %v (expected < 500ms)", res.Duration)
 	}
 
-	// Verify stock state in memory (restored by Step 7 Saga compensation)
+	// Verify stock state in memory (restored to 1000 by Step 7 Saga, then incremented by 20 via Step 14 PO Inbound 3-Way Match)
 	inv, err := harness.Registry.Inventories().Get(ctx, "item_hermetic_aeron")
 	if err != nil {
 		t.Fatalf("failed to get inventory: %v", err)
 	}
 
-	if inv.Quantity != 1000 {
-		t.Errorf("expected quantity 1000 (restored by Saga), got %d", inv.Quantity)
+	if inv.Quantity != 1020 {
+		t.Errorf("expected quantity 1020 (restored by Saga + restocked by PO), got %d", inv.Quantity)
 	}
-	if inv.AvailableQuantity != 1000 {
-		t.Errorf("expected available quantity 1000 (restored by Saga), got %d", inv.AvailableQuantity)
+	if inv.AvailableQuantity != 1020 {
+		t.Errorf("expected available quantity 1020 (restored by Saga + restocked by PO), got %d", inv.AvailableQuantity)
 	}
 	if inv.ReservedQuantity != 0 {
 		t.Errorf("expected reserved quantity 0, got %d", inv.ReservedQuantity)

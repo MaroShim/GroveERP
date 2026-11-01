@@ -21,6 +21,7 @@ type MemoryRegistry struct {
 	finance      *memoryFinanceRepo
 	customers    *memoryCustomerRepo
 	hrm          *memoryHRMRepo
+	procurement  *memoryProcurementRepo
 	outbox       *memoryOutboxRepo
 	dlq          *event.MemoryDLQManager
 }
@@ -94,9 +95,10 @@ func NewMemoryRegistry() *MemoryRegistry {
 			data:    make(map[string]*db.Customer),
 			byTaxID: make(map[string]*db.Customer),
 		},
-		hrm:    newMemoryHRMRepo(),
-		outbox: outboxRepo,
-		dlq:    event.NewMemoryDLQManager(),
+		hrm:         newMemoryHRMRepo(),
+		procurement: newMemoryProcurementRepo(),
+		outbox:      outboxRepo,
+		dlq:         event.NewMemoryDLQManager(),
 	}
 }
 
@@ -109,6 +111,7 @@ func (r *MemoryRegistry) Billing() db.BillingRepository                         
 func (r *MemoryRegistry) Finance() db.FinanceRepository                             { return r.finance }
 func (r *MemoryRegistry) Customers() db.CustomerRepository                         { return r.customers }
 func (r *MemoryRegistry) HRM() db.HRMRepository                                     { return r.hrm }
+func (r *MemoryRegistry) Procurement() db.ProcurementRepository                     { return r.procurement }
 func (r *MemoryRegistry) Outbox() db.OutboxRepository                               { return r.outbox }
 func (r *MemoryRegistry) DLQ() *event.MemoryDLQManager                             { return r.dlq }
 func (r *MemoryRegistry) Close() error                                              { return nil }
@@ -1319,5 +1322,250 @@ func (r *memoryHRMRepo) ListAttendances(ctx context.Context, employeeID string, 
 		end = len(filtered)
 	}
 	return filtered[start:end], total, nil
+}
+
+// --- In-Memory Procurement ---
+
+type memoryProcurementRepo struct {
+	mu       sync.RWMutex
+	vendors  map[string]*db.Vendor
+	byCode   map[string]*db.Vendor
+	orders   map[string]*db.PurchaseOrder
+	byPONum  map[string]*db.PurchaseOrder
+	poItems  map[string][]*db.PurchaseOrderItem
+	receipts map[string]*db.GoodsReceipt
+}
+
+func newMemoryProcurementRepo() *memoryProcurementRepo {
+	r := &memoryProcurementRepo{
+		vendors:  make(map[string]*db.Vendor),
+		byCode:   make(map[string]*db.Vendor),
+		orders:   make(map[string]*db.PurchaseOrder),
+		byPONum:  make(map[string]*db.PurchaseOrder),
+		poItems:  make(map[string][]*db.PurchaseOrderItem),
+		receipts: make(map[string]*db.GoodsReceipt),
+	}
+	// Seed demo vendor
+	defVendor := &db.Vendor{
+		ID:           "vnd_acme_parts",
+		Code:         "VND-ACME",
+		Name:         "Acme Global Components",
+		ContactEmail: "supply@acmeparts.com",
+		ContactPhone: "+82-2-555-1234",
+		PaymentTerms: "NET30",
+		Status:       "ACTIVE",
+		CreatedAt:    time.Now(),
+		CreatedBy:    "system",
+		UpdatedAt:    time.Now(),
+		UpdatedBy:    "system",
+	}
+	r.vendors[defVendor.ID] = defVendor
+	r.byCode[defVendor.Code] = defVendor
+	return r
+}
+
+func (r *memoryProcurementRepo) GetVendor(ctx context.Context, id string) (*db.Vendor, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	v, ok := r.vendors[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *v
+	return &cp, nil
+}
+
+func (r *memoryProcurementRepo) GetVendorByCode(ctx context.Context, code string) (*db.Vendor, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	v, ok := r.byCode[code]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *v
+	return &cp, nil
+}
+
+func (r *memoryProcurementRepo) ListVendors(ctx context.Context, limit, offset int32) ([]*db.Vendor, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var list []*db.Vendor
+	for _, v := range r.vendors {
+		cp := *v
+		list = append(list, &cp)
+	}
+	total := int64(len(list))
+	start := int(offset)
+	if start > len(list) {
+		start = len(list)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(list) {
+		end = len(list)
+	}
+	return list[start:end], total, nil
+}
+
+func (r *memoryProcurementRepo) CreateVendor(ctx context.Context, v *db.Vendor) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.byCode[v.Code]; exists {
+		return db.ErrDuplicateKey
+	}
+	if v.ID == "" {
+		v.ID = id.NewWithPrefix("vnd_")
+	}
+	now := time.Now()
+	v.CreatedAt = now
+	v.UpdatedAt = now
+	cp := *v
+	r.vendors[v.ID] = &cp
+	r.byCode[v.Code] = &cp
+	return nil
+}
+
+func (r *memoryProcurementRepo) GetPurchaseOrder(ctx context.Context, id string) (*db.PurchaseOrder, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	po, ok := r.orders[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *po
+	if items, ok := r.poItems[id]; ok {
+		cp.Items = make([]*db.PurchaseOrderItem, len(items))
+		for i, it := range items {
+			itemCp := *it
+			cp.Items[i] = &itemCp
+		}
+	}
+	return &cp, nil
+}
+
+func (r *memoryProcurementRepo) GetPurchaseOrderByNumber(ctx context.Context, poNumber string) (*db.PurchaseOrder, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	po, ok := r.byPONum[poNumber]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	return r.GetPurchaseOrder(ctx, po.ID)
+}
+
+func (r *memoryProcurementRepo) ListPurchaseOrders(ctx context.Context, vendorID, status string, limit, offset int32) ([]*db.PurchaseOrder, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var list []*db.PurchaseOrder
+	for _, po := range r.orders {
+		if vendorID != "" && po.VendorID != vendorID {
+			continue
+		}
+		if status != "" && po.Status != status {
+			continue
+		}
+		cp := *po
+		list = append(list, &cp)
+	}
+	total := int64(len(list))
+	start := int(offset)
+	if start > len(list) {
+		start = len(list)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(list) {
+		end = len(list)
+	}
+	return list[start:end], total, nil
+}
+
+func (r *memoryProcurementRepo) CreatePurchaseOrder(ctx context.Context, po *db.PurchaseOrder, items []*db.PurchaseOrderItem) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if po.ID == "" {
+		po.ID = id.NewWithPrefix("po_")
+	}
+	if po.PONumber == "" {
+		po.PONumber = "PO-" + time.Now().Format("20060102") + "-" + po.ID[len(po.ID)-4:]
+	}
+	now := time.Now()
+	po.CreatedAt = now
+	po.UpdatedAt = now
+	cp := *po
+
+	var copiedItems []*db.PurchaseOrderItem
+	for _, it := range items {
+		if it.ID == "" {
+			it.ID = id.NewWithPrefix("poi_")
+		}
+		it.POID = po.ID
+		it.CreatedAt = now
+		itCp := *it
+		copiedItems = append(copiedItems, &itCp)
+	}
+	cp.Items = copiedItems
+
+	r.orders[po.ID] = &cp
+	r.byPONum[po.PONumber] = &cp
+	r.poItems[po.ID] = copiedItems
+	return nil
+}
+
+func (r *memoryProcurementRepo) UpdatePurchaseOrderStatus(ctx context.Context, id, status, updatedBy string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	po, ok := r.orders[id]
+	if !ok {
+		return db.ErrNotFound
+	}
+	po.Status = status
+	po.UpdatedAt = time.Now()
+	po.UpdatedBy = updatedBy
+	return nil
+}
+
+func (r *memoryProcurementRepo) CreateGoodsReceipt(ctx context.Context, gr *db.GoodsReceipt) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if gr.ID == "" {
+		gr.ID = id.NewWithPrefix("gr_")
+	}
+	gr.ReceivedAt = time.Now()
+	cp := *gr
+	r.receipts[gr.ID] = &cp
+	return nil
+}
+
+func (r *memoryProcurementRepo) GetGoodsReceipt(ctx context.Context, id string) (*db.GoodsReceipt, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	gr, ok := r.receipts[id]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	cp := *gr
+	return &cp, nil
+}
+
+func (r *memoryProcurementRepo) ListGoodsReceipts(ctx context.Context, poID string, limit, offset int32) ([]*db.GoodsReceipt, int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var list []*db.GoodsReceipt
+	for _, gr := range r.receipts {
+		if poID != "" && gr.POID != poID {
+			continue
+		}
+		cp := *gr
+		list = append(list, &cp)
+	}
+	total := int64(len(list))
+	start := int(offset)
+	if start > len(list) {
+		start = len(list)
+	}
+	end := start + int(limit)
+	if limit <= 0 || end > len(list) {
+		end = len(list)
+	}
+	return list[start:end], total, nil
 }
 

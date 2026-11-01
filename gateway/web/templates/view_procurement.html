@@ -1,0 +1,83 @@
+{{define "view_procurement"}}
+<div class="dashboard-grid">
+    <!-- Vendor Master Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[PROCUREMENT.01] Vendor &amp; Supplier Master</span>
+            <span class="badge badge-accent">Supplier SSOT</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/procurement/vendors" hx-target="#vendors-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="v_code">Vendor Code</label>
+                        <input type="text" id="v_code" name="code" placeholder="e.g. VEND-SAMSUNG" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="v_name">Vendor Name</label>
+                        <input type="text" id="v_name" name="name" placeholder="e.g. Samsung Electronics Parts" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="v_email">Contact Email</label>
+                        <input type="email" id="v_email" name="contact_email" placeholder="supplier@samsung.com" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="v_phone">Phone</label>
+                        <input type="text" id="v_phone" name="contact_phone" placeholder="02-123-4567">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="v_terms">Payment Terms</label>
+                        <select id="v_terms" name="payment_terms">
+                            <option value="NET30" selected>NET30</option>
+                            <option value="NET60">NET60</option>
+                            <option value="COD">COD</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Register Vendor</button>
+                    </div>
+                </div>
+            </form>
+            <div id="vendors-list-container">
+                {{template "vendors_table" .ProcurementData}}
+            </div>
+        </div>
+    </div>
+
+    <!-- Purchase Orders & 3-Way Matching Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[PROCUREMENT.02] Purchase Orders &amp; 3-Way Matching (PO ➔ Restock ➔ AP Journal)</span>
+            <span class="badge badge-success">P2P Backbone</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/procurement/orders" hx-target="#purchase-orders-table-wrapper" hx-swap="outerHTML" style="margin-bottom: 14px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 10px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 2;">
+                        <label for="po_vendor_id">Vendor ID / Code</label>
+                        <input type="text" id="po_vendor_id" name="vendor_id" placeholder="e.g. VEND-SAMSUNG or UUID" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="po_item_id">Product Item ID</label>
+                        <input type="text" id="po_item_id" name="item_id" placeholder="e.g. prod_cpu or UUID" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="po_quantity">Quantity</label>
+                        <input type="number" id="po_quantity" name="quantity" value="10" min="1" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="po_unit_price">Unit Price (KRW)</label>
+                        <input type="number" id="po_unit_price" name="unit_price" value="50000" min="1" required>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Create PO</button>
+                    </div>
+                </div>
+            </form>
+            <div id="purchase-orders-list-container">
+                {{template "purchase_orders_table" .ProcurementData}}
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

@@ -37,12 +37,14 @@ import (
 	hrmv1 "grove/kitex_gen/hrm/v1/hrmservice"
 	inventoryv1 "grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1/orderservice"
+	procurementv1 "grove/kitex_gen/procurement/v1/procurementservice"
 	productv1 "grove/kitex_gen/product/v1/productservice"
 	"grove/services/billing"
 	"grove/services/customer"
 	"grove/services/hrm"
 	"grove/services/inventory"
 	"grove/services/order"
+	"grove/services/procurement"
 	"grove/services/product"
 )
 
@@ -117,7 +119,7 @@ func handleRunCli(args []string) {
 	runCmd := flag.NewFlagSet("run", flag.ExitOnError)
 	modeFlag := runCmd.String("mode", "monolith", "Run mode: monolith | microservice")
 	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing | customer | hrm)")
-	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884, customer=8885, hrm=8886)")
+	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884, customer=8885, hrm=8886, procurement=8887)")
 	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql)")
 	dsnFlag := runCmd.String("dsn", "", "Database connection string")
 	natsFlag := runCmd.String("nats", defaultNatsURL, "NATS JetStream URL")
@@ -474,20 +476,34 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			os.Exit(1)
 		}
 
+		procCli, err := ipc.ConfigureClient(ipc.ClientConfig{
+			ServiceName:     "procurement",
+			DefaultHostPort: "127.0.0.1:8887",
+			Transport:       transport,
+			EnableShm:       enableShm,
+			SocketDir:       ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure procurement client: %v\n", err)
+			os.Exit(1)
+		}
+
 		b, err := bridge.NewBridge(bridge.Config{
-			Mode:                bridge.ModeMicroservice,
-			ProductAddr:         prodCli.Endpoint,
-			ProductClientOpts:   prodCli.Options,
-			InventoryAddr:       invCli.Endpoint,
-			InventoryClientOpts: invCli.Options,
-			OrderAddr:           ordCli.Endpoint,
-			OrderClientOpts:     ordCli.Options,
-			BillingAddr:         billCli.Endpoint,
-			BillingClientOpts:   billCli.Options,
-			CustomerAddr:        custCli.Endpoint,
-			CustomerClientOpts:  custCli.Options,
-			HRMAddr:             hrmCli.Endpoint,
-			HRMClientOpts:       hrmCli.Options,
+			Mode:                  bridge.ModeMicroservice,
+			ProductAddr:           prodCli.Endpoint,
+			ProductClientOpts:     prodCli.Options,
+			InventoryAddr:         invCli.Endpoint,
+			InventoryClientOpts:   invCli.Options,
+			OrderAddr:             ordCli.Endpoint,
+			OrderClientOpts:       ordCli.Options,
+			BillingAddr:           billCli.Endpoint,
+			BillingClientOpts:     billCli.Options,
+			CustomerAddr:          custCli.Endpoint,
+			CustomerClientOpts:    custCli.Options,
+			HRMAddr:               hrmCli.Endpoint,
+			HRMClientOpts:         hrmCli.Options,
+			ProcurementAddr:       procCli.Endpoint,
+			ProcurementClientOpts: procCli.Options,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Fatal: failed to create microservice bridge: %v\n", err)
@@ -689,8 +705,39 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
 		}
 
+	case "procurement":
+		if port == "" {
+			port = "8887"
+		}
+		repo, err := initRepository(ctx, driver, dsn)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: %v\n", err)
+			os.Exit(1)
+		}
+		defer repo.Close()
+		svc := procurement.NewService(repo.Procurement())
+
+		srvCfg, err := ipc.ConfigureServer(ipc.ServerConfig{
+			ServiceName: "procurement",
+			TCPPort:     port,
+			Transport:   transport,
+			EnableShm:   enableShm,
+			SocketDir:   ipcDir,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Fatal: failed to configure server transport: %v\n", err)
+			os.Exit(1)
+		}
+		defer srvCfg.Cleanup()
+
+		svr := procurementv1.NewServer(svc, srvCfg.Options...)
+		fmt.Printf("[Kitex ProcurementService] Listening on %s (transport=%s)\n", srvCfg.Endpoint, srvCfg.Transport)
+		if err := svr.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "RPC Server error: %v\n", err)
+		}
+
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown service %q (supported: gateway, product, inventory, order, billing, customer, hrm)\n", svcName)
+		fmt.Fprintf(os.Stderr, "Unknown service %q (supported: gateway, product, inventory, order, billing, customer, hrm, procurement)\n", svcName)
 		os.Exit(1)
 	}
 }
@@ -1154,6 +1201,12 @@ func handleTestCli(args []string) {
 	fmt.Println("  6. Double-entry balanced accounting ledger verification")
 	fmt.Println("  7. Distributed Saga compensation: order cancellation, stock restoration & ledger reversal")
 	fmt.Println("  8. Dead Letter Queue (DLQ) isolation & delayed auto-replay")
+	fmt.Println("  9. B2B Customer CRM credit limit enforcement")
+	fmt.Println(" 10. Multi-warehouse inventory, safety stock alerts & one-click restock")
+	fmt.Println(" 11. Chart of Accounts, AR payment receipts, AP disbursements & expense claims")
+	fmt.Println(" 12. HRM organization hierarchy, employee directory & daily attendance logs")
+	fmt.Println(" 13. Platform core invariants: Declarative RBAC, embedded i18n & real-time notification engine")
+	fmt.Println(" 14. Procurement vendor onboarding & PO inbound 3-way matching (PO ➔ Restock ➔ AP Journal)")
 
 	res, err := harness.RunCycle(ctx)
 	if err != nil {

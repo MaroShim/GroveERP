@@ -61,6 +61,7 @@ type mariadbRegistry struct {
 	finance     *mariadbFinanceRepo
 	customers   *mariadbCustomerRepo
 	hrm         *mariadbHRMRepo
+	procurement *mariadbProcurementRepo
 	outbox      *mariadbOutboxRepo
 }
 
@@ -81,6 +82,7 @@ func NewMariaDBRegistryWithReplica(db *sql.DB, replicas []*sql.DB) RepositoryReg
 		finance:     &mariadbFinanceRepo{router: router},
 		customers:   &mariadbCustomerRepo{router: router},
 		hrm:         &mariadbHRMRepo{router: router},
+		procurement: &mariadbProcurementRepo{router: router},
 		outbox:      &mariadbOutboxRepo{router: router},
 	}
 }
@@ -94,6 +96,7 @@ func (r *mariadbRegistry) Billing() BillingRepository                           
 func (r *mariadbRegistry) Finance() FinanceRepository                               { return r.finance }
 func (r *mariadbRegistry) Customers() CustomerRepository                           { return r.customers }
 func (r *mariadbRegistry) HRM() HRMRepository                                       { return r.hrm }
+func (r *mariadbRegistry) Procurement() ProcurementRepository                       { return r.procurement }
 func (r *mariadbRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *mariadbRegistry) Close() error {
 	var firstErr error
@@ -1728,6 +1731,282 @@ func toDomainMariaAttendance(a mariadb.Attendance) *Attendance {
 		CreatedBy:  a.CreatedBy,
 	}
 }
+
+// --- Procurement ---
+
+type mariadbProcurementRepo struct {
+	router *mariadbRouter
+}
+
+func (r *mariadbProcurementRepo) GetVendor(ctx context.Context, id string) (*Vendor, error) {
+	row, err := r.router.readQueries().GetVendor(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaVendor(row), nil
+}
+
+func (r *mariadbProcurementRepo) GetVendorByCode(ctx context.Context, code string) (*Vendor, error) {
+	row, err := r.router.readQueries().GetVendorByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaVendor(row), nil
+}
+
+func (r *mariadbProcurementRepo) ListVendors(ctx context.Context, limit, offset int32) ([]*Vendor, int64, error) {
+	total, err := r.router.readQueries().CountVendors(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListVendors(ctx, mariadb.ListVendorsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Vendor, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaVendor(row)
+	}
+	return res, total, nil
+}
+
+func (r *mariadbProcurementRepo) CreateVendor(ctx context.Context, v *Vendor) error {
+	err := r.router.masterQueries.CreateVendor(ctx, mariadb.CreateVendorParams{
+		ID:           v.ID,
+		Code:         v.Code,
+		Name:         v.Name,
+		ContactEmail: v.ContactEmail,
+		ContactPhone: v.ContactPhone,
+		PaymentTerms: v.PaymentTerms,
+		Status:       v.Status,
+		CreatedBy:    v.CreatedBy,
+		UpdatedBy:    v.UpdatedBy,
+	})
+	return err
+}
+
+func (r *mariadbProcurementRepo) GetPurchaseOrder(ctx context.Context, id string) (*PurchaseOrder, error) {
+	row, err := r.router.readQueries().GetPurchaseOrder(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	items, err := r.router.readQueries().ListPurchaseOrderItems(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	po := toDomainMariaPurchaseOrder(row)
+	po.Items = make([]*PurchaseOrderItem, len(items))
+	for i, it := range items {
+		po.Items[i] = toDomainMariaPurchaseOrderItem(it)
+	}
+	return po, nil
+}
+
+func (r *mariadbProcurementRepo) GetPurchaseOrderByNumber(ctx context.Context, poNumber string) (*PurchaseOrder, error) {
+	row, err := r.router.readQueries().GetPurchaseOrderByNumber(ctx, poNumber)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return r.GetPurchaseOrder(ctx, row.ID)
+}
+
+func (r *mariadbProcurementRepo) ListPurchaseOrders(ctx context.Context, vendorID, status string, limit, offset int32) ([]*PurchaseOrder, int64, error) {
+	total, err := r.router.readQueries().CountPurchaseOrders(ctx, mariadb.CountPurchaseOrdersParams{
+		Column1:  vendorID,
+		VendorID: vendorID,
+		Column3:  status,
+		Status:   status,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListPurchaseOrders(ctx, mariadb.ListPurchaseOrdersParams{
+		Column1:  vendorID,
+		VendorID: vendorID,
+		Column3:  status,
+		Status:   status,
+		Limit:    limit,
+		Offset:   offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*PurchaseOrder, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaPurchaseOrder(row)
+	}
+	return res, total, nil
+}
+
+func (r *mariadbProcurementRepo) CreatePurchaseOrder(ctx context.Context, po *PurchaseOrder, items []*PurchaseOrderItem) error {
+	tx, err := r.router.masterDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	qtx := r.router.masterQueries.WithTx(tx)
+	err = qtx.CreatePurchaseOrder(ctx, mariadb.CreatePurchaseOrderParams{
+		ID:          po.ID,
+		PoNumber:    po.PONumber,
+		VendorID:    po.VendorID,
+		TotalAmount: po.TotalAmount,
+		Status:      po.Status,
+		CreatedBy:   po.CreatedBy,
+		UpdatedBy:   po.UpdatedBy,
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, it := range items {
+		err := qtx.CreatePurchaseOrderItem(ctx, mariadb.CreatePurchaseOrderItemParams{
+			ID:        it.ID,
+			PoID:      po.ID,
+			ItemID:    it.ItemID,
+			Quantity:  it.Quantity,
+			UnitPrice: it.UnitPrice,
+			Subtotal:  it.Subtotal,
+			CreatedBy: it.CreatedBy,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	po.Items = items
+	return nil
+}
+
+func (r *mariadbProcurementRepo) UpdatePurchaseOrderStatus(ctx context.Context, id, status, updatedBy string) error {
+	return r.router.masterQueries.UpdatePurchaseOrderStatus(ctx, mariadb.UpdatePurchaseOrderStatusParams{
+		ID:        id,
+		Status:    status,
+		UpdatedBy: updatedBy,
+	})
+}
+
+func (r *mariadbProcurementRepo) CreateGoodsReceipt(ctx context.Context, gr *GoodsReceipt) error {
+	return r.router.masterQueries.CreateGoodsReceipt(ctx, mariadb.CreateGoodsReceiptParams{
+		ID:             gr.ID,
+		PoID:           gr.POID,
+		WarehouseID:    gr.WarehouseID,
+		Quantity:       gr.Quantity,
+		Status:         gr.Status,
+		JournalEntryID: gr.JournalEntryID,
+		ReceivedBy:     gr.ReceivedBy,
+	})
+}
+
+func (r *mariadbProcurementRepo) GetGoodsReceipt(ctx context.Context, id string) (*GoodsReceipt, error) {
+	row, err := r.router.readQueries().GetGoodsReceipt(ctx, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainMariaGoodsReceipt(row), nil
+}
+
+func (r *mariadbProcurementRepo) ListGoodsReceipts(ctx context.Context, poID string, limit, offset int32) ([]*GoodsReceipt, int64, error) {
+	total, err := r.router.readQueries().CountGoodsReceipts(ctx, mariadb.CountGoodsReceiptsParams{
+		Column1: poID,
+		PoID:    poID,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListGoodsReceipts(ctx, mariadb.ListGoodsReceiptsParams{
+		Column1: poID,
+		PoID:    poID,
+		Limit:   limit,
+		Offset:  offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*GoodsReceipt, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainMariaGoodsReceipt(row)
+	}
+	return res, total, nil
+}
+
+func toDomainMariaVendor(v mariadb.Vendor) *Vendor {
+	return &Vendor{
+		ID:           v.ID,
+		Code:         v.Code,
+		Name:         v.Name,
+		ContactEmail: v.ContactEmail,
+		ContactPhone: v.ContactPhone,
+		PaymentTerms: v.PaymentTerms,
+		Status:       v.Status,
+		CreatedAt:    v.CreatedAt,
+		CreatedBy:    v.CreatedBy,
+		UpdatedAt:    v.UpdatedAt,
+		UpdatedBy:    v.UpdatedBy,
+	}
+}
+
+func toDomainMariaPurchaseOrder(po mariadb.PurchaseOrder) *PurchaseOrder {
+	return &PurchaseOrder{
+		ID:          po.ID,
+		PONumber:    po.PoNumber,
+		VendorID:    po.VendorID,
+		TotalAmount: po.TotalAmount,
+		Status:      po.Status,
+		CreatedAt:   po.CreatedAt,
+		CreatedBy:   po.CreatedBy,
+		UpdatedAt:   po.UpdatedAt,
+		UpdatedBy:   po.UpdatedBy,
+	}
+}
+
+func toDomainMariaPurchaseOrderItem(it mariadb.PurchaseOrderItem) *PurchaseOrderItem {
+	return &PurchaseOrderItem{
+		ID:        it.ID,
+		POID:      it.PoID,
+		ItemID:    it.ItemID,
+		Quantity:  it.Quantity,
+		UnitPrice: it.UnitPrice,
+		Subtotal:  it.Subtotal,
+		CreatedAt: it.CreatedAt,
+		CreatedBy: it.CreatedBy,
+	}
+}
+
+func toDomainMariaGoodsReceipt(gr mariadb.GoodsReceipt) *GoodsReceipt {
+	return &GoodsReceipt{
+		ID:             gr.ID,
+		POID:           gr.PoID,
+		WarehouseID:    gr.WarehouseID,
+		Quantity:       gr.Quantity,
+		Status:         gr.Status,
+		JournalEntryID: gr.JournalEntryID,
+		ReceivedAt:     gr.ReceivedAt,
+		ReceivedBy:     gr.ReceivedBy,
+	}
+}
+
 
 
 

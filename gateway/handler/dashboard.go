@@ -30,6 +30,7 @@ import (
 	hrmv1 "grove/kitex_gen/hrm/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
+	procurementv1 "grove/kitex_gen/procurement/v1"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/internal/tracer"
 	"grove/services/auth"
@@ -204,6 +205,12 @@ type HRMTableViewData struct {
 	Alert       *AlertData
 }
 
+type ProcurementTableViewData struct {
+	Vendors []*procurementv1.Vendor
+	Orders  []*procurementv1.PurchaseOrder
+	Alert   *AlertData
+}
+
 type NotificationTableViewData struct {
 	Notifications []notify.Notification
 	Alert         *AlertData
@@ -223,6 +230,7 @@ type DashboardFullViewData struct {
 	CustomerData     CustomerTableViewData
 	FinanceData      FinanceTableViewData
 	HRMData          HRMTableViewData
+	ProcurementData  ProcurementTableViewData
 	NotificationData NotificationTableViewData
 	User             *auth.UserClaims
 }
@@ -245,6 +253,7 @@ func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string, 
 	dlqRecords, dlqCount := h.fetchDLQRecords(ctx)
 	accounts, claims := h.fetchFinance(ctx)
 	departments, employees, attendances := h.fetchHRM(ctx)
+	vendors, poOrders := h.fetchProcurement(ctx)
 	notifs := h.notify.ListRecent(20)
 	user := middleware.GetCurrentUser(ctx)
 
@@ -286,6 +295,10 @@ func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string, 
 			Departments: departments,
 			Employees:   employees,
 			Attendances: attendances,
+		},
+		ProcurementData: ProcurementTableViewData{
+			Vendors: vendors,
+			Orders:  poOrders,
 		},
 		NotificationData: NotificationTableViewData{
 			Notifications: notifs,
@@ -1050,6 +1063,11 @@ func (h *DashboardHandler) GetViewEvents(ctx context.Context, c *app.RequestCont
 	_ = web.Render(c, h.templates, "view_events", data)
 }
 
+func (h *DashboardHandler) GetViewProcurement(ctx context.Context, c *app.RequestContext) {
+	data := h.collectFullViewData(ctx, "procurement", h.getLang(c))
+	_ = web.Render(c, h.templates, "view_procurement", data)
+}
+
 // SetLang handles one-click language toggle (ko <-> en) via cookie.
 func (h *DashboardHandler) SetLang(ctx context.Context, c *app.RequestContext) {
 	targetLang := strings.TrimSpace(c.Query("lang"))
@@ -1451,6 +1469,194 @@ func (h *DashboardHandler) RecordAttendance(ctx context.Context, c *app.RequestC
 		Alert:       &AlertData{Type: "success", Message: fmt.Sprintf("Attendance recorded for employee %s on %s.", empID, res.Item.WorkDate)},
 	})
 }
+
+// Dashboard Procurement Actions
+
+func (h *DashboardHandler) fetchProcurement(ctx context.Context) ([]*procurementv1.Vendor, []*procurementv1.PurchaseOrder) {
+	if h.bridge.Procurement() == nil {
+		return nil, nil
+	}
+	var vendors []*procurementv1.Vendor
+	var orders []*procurementv1.PurchaseOrder
+
+	if res, err := h.bridge.Procurement().ListVendors(ctx, &procurementv1.ListVendorsRequest{Limit: 50}); err == nil && res != nil {
+		vendors = res.Vendors
+	}
+	if res, err := h.bridge.Procurement().ListPurchaseOrders(ctx, &procurementv1.ListPurchaseOrdersRequest{Limit: 50}); err == nil && res != nil {
+		orders = res.Orders
+	}
+	return vendors, orders
+}
+
+func (h *DashboardHandler) CreateVendor(ctx context.Context, c *app.RequestContext) {
+	code := strings.TrimSpace(string(c.PostForm("code")))
+	name := strings.TrimSpace(string(c.PostForm("name")))
+	email := strings.TrimSpace(string(c.PostForm("contact_email")))
+	phone := strings.TrimSpace(string(c.PostForm("contact_phone")))
+	terms := strings.TrimSpace(string(c.PostForm("payment_terms")))
+
+	vendors, orders := h.fetchProcurement(ctx)
+	if code == "" || name == "" || email == "" {
+		_ = web.Render(c, h.templates, "vendors_table", ProcurementTableViewData{
+			Vendors: vendors,
+			Orders:  orders,
+			Alert:   &AlertData{Type: "error", Message: "Vendor code, name, and contact email are required."},
+		})
+		return
+	}
+
+	operator := "web-dashboard"
+	if user := middleware.GetCurrentUser(ctx); user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Procurement().CreateVendor(ctx, &procurementv1.CreateVendorRequest{
+		Code:         code,
+		Name:         name,
+		ContactEmail: email,
+		ContactPhone: phone,
+		PaymentTerms: terms,
+		Operator:     operator,
+	})
+	vendors, orders = h.fetchProcurement(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "vendors_table", ProcurementTableViewData{
+			Vendors: vendors,
+			Orders:  orders,
+			Alert:   &AlertData{Type: "error", Message: fmt.Sprintf("Failed to register vendor: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "vendors_table", ProcurementTableViewData{
+		Vendors: vendors,
+		Orders:  orders,
+		Alert:   &AlertData{Type: "success", Message: fmt.Sprintf("Vendor %s (%s) registered successfully.", res.Vendor.Code, res.Vendor.Name)},
+	})
+}
+
+func (h *DashboardHandler) CreatePurchaseOrder(ctx context.Context, c *app.RequestContext) {
+	vendorID := strings.TrimSpace(string(c.PostForm("vendor_id")))
+	itemID := strings.TrimSpace(string(c.PostForm("item_id")))
+	qtyStr := strings.TrimSpace(string(c.PostForm("quantity")))
+	priceStr := strings.TrimSpace(string(c.PostForm("unit_price")))
+
+	vendors, orders := h.fetchProcurement(ctx)
+	qty, err := strconv.Atoi(qtyStr)
+	if err != nil || qty <= 0 {
+		_ = web.Render(c, h.templates, "purchase_orders_table", ProcurementTableViewData{
+			Vendors: vendors,
+			Orders:  orders,
+			Alert:   &AlertData{Type: "error", Message: "Valid positive quantity is required."},
+		})
+		return
+	}
+
+	price, err := strconv.ParseInt(priceStr, 10, 64)
+	if err != nil || price <= 0 {
+		_ = web.Render(c, h.templates, "purchase_orders_table", ProcurementTableViewData{
+			Vendors: vendors,
+			Orders:  orders,
+			Alert:   &AlertData{Type: "error", Message: "Valid positive unit price is required."},
+		})
+		return
+	}
+
+	operator := "web-dashboard"
+	if user := middleware.GetCurrentUser(ctx); user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Procurement().CreatePurchaseOrder(ctx, &procurementv1.CreatePurchaseOrderRequest{
+		VendorId: vendorID,
+		Items: []*procurementv1.CreatePOItemRequest{
+			{
+				ItemId:    itemID,
+				Quantity:  int32(qty),
+				UnitPrice: price,
+			},
+		},
+		Operator: operator,
+	})
+	vendors, orders = h.fetchProcurement(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "purchase_orders_table", ProcurementTableViewData{
+			Vendors: vendors,
+			Orders:  orders,
+			Alert:   &AlertData{Type: "error", Message: fmt.Sprintf("Failed to draft PO: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "purchase_orders_table", ProcurementTableViewData{
+		Vendors: vendors,
+		Orders:  orders,
+		Alert:   &AlertData{Type: "success", Message: fmt.Sprintf("PO %s created successfully (%d KRW).", res.Order.PoNumber, res.Order.TotalAmount)},
+	})
+}
+
+func (h *DashboardHandler) ApprovePurchaseOrder(ctx context.Context, c *app.RequestContext) {
+	poID := c.Param("id")
+	operator := "web-dashboard"
+	if user := middleware.GetCurrentUser(ctx); user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Procurement().ApprovePurchaseOrder(ctx, &procurementv1.ApprovePurchaseOrderRequest{
+		Id:       poID,
+		Operator: operator,
+	})
+	vendors, orders := h.fetchProcurement(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "purchase_orders_table", ProcurementTableViewData{
+			Vendors: vendors,
+			Orders:  orders,
+			Alert:   &AlertData{Type: "error", Message: fmt.Sprintf("Failed to approve PO: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "purchase_orders_table", ProcurementTableViewData{
+		Vendors: vendors,
+		Orders:  orders,
+		Alert:   &AlertData{Type: "success", Message: fmt.Sprintf("PO %s has been APPROVED.", res.Order.PoNumber)},
+	})
+}
+
+func (h *DashboardHandler) ReceiveGoods(ctx context.Context, c *app.RequestContext) {
+	poID := c.Param("id")
+	whID := strings.TrimSpace(string(c.PostForm("warehouse_id")))
+	if whID == "" {
+		whID = "wh_central"
+	}
+
+	operator := "web-dashboard"
+	if user := middleware.GetCurrentUser(ctx); user != nil {
+		operator = user.Email
+	}
+
+	res, err := h.bridge.Procurement().ReceiveGoods(ctx, &procurementv1.ReceiveGoodsRequest{
+		PoId:        poID,
+		WarehouseId: whID,
+		Operator:    operator,
+	})
+	vendors, orders := h.fetchProcurement(ctx)
+	if err != nil {
+		_ = web.Render(c, h.templates, "purchase_orders_table", ProcurementTableViewData{
+			Vendors: vendors,
+			Orders:  orders,
+			Alert:   &AlertData{Type: "error", Message: fmt.Sprintf("3-Way Matching failed: %v", err)},
+		})
+		return
+	}
+
+	_ = web.Render(c, h.templates, "purchase_orders_table", ProcurementTableViewData{
+		Vendors: vendors,
+		Orders:  orders,
+		Alert:   &AlertData{Type: "success", Message: fmt.Sprintf("3-Way Matching Complete: Inbound Goods Received, Stock Restocked, and AP Journal #%s Posted.", res.Receipt.JournalEntryId)},
+	})
+}
+
 
 
 

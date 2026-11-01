@@ -216,6 +216,74 @@ type HRMRepository interface {
 	ListAttendances(ctx context.Context, employeeID string, workDate *time.Time, limit, offset int32) ([]*Attendance, int64, error)
 }
 
+// Procurement Domain Models
+type Vendor struct {
+	ID           string
+	Code         string
+	Name         string
+	ContactEmail string
+	ContactPhone string
+	PaymentTerms string
+	Status       string
+	CreatedAt    time.Time
+	CreatedBy    string
+	UpdatedAt    time.Time
+	UpdatedBy    string
+}
+
+type PurchaseOrderItem struct {
+	ID        string
+	POID      string
+	ItemID    string
+	Quantity  int32
+	UnitPrice int64
+	Subtotal  int64
+	CreatedAt time.Time
+	CreatedBy string
+}
+
+type PurchaseOrder struct {
+	ID          string
+	PONumber    string
+	VendorID    string
+	TotalAmount int64
+	Status      string
+	Items       []*PurchaseOrderItem
+	CreatedAt   time.Time
+	CreatedBy   string
+	UpdatedAt   time.Time
+	UpdatedBy   string
+}
+
+type GoodsReceipt struct {
+	ID             string
+	POID           string
+	WarehouseID    string
+	Quantity       int32
+	Status         string
+	JournalEntryID string
+	ReceivedAt     time.Time
+	ReceivedBy     string
+}
+
+// ProcurementRepository defines operations for vendors, purchase orders, and goods receipts.
+type ProcurementRepository interface {
+	GetVendor(ctx context.Context, id string) (*Vendor, error)
+	GetVendorByCode(ctx context.Context, code string) (*Vendor, error)
+	ListVendors(ctx context.Context, limit, offset int32) ([]*Vendor, int64, error)
+	CreateVendor(ctx context.Context, v *Vendor) error
+
+	GetPurchaseOrder(ctx context.Context, id string) (*PurchaseOrder, error)
+	GetPurchaseOrderByNumber(ctx context.Context, poNumber string) (*PurchaseOrder, error)
+	ListPurchaseOrders(ctx context.Context, vendorID, status string, limit, offset int32) ([]*PurchaseOrder, int64, error)
+	CreatePurchaseOrder(ctx context.Context, po *PurchaseOrder, items []*PurchaseOrderItem) error
+	UpdatePurchaseOrderStatus(ctx context.Context, id, status, updatedBy string) error
+
+	CreateGoodsReceipt(ctx context.Context, gr *GoodsReceipt) error
+	GetGoodsReceipt(ctx context.Context, id string) (*GoodsReceipt, error)
+	ListGoodsReceipts(ctx context.Context, poID string, limit, offset int32) ([]*GoodsReceipt, int64, error)
+}
+
 // RepositoryRegistry aggregates all domain repository interfaces (SSOT).
 type RepositoryRegistry interface {
 	Items() ItemRepository
@@ -227,6 +295,7 @@ type RepositoryRegistry interface {
 	Finance() FinanceRepository
 	Customers() CustomerRepository
 	HRM() HRMRepository
+	Procurement() ProcurementRepository
 	Outbox() OutboxRepository
 	Close() error
 }

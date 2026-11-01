@@ -1,0 +1,155 @@
+syntax = "proto3";
+
+package procurement.v1;
+
+option go_package = "grove/kitex_gen/procurement/v1;procurementv1";
+
+message Vendor {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  string contact_email = 4;
+  string contact_phone = 5;
+  string payment_terms = 6;
+  string status = 7;
+  string created_at = 8;
+  string updated_at = 9;
+}
+
+message PurchaseOrderItem {
+  string id = 1;
+  string po_id = 2;
+  string item_id = 3;
+  int32 quantity = 4;
+  int64 unit_price = 5;
+  int64 subtotal = 6;
+}
+
+message PurchaseOrder {
+  string id = 1;
+  string po_number = 2;
+  string vendor_id = 3;
+  int64 total_amount = 4;
+  string status = 5; // DRAFT, APPROVED, RECEIVED, CANCELLED
+  repeated PurchaseOrderItem items = 6;
+  string created_at = 7;
+  string created_by = 8;
+  string updated_at = 9;
+  string updated_by = 10;
+}
+
+message GoodsReceipt {
+  string id = 1;
+  string po_id = 2;
+  string warehouse_id = 3;
+  int32 quantity = 4;
+  string status = 5; // RECEIVED, INSPECTED
+  string journal_entry_id = 6;
+  string received_at = 7;
+  string received_by = 8;
+}
+
+// Vendor RPCs
+message CreateVendorRequest {
+  string code = 1;
+  string name = 2;
+  string contact_email = 3;
+  string contact_phone = 4;
+  string payment_terms = 5;
+  string operator = 6;
+}
+
+message CreateVendorResponse {
+  Vendor vendor = 1;
+}
+
+message ListVendorsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+}
+
+message ListVendorsResponse {
+  repeated Vendor vendors = 1;
+  int64 total = 2;
+}
+
+message GetVendorRequest {
+  string id = 1;
+}
+
+message GetVendorResponse {
+  Vendor vendor = 1;
+}
+
+// PurchaseOrder RPCs
+message CreatePOItemRequest {
+  string item_id = 1;
+  int32 quantity = 2;
+  int64 unit_price = 3;
+}
+
+message CreatePurchaseOrderRequest {
+  string vendor_id = 1;
+  repeated CreatePOItemRequest items = 2;
+  string operator = 3;
+}
+
+message CreatePurchaseOrderResponse {
+  PurchaseOrder order = 1;
+}
+
+message ListPurchaseOrdersRequest {
+  string vendor_id = 1;
+  string status = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListPurchaseOrdersResponse {
+  repeated PurchaseOrder orders = 1;
+  int64 total = 2;
+}
+
+message GetPurchaseOrderRequest {
+  string id = 1;
+}
+
+message GetPurchaseOrderResponse {
+  PurchaseOrder order = 1;
+}
+
+message ApprovePurchaseOrderRequest {
+  string id = 1;
+  string operator = 2;
+}
+
+message ApprovePurchaseOrderResponse {
+  PurchaseOrder order = 1;
+}
+
+message ReceiveGoodsRequest {
+  string po_id = 1;
+  string warehouse_id = 2;
+  string operator = 3;
+}
+
+message ReceiveGoodsResponse {
+  GoodsReceipt receipt = 1;
+  PurchaseOrder order = 2;
+}
+
+service ProcurementService {
+  // Vendor Master
+  rpc CreateVendor(CreateVendorRequest) returns (CreateVendorResponse);
+  rpc ListVendors(ListVendorsRequest) returns (ListVendorsResponse);
+  rpc GetVendor(GetVendorRequest) returns (GetVendorResponse);
+
+  // Purchase Orders
+  rpc CreatePurchaseOrder(CreatePurchaseOrderRequest) returns (CreatePurchaseOrderResponse);
+  rpc ListPurchaseOrders(ListPurchaseOrdersRequest) returns (ListPurchaseOrdersResponse);
+  rpc GetPurchaseOrder(GetPurchaseOrderRequest) returns (GetPurchaseOrderResponse);
+  rpc ApprovePurchaseOrder(ApprovePurchaseOrderRequest) returns (ApprovePurchaseOrderResponse);
+
+  // 3-Way Matching: Inbound Goods Receipt + Restock + AP Posting
+  rpc ReceiveGoods(ReceiveGoodsRequest) returns (ReceiveGoodsResponse);
+}

@@ -89,6 +89,7 @@ type postgresRegistry struct {
 	finance     *pgFinanceRepo
 	customers   *pgCustomerRepo
 	hrm         *pgHRMRepo
+	procurement *pgProcurementRepo
 	outbox      *pgOutboxRepo
 }
 
@@ -109,6 +110,7 @@ func NewPostgresRegistryWithReplica(pool *pgxpool.Pool, replicas []*pgxpool.Pool
 		finance:     &pgFinanceRepo{router: router},
 		customers:   &pgCustomerRepo{router: router},
 		hrm:         &pgHRMRepo{router: router},
+		procurement: &pgProcurementRepo{router: router},
 		outbox:      &pgOutboxRepo{router: router},
 	}
 }
@@ -122,6 +124,7 @@ func (r *postgresRegistry) Billing() BillingRepository                          
 func (r *postgresRegistry) Finance() FinanceRepository                               { return r.finance }
 func (r *postgresRegistry) Customers() CustomerRepository                           { return r.customers }
 func (r *postgresRegistry) HRM() HRMRepository                                       { return r.hrm }
+func (r *postgresRegistry) Procurement() ProcurementRepository                       { return r.procurement }
 func (r *postgresRegistry) Outbox() OutboxRepository                                 { return r.outbox }
 func (r *postgresRegistry) Close() error {
 	r.router.masterPool.Close()
@@ -1691,5 +1694,287 @@ func toDomainPostgresAttendance(a postgres.Attendance) *Attendance {
 		CreatedBy:  a.CreatedBy,
 	}
 }
+
+// --- Procurement ---
+
+type pgProcurementRepo struct {
+	router *pgRouter
+}
+
+func (r *pgProcurementRepo) GetVendor(ctx context.Context, id string) (*Vendor, error) {
+	row, err := r.router.readQueries().GetVendor(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresVendor(row), nil
+}
+
+func (r *pgProcurementRepo) GetVendorByCode(ctx context.Context, code string) (*Vendor, error) {
+	row, err := r.router.readQueries().GetVendorByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresVendor(row), nil
+}
+
+func (r *pgProcurementRepo) ListVendors(ctx context.Context, limit, offset int32) ([]*Vendor, int64, error) {
+	total, err := r.router.readQueries().CountVendors(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListVendors(ctx, postgres.ListVendorsParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*Vendor, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresVendor(row)
+	}
+	return res, total, nil
+}
+
+func (r *pgProcurementRepo) CreateVendor(ctx context.Context, v *Vendor) error {
+	row, err := r.router.masterQueries.CreateVendor(ctx, postgres.CreateVendorParams{
+		ID:           v.ID,
+		Code:         v.Code,
+		Name:         v.Name,
+		ContactEmail: v.ContactEmail,
+		ContactPhone: v.ContactPhone,
+		PaymentTerms: v.PaymentTerms,
+		Status:       v.Status,
+		CreatedBy:    v.CreatedBy,
+		UpdatedBy:    v.UpdatedBy,
+	})
+	if err != nil {
+		return err
+	}
+	*v = *toDomainPostgresVendor(row)
+	return nil
+}
+
+func (r *pgProcurementRepo) GetPurchaseOrder(ctx context.Context, id string) (*PurchaseOrder, error) {
+	row, err := r.router.readQueries().GetPurchaseOrder(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	items, err := r.router.readQueries().ListPurchaseOrderItems(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	po := toDomainPostgresPurchaseOrder(row)
+	po.Items = make([]*PurchaseOrderItem, len(items))
+	for i, it := range items {
+		po.Items[i] = toDomainPostgresPurchaseOrderItem(it)
+	}
+	return po, nil
+}
+
+func (r *pgProcurementRepo) GetPurchaseOrderByNumber(ctx context.Context, poNumber string) (*PurchaseOrder, error) {
+	row, err := r.router.readQueries().GetPurchaseOrderByNumber(ctx, poNumber)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return r.GetPurchaseOrder(ctx, row.ID)
+}
+
+func (r *pgProcurementRepo) ListPurchaseOrders(ctx context.Context, vendorID, status string, limit, offset int32) ([]*PurchaseOrder, int64, error) {
+	total, err := r.router.readQueries().CountPurchaseOrders(ctx, postgres.CountPurchaseOrdersParams{
+		Column1: vendorID,
+		Column2: status,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListPurchaseOrders(ctx, postgres.ListPurchaseOrdersParams{
+		Column1: vendorID,
+		Column2: status,
+		Limit:   limit,
+		Offset:  offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*PurchaseOrder, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresPurchaseOrder(row)
+	}
+	return res, total, nil
+}
+
+func (r *pgProcurementRepo) CreatePurchaseOrder(ctx context.Context, po *PurchaseOrder, items []*PurchaseOrderItem) error {
+	tx, err := r.router.masterPool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	qtx := r.router.masterQueries.WithTx(tx)
+	row, err := qtx.CreatePurchaseOrder(ctx, postgres.CreatePurchaseOrderParams{
+		ID:          po.ID,
+		PoNumber:    po.PONumber,
+		VendorID:    po.VendorID,
+		TotalAmount: po.TotalAmount,
+		Status:      po.Status,
+		CreatedBy:   po.CreatedBy,
+		UpdatedBy:   po.UpdatedBy,
+	})
+	if err != nil {
+		return err
+	}
+
+	resItems := make([]*PurchaseOrderItem, len(items))
+	for i, it := range items {
+		itemRow, err := qtx.CreatePurchaseOrderItem(ctx, postgres.CreatePurchaseOrderItemParams{
+			ID:        it.ID,
+			PoID:      po.ID,
+			ItemID:    it.ItemID,
+			Quantity:  it.Quantity,
+			UnitPrice: it.UnitPrice,
+			Subtotal:  it.Subtotal,
+			CreatedBy: it.CreatedBy,
+		})
+		if err != nil {
+			return err
+		}
+		resItems[i] = toDomainPostgresPurchaseOrderItem(itemRow)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+
+	*po = *toDomainPostgresPurchaseOrder(row)
+	po.Items = resItems
+	return nil
+}
+
+func (r *pgProcurementRepo) UpdatePurchaseOrderStatus(ctx context.Context, id, status, updatedBy string) error {
+	_, err := r.router.masterQueries.UpdatePurchaseOrderStatus(ctx, postgres.UpdatePurchaseOrderStatusParams{
+		ID:        id,
+		Status:    status,
+		UpdatedBy: updatedBy,
+	})
+	return err
+}
+
+func (r *pgProcurementRepo) CreateGoodsReceipt(ctx context.Context, gr *GoodsReceipt) error {
+	row, err := r.router.masterQueries.CreateGoodsReceipt(ctx, postgres.CreateGoodsReceiptParams{
+		ID:             gr.ID,
+		PoID:           gr.POID,
+		WarehouseID:    gr.WarehouseID,
+		Quantity:       gr.Quantity,
+		Status:         gr.Status,
+		JournalEntryID: gr.JournalEntryID,
+		ReceivedBy:     gr.ReceivedBy,
+	})
+	if err != nil {
+		return err
+	}
+	*gr = *toDomainPostgresGoodsReceipt(row)
+	return nil
+}
+
+func (r *pgProcurementRepo) GetGoodsReceipt(ctx context.Context, id string) (*GoodsReceipt, error) {
+	row, err := r.router.readQueries().GetGoodsReceipt(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return toDomainPostgresGoodsReceipt(row), nil
+}
+
+func (r *pgProcurementRepo) ListGoodsReceipts(ctx context.Context, poID string, limit, offset int32) ([]*GoodsReceipt, int64, error) {
+	total, err := r.router.readQueries().CountGoodsReceipts(ctx, poID)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.router.readQueries().ListGoodsReceipts(ctx, postgres.ListGoodsReceiptsParams{
+		Column1: poID,
+		Limit:   limit,
+		Offset:  offset,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	res := make([]*GoodsReceipt, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainPostgresGoodsReceipt(row)
+	}
+	return res, total, nil
+}
+
+func toDomainPostgresVendor(v postgres.Vendor) *Vendor {
+	return &Vendor{
+		ID:           v.ID,
+		Code:         v.Code,
+		Name:         v.Name,
+		ContactEmail: v.ContactEmail,
+		ContactPhone: v.ContactPhone,
+		PaymentTerms: v.PaymentTerms,
+		Status:       v.Status,
+		CreatedAt:    v.CreatedAt.Time,
+		CreatedBy:    v.CreatedBy,
+		UpdatedAt:    v.UpdatedAt.Time,
+		UpdatedBy:    v.UpdatedBy,
+	}
+}
+
+func toDomainPostgresPurchaseOrder(po postgres.PurchaseOrder) *PurchaseOrder {
+	return &PurchaseOrder{
+		ID:          po.ID,
+		PONumber:    po.PoNumber,
+		VendorID:    po.VendorID,
+		TotalAmount: po.TotalAmount,
+		Status:      po.Status,
+		CreatedAt:   po.CreatedAt.Time,
+		CreatedBy:   po.CreatedBy,
+		UpdatedAt:   po.UpdatedAt.Time,
+		UpdatedBy:   po.UpdatedBy,
+	}
+}
+
+func toDomainPostgresPurchaseOrderItem(it postgres.PurchaseOrderItem) *PurchaseOrderItem {
+	return &PurchaseOrderItem{
+		ID:        it.ID,
+		POID:      it.PoID,
+		ItemID:    it.ItemID,
+		Quantity:  it.Quantity,
+		UnitPrice: it.UnitPrice,
+		Subtotal:  it.Subtotal,
+		CreatedAt: it.CreatedAt.Time,
+		CreatedBy: it.CreatedBy,
+	}
+}
+
+func toDomainPostgresGoodsReceipt(gr postgres.GoodsReceipt) *GoodsReceipt {
+	return &GoodsReceipt{
+		ID:             gr.ID,
+		POID:           gr.PoID,
+		WarehouseID:    gr.WarehouseID,
+		Quantity:       gr.Quantity,
+		Status:         gr.Status,
+		JournalEntryID: gr.JournalEntryID,
+		ReceivedAt:     gr.ReceivedAt.Time,
+		ReceivedBy:     gr.ReceivedBy,
+	}
+}
+
 
 

@@ -16,6 +16,8 @@ import (
 	"grove/kitex_gen/inventory/v1/inventoryservice"
 	orderv1 "grove/kitex_gen/order/v1"
 	"grove/kitex_gen/order/v1/orderservice"
+	procurementv1 "grove/kitex_gen/procurement/v1"
+	"grove/kitex_gen/procurement/v1/procurementservice"
 	productv1 "grove/kitex_gen/product/v1"
 	"grove/kitex_gen/product/v1/productservice"
 )
@@ -95,6 +97,20 @@ type HRMBridge interface {
 	ListAttendances(ctx context.Context, req *hrmv1.ListAttendancesRequest) (*hrmv1.ListAttendancesResponse, error)
 }
 
+// ProcurementBridge abstracts in-memory vs Kitex RPC calls for procurement/purchasing domain.
+type ProcurementBridge interface {
+	CreateVendor(ctx context.Context, req *procurementv1.CreateVendorRequest) (*procurementv1.CreateVendorResponse, error)
+	ListVendors(ctx context.Context, req *procurementv1.ListVendorsRequest) (*procurementv1.ListVendorsResponse, error)
+	GetVendor(ctx context.Context, req *procurementv1.GetVendorRequest) (*procurementv1.GetVendorResponse, error)
+
+	CreatePurchaseOrder(ctx context.Context, req *procurementv1.CreatePurchaseOrderRequest) (*procurementv1.CreatePurchaseOrderResponse, error)
+	ListPurchaseOrders(ctx context.Context, req *procurementv1.ListPurchaseOrdersRequest) (*procurementv1.ListPurchaseOrdersResponse, error)
+	GetPurchaseOrder(ctx context.Context, req *procurementv1.GetPurchaseOrderRequest) (*procurementv1.GetPurchaseOrderResponse, error)
+	ApprovePurchaseOrder(ctx context.Context, req *procurementv1.ApprovePurchaseOrderRequest) (*procurementv1.ApprovePurchaseOrderResponse, error)
+
+	ReceiveGoods(ctx context.Context, req *procurementv1.ReceiveGoodsRequest) (*procurementv1.ReceiveGoodsResponse, error)
+}
+
 // BridgeRegistry aggregates all service bridges for the API Gateway and consumers.
 type BridgeRegistry interface {
 	Product() ProductBridge
@@ -103,6 +119,7 @@ type BridgeRegistry interface {
 	Billing() BillingBridge
 	Customer() CustomerBridge
 	HRM() HRMBridge
+	Procurement() ProcurementBridge
 	Mode() string
 }
 
@@ -110,47 +127,52 @@ type Config struct {
 	Mode string // "monolith" or "microservice"
 
 	// Local services for Monolith in-memory (0ms) calls
-	LocalProduct   productv1.ProductService
-	LocalInventory inventoryv1.InventoryService
-	LocalOrder     orderv1.OrderService
-	LocalBilling   billingv1.BillingService
-	LocalCustomer  customerv1.CustomerService
-	LocalHRM       hrmv1.HRMService
+	LocalProduct     productv1.ProductService
+	LocalInventory   inventoryv1.InventoryService
+	LocalOrder       orderv1.OrderService
+	LocalBilling     billingv1.BillingService
+	LocalCustomer    customerv1.CustomerService
+	LocalHRM         hrmv1.HRMService
+	LocalProcurement procurementv1.ProcurementService
 
 	// Remote endpoints for Microservice distributed Kitex calls
-	ProductAddr   string
-	InventoryAddr string
-	OrderAddr     string
-	BillingAddr   string
-	CustomerAddr  string
-	HRMAddr       string
+	ProductAddr     string
+	InventoryAddr   string
+	OrderAddr       string
+	BillingAddr     string
+	CustomerAddr    string
+	HRMAddr         string
+	ProcurementAddr string
 
 	// Client options allowing custom IPC transport (UDS, shmipc) or middleware
-	ProductClientOpts   []client.Option
-	InventoryClientOpts []client.Option
-	OrderClientOpts     []client.Option
-	BillingClientOpts   []client.Option
-	CustomerClientOpts  []client.Option
-	HRMClientOpts       []client.Option
+	ProductClientOpts     []client.Option
+	InventoryClientOpts   []client.Option
+	OrderClientOpts       []client.Option
+	BillingClientOpts     []client.Option
+	CustomerClientOpts    []client.Option
+	HRMClientOpts         []client.Option
+	ProcurementClientOpts []client.Option
 }
 
 type bridgeRegistry struct {
-	mode      string
-	product   ProductBridge
-	inventory InventoryBridge
-	order     OrderBridge
-	billing   BillingBridge
-	customer  CustomerBridge
-	hrm       HRMBridge
+	mode        string
+	product     ProductBridge
+	inventory   InventoryBridge
+	order       OrderBridge
+	billing     BillingBridge
+	customer    CustomerBridge
+	hrm         HRMBridge
+	procurement ProcurementBridge
 }
 
-func (b *bridgeRegistry) Product() ProductBridge     { return b.product }
-func (b *bridgeRegistry) Inventory() InventoryBridge { return b.inventory }
-func (b *bridgeRegistry) Order() OrderBridge         { return b.order }
-func (b *bridgeRegistry) Billing() BillingBridge     { return b.billing }
-func (b *bridgeRegistry) Customer() CustomerBridge   { return b.customer }
-func (b *bridgeRegistry) HRM() HRMBridge             { return b.hrm }
-func (b *bridgeRegistry) Mode() string               { return b.mode }
+func (b *bridgeRegistry) Product() ProductBridge         { return b.product }
+func (b *bridgeRegistry) Inventory() InventoryBridge     { return b.inventory }
+func (b *bridgeRegistry) Order() OrderBridge             { return b.order }
+func (b *bridgeRegistry) Billing() BillingBridge         { return b.billing }
+func (b *bridgeRegistry) Customer() CustomerBridge       { return b.customer }
+func (b *bridgeRegistry) HRM() HRMBridge                 { return b.hrm }
+func (b *bridgeRegistry) Procurement() ProcurementBridge { return b.procurement }
+func (b *bridgeRegistry) Mode() string                   { return b.mode }
 
 // NewBridge creates a new BridgeRegistry switching seamlessly between local in-memory and remote Kitex RPC.
 func NewBridge(cfg Config) (BridgeRegistry, error) {
@@ -179,6 +201,9 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 		}
 		if cfg.LocalHRM != nil {
 			reg.hrm = &localHRMBridge{svc: cfg.LocalHRM}
+		}
+		if cfg.LocalProcurement != nil {
+			reg.procurement = &localProcurementBridge{svc: cfg.LocalProcurement}
 		}
 		return reg, nil
 	}
@@ -236,6 +261,15 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 			return nil, fmt.Errorf("failed to create remote hrm client: %w", err)
 		}
 		reg.hrm = &remoteHRMBridge{cli: cli}
+	}
+
+	if cfg.ProcurementAddr != "" {
+		opts := append([]client.Option{client.WithHostPorts(cfg.ProcurementAddr)}, cfg.ProcurementClientOpts...)
+		cli, err := procurementservice.NewClient("procurement-service", opts...)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create remote procurement client: %w", err)
+		}
+		reg.procurement = &remoteProcurementBridge{cli: cli}
 	}
 
 	return reg, nil
@@ -547,5 +581,62 @@ func (b *remoteHRMBridge) RecordAttendance(ctx context.Context, req *hrmv1.Recor
 func (b *remoteHRMBridge) ListAttendances(ctx context.Context, req *hrmv1.ListAttendancesRequest) (*hrmv1.ListAttendancesResponse, error) {
 	return b.cli.ListAttendances(ctx, req)
 }
+
+// --- Procurement Bridge Implementations ---
+
+type localProcurementBridge struct{ svc procurementv1.ProcurementService }
+
+func (b *localProcurementBridge) CreateVendor(ctx context.Context, req *procurementv1.CreateVendorRequest) (*procurementv1.CreateVendorResponse, error) {
+	return b.svc.CreateVendor(ctx, req)
+}
+func (b *localProcurementBridge) ListVendors(ctx context.Context, req *procurementv1.ListVendorsRequest) (*procurementv1.ListVendorsResponse, error) {
+	return b.svc.ListVendors(ctx, req)
+}
+func (b *localProcurementBridge) GetVendor(ctx context.Context, req *procurementv1.GetVendorRequest) (*procurementv1.GetVendorResponse, error) {
+	return b.svc.GetVendor(ctx, req)
+}
+func (b *localProcurementBridge) CreatePurchaseOrder(ctx context.Context, req *procurementv1.CreatePurchaseOrderRequest) (*procurementv1.CreatePurchaseOrderResponse, error) {
+	return b.svc.CreatePurchaseOrder(ctx, req)
+}
+func (b *localProcurementBridge) ListPurchaseOrders(ctx context.Context, req *procurementv1.ListPurchaseOrdersRequest) (*procurementv1.ListPurchaseOrdersResponse, error) {
+	return b.svc.ListPurchaseOrders(ctx, req)
+}
+func (b *localProcurementBridge) GetPurchaseOrder(ctx context.Context, req *procurementv1.GetPurchaseOrderRequest) (*procurementv1.GetPurchaseOrderResponse, error) {
+	return b.svc.GetPurchaseOrder(ctx, req)
+}
+func (b *localProcurementBridge) ApprovePurchaseOrder(ctx context.Context, req *procurementv1.ApprovePurchaseOrderRequest) (*procurementv1.ApprovePurchaseOrderResponse, error) {
+	return b.svc.ApprovePurchaseOrder(ctx, req)
+}
+func (b *localProcurementBridge) ReceiveGoods(ctx context.Context, req *procurementv1.ReceiveGoodsRequest) (*procurementv1.ReceiveGoodsResponse, error) {
+	return b.svc.ReceiveGoods(ctx, req)
+}
+
+type remoteProcurementBridge struct{ cli procurementservice.Client }
+
+func (b *remoteProcurementBridge) CreateVendor(ctx context.Context, req *procurementv1.CreateVendorRequest) (*procurementv1.CreateVendorResponse, error) {
+	return b.cli.CreateVendor(ctx, req)
+}
+func (b *remoteProcurementBridge) ListVendors(ctx context.Context, req *procurementv1.ListVendorsRequest) (*procurementv1.ListVendorsResponse, error) {
+	return b.cli.ListVendors(ctx, req)
+}
+func (b *remoteProcurementBridge) GetVendor(ctx context.Context, req *procurementv1.GetVendorRequest) (*procurementv1.GetVendorResponse, error) {
+	return b.cli.GetVendor(ctx, req)
+}
+func (b *remoteProcurementBridge) CreatePurchaseOrder(ctx context.Context, req *procurementv1.CreatePurchaseOrderRequest) (*procurementv1.CreatePurchaseOrderResponse, error) {
+	return b.cli.CreatePurchaseOrder(ctx, req)
+}
+func (b *remoteProcurementBridge) ListPurchaseOrders(ctx context.Context, req *procurementv1.ListPurchaseOrdersRequest) (*procurementv1.ListPurchaseOrdersResponse, error) {
+	return b.cli.ListPurchaseOrders(ctx, req)
+}
+func (b *remoteProcurementBridge) GetPurchaseOrder(ctx context.Context, req *procurementv1.GetPurchaseOrderRequest) (*procurementv1.GetPurchaseOrderResponse, error) {
+	return b.cli.GetPurchaseOrder(ctx, req)
+}
+func (b *remoteProcurementBridge) ApprovePurchaseOrder(ctx context.Context, req *procurementv1.ApprovePurchaseOrderRequest) (*procurementv1.ApprovePurchaseOrderResponse, error) {
+	return b.cli.ApprovePurchaseOrder(ctx, req)
+}
+func (b *remoteProcurementBridge) ReceiveGoods(ctx context.Context, req *procurementv1.ReceiveGoodsRequest) (*procurementv1.ReceiveGoodsResponse, error) {
+	return b.cli.ReceiveGoods(ctx, req)
+}
+
 
 

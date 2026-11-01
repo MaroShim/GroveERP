@@ -94,6 +94,17 @@ type ExpenseClaim struct {
 	UpdatedBy      string    `json:"updated_by"`
 }
 
+type GoodsReceipt struct {
+	ID             string    `json:"id"`
+	PoID           string    `json:"po_id"`
+	WarehouseID    string    `json:"warehouse_id"`
+	Quantity       int32     `json:"quantity"`
+	Status         string    `json:"status"`
+	JournalEntryID string    `json:"journal_entry_id"`
+	ReceivedAt     time.Time `json:"received_at"`
+	ReceivedBy     string    `json:"received_by"`
+}
+
 type Inventory struct {
 	ItemID               string    `json:"item_id"`
 	Quantity             int32     `json:"quantity"`
@@ -218,6 +229,43 @@ type PaymentReceipt struct {
 	CreatedBy      string    `json:"created_by"`
 	UpdatedAt      time.Time `json:"updated_at"`
 	UpdatedBy      string    `json:"updated_by"`
+}
+
+type PurchaseOrder struct {
+	ID          string    `json:"id"`
+	PoNumber    string    `json:"po_number"`
+	VendorID    string    `json:"vendor_id"`
+	TotalAmount int64     `json:"total_amount"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+	CreatedBy   string    `json:"created_by"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	UpdatedBy   string    `json:"updated_by"`
+}
+
+type PurchaseOrderItem struct {
+	ID        string    `json:"id"`
+	PoID      string    `json:"po_id"`
+	ItemID    string    `json:"item_id"`
+	Quantity  int32     `json:"quantity"`
+	UnitPrice int64     `json:"unit_price"`
+	Subtotal  int64     `json:"subtotal"`
+	CreatedAt time.Time `json:"created_at"`
+	CreatedBy string    `json:"created_by"`
+}
+
+type Vendor struct {
+	ID           string    `json:"id"`
+	Code         string    `json:"code"`
+	Name         string    `json:"name"`
+	ContactEmail string    `json:"contact_email"`
+	ContactPhone string    `json:"contact_phone"`
+	PaymentTerms string    `json:"payment_terms"`
+	Status       string    `json:"status"`
+	CreatedAt    time.Time `json:"created_at"`
+	CreatedBy    string    `json:"created_by"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	UpdatedBy    string    `json:"updated_by"`
 }
 
 type VendorPayment struct {
