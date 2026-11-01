@@ -108,6 +108,7 @@
 - [x] `internal/l10n/kr/coa.go`: 대한민국 기업회계기준(K-GAAP/K-IFRS) 4자리 표준 계정과목 마스터 템플릿 (1001 현금 ~ 8xxx 판관비)
 - [x] `internal/l10n/kr/payroll.go`: 4대 보험(국민연금 4.5%, 건강보험 3.545%, 장기요양 12.95%, 고용보험 0.9%) 및 식대 비과세(20만원), 근로소득 간이세액 산출기
 - [x] 단위 테스트 작성 및 3단계 파이프라인(빌드 ➔ Hermetic/Race 테스트 ➔ 커밋) 검증 통과 (100% PASS, 0 data races)
+- [x] 도큐멘테이션: `doc/FISCAL_LOCALIZATION_AND_KOREA_TAX.ko.md` 상세 명세 작성 (국가별 모듈별 아키텍처, K-GAAP 계정과목 매핑, 부가세 엔진 및 4대보험 급여 공제 산식)
 
 ---
 

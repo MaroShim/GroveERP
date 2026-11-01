@@ -207,6 +207,7 @@ Comprehensive architecture specifications, standards, and playbooks are availabl
 - [Dual Database Parity & Multi-Engine SQL](doc/DUAL_DATABASE_PARITY.md): PostgreSQL/MariaDB runtime switching, sqlc multi-engine, and dialect nuances.
 - [Performance & Latency Benchmark](doc/BENCHMARK.md): End-to-end transactional latency measurements and benchmark reproduction guide.
 - [Troubleshooting Playbook](doc/TROUBLESHOOTING.md): Actionable remediation playbooks for common operational failures.
+- [Fiscal Localization & Korea Tax Specification](doc/FISCAL_LOCALIZATION_AND_KOREA_TAX.ko.md): Country-First fiscal localization framework, VAT calculation, 4-insurance payroll rules, and Modulus-10 BNO checksum.
 - [Hybrid Bridge Architecture](doc/HYBRID_BRIDGE_ARCHITECTURE.ko.md): 0ms in-memory method dispatch vs Kitex Netpoll RPC deep-dive.
 - [Procurement & Purchasing Specification](doc/MODULE_PROCUREMENT_AND_PURCHASING.ko.md): Vendor master, PO issuing, and 3-way matching AP journal.
 - [Payroll & Compensation Specification](doc/MODULE_PAYROLL_AND_COMPENSATION.ko.md): Salary structures, monthly payroll runs, and balanced H2R journal settlement.

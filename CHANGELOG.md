@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
-- **Fiscal Localization Engine & Korea Regulatory Compliance Package (`internal/l10n`, `internal/l10n/kr`, `notes/GROVE_L10N_KOREA_PLAN.ko.md`)**:
+- **Fiscal Localization Engine & Korea Regulatory Compliance Package (`internal/l10n`, `internal/l10n/kr`, `doc/FISCAL_LOCALIZATION_AND_KOREA_TAX.ko.md`, `notes/GROVE_L10N_KOREA_PLAN.ko.md`)**:
   - Implemented Country-First fiscal localization framework (`internal/l10n`) decoupling national tax and payroll rules from core accounting engines via clean Go strategy interfaces.
   - Implemented Korean National Tax Service 10-digit Business Registration Number (사업자등록번호) weighted Modulus-10 checksum validator (`internal/l10n/kr/bno.go`) with zero-allocation performance.
   - Implemented Value-Added Tax Act engine (`internal/l10n/kr/tax.go`) supporting 10% standard VAT, zero-rate exports, exemptions, and non-deductible input taxes mapped to statutory output VAT (`2550`) and input VAT (`2560`) accounts.
