@@ -163,25 +163,31 @@
 - [ ] 멀티 데이터센터 Nomad Job HCL 파일 및 트래픽 로드밸런싱 검증
 - [ ] 마이크로서비스 모드 무중단 롤링 배포(Rolling Update) 시나리오 점검
 
-### [ ] 4.4 v1.0.0 공식 릴리즈 태깅 및 CHANGELOG 마감
+### [ ] 4.4 초경량 테넌트 프로비저닝 & 플릿 관리 (`grove fleet`)
+- [ ] `1 고객사 = 1 전용 Grove 인스턴스 (Dedicated Instance per Tenant)` 아키텍처: 단일 프로세스 내 멀티테넌시 배제(KISS 및 데이터 누출 원천 차단)
+- [ ] `grove fleet new --tenant=<name>`: 고객사별 전용 LionSQL/PostgreSQL DB 자동 프로비저닝, goose DDL 마이그레이션 실행, 전용 포트/소켓 할당, Nomad 잡 디스패치 원클릭 자동화
+- [ ] 전용 인스턴스별 리소스(CPU/메모리) 실시간 사용량 및 `/livez` 헬스 상태를 한눈에 관제하는 경량 플릿 매니저 CLI (`grove fleet status`, `grove fleet list`)
+- [ ] 전용 인스턴스별 원클릭 원자적 백업 및 롤백 스냅샷 파이프라인 연계 (`grove fleet snapshot --tenant=<name>`)
+
+### [ ] 4.5 v1.0.0 공식 릴리즈 태깅 및 CHANGELOG 마감
 - [ ] `CHANGELOG.md` 전면 업데이트 및 SemVer v1.0.0 태그 릴리즈
 
 
 ---
 
-## Priority 4. 대규모 트래픽 확장 백로그 (Future Scale-Out)
+## Priority 5. 대규모 트래픽 확장 백로그 (Future Scale-Out)
 
-### [ ] 4.1 초고속 핫딜 재고 선점 엔진 (Valkey Lua Atomic `DECRBY`)
+### [ ] 5.1 초고속 핫딜 재고 선점 엔진 (Valkey Lua Atomic `DECRBY`)
 - [ ] 단일 품목 극한 경합 시 분산 락 대기 해소를 위한 Valkey Lua 원자적 검사·차감 스크립트 구현 (~10,000 TPS)
 - [ ] 선점 성공 분을 비동기 Outbox 큐로 이관하여 RDBMS `inventory` 실원장에 일괄 반영
 
-### [ ] 4.2 초저지연 Outbox 푸시 파이프라인 (PostgreSQL `LISTEN / NOTIFY`)
+### [ ] 5.2 초저지연 Outbox 푸시 파이프라인 (PostgreSQL `LISTEN / NOTIFY`)
 - [ ] `outbox_events` 삽입 시 `pg_notify('outbox_channel', id)` 트리거 및 `LISTEN` 커넥션 결합으로 폴링 대기 제거
 
-### [ ] 4.3 대규모 원장/주문 파티셔닝 검토
+### [ ] 5.3 대규모 원장/주문 파티셔닝 검토
 - [ ] `orders` 및 `outbox_events` 테이블의 월별/연도별 Range 파티셔닝 DDL 검토
 
-### [-] 4.4 PocketBase 외부 의존 제거 및 내장 Auth 통합 (Postponed)
+### [-] 5.4 PocketBase 외부 의존 제거 및 내장 Auth 통합 (Postponed)
 - **보류 사유**: GEMINI.md Rule 1(PocketBase 격리 IdP 원칙)에 따라 인증 DB와 ERP 비즈니스 DB의 물리적 격리를 유지하기 위해 현행 구조 유지.
 
 ---
