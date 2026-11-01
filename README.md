@@ -1,6 +1,6 @@
 # GroveERP
 
-> **Website**: [groveerp.com](https://groveerp.com)  
+> **Website**: [groveerp.com](https://groveerp.com) | **GitHub**: [github.com/MaroShim/GroveERP](https://github.com/MaroShim/GroveERP)  
 > **Motto**: Grow services together  
 > **Core Philosophy**: Develop as a Monolith, Deploy as Microservices (Hybrid Bridge Pattern)
 

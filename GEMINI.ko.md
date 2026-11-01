@@ -1,6 +1,6 @@
 # GroveERP Ground Rules & Engineering Guidelines (`GEMINI.ko.md`)
 
-> **Website**: [groveerp.com](https://groveerp.com)  
+> **Website**: [groveerp.com](https://groveerp.com) | **GitHub**: [github.com/MaroShim/GroveERP](https://github.com/MaroShim/GroveERP)  
 > **Project Motto**: Grow services together  
 > **Core Architecture**: Cloud-Native Hybrid Microservice Platform in Go  
 > **Guiding Principle**: Radical KISS, Deletion-First & High-Throughput Engineering (Inherited from SQLion & MS2)
