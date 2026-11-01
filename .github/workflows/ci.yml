@@ -1,4 +1,4 @@
-name: Grove CI/CD Pipeline
+name: GroveERP CI/CD Pipeline
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
           check-latest: true
           cache: true
 
-      - name: Build Grove Binary (Step 1: Compile)
+      - name: Build GroveERP Binary (Step 1: Compile)
         run: |
           go build -buildvcs=false -v -o bin/grove ./cmd/grove
 
