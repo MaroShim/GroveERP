@@ -4,6 +4,7 @@
 > - [`notes/GROVE_V1_TARGET_STATE.ko.md`](notes/GROVE_V1_TARGET_STATE.ko.md) (Grove v1.0 완성 시점의 기대 결과 및 플랫폼 위상)
 > - [`notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md) (자급자족 모듈 & 한 기계/다른 기계 무수정 전환)
 > - [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md) (ERP 도메인 모듈 클린룸 확장 계획)
+> - [`notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md`](notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md) (차세대 기술 혁신 및 엔지니어링 10대 로드맵)
 > - [`ROADMAP.md`](ROADMAP.md) (상위 전략 로드맵)
 >
 > **엔지니어링 원칙**: Radical KISS, Deletion-First, 100% Hermetic Test Pass (`grove test --hermetic` & `go test -race ./...`)
@@ -189,6 +190,33 @@
 
 ### [-] 5.4 PocketBase 외부 의존 제거 및 내장 Auth 통합 (Postponed)
 - **보류 사유**: GEMINI.md Rule 1(PocketBase 격리 IdP 원칙)에 따라 인증 DB와 ERP 비즈니스 DB의 물리적 격리를 유지하기 위해 현행 구조 유지.
+
+---
+
+## Priority 6. 차세대 기술 혁신 및 플랫폼 고도화 (Technical Innovations & Advanced Platform)
+
+> 상세 설계 및 전체 10대 혁신안: [`notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md`](notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md)
+
+### [ ] 6.1 WASM (WebAssembly) 임베디드 샌드박스 플러그인 엔진 (`wazero`)
+- [ ] CGO 없는 순수 Go WASM 런타임(`tetratelabs/wazero`) 내장 및 메모리 안전 샌드박스 환경 구축
+- [ ] Rust/TinyGo로 컴파일된 `.wasm` 바이너리를 런타임에 동적 로드하여 커스텀 비즈니스 규칙 및 데이터 변환 파이프라인 마이크로초 단위 실행
+
+### [ ] 6.2 PostgreSQL / LionSQL WAL 직접 복제(CDC) 네이티브 스트리밍 엔진 (`pglogrepl`)
+- [ ] PostgreSQL 및 LionSQL의 WAL(Write-Ahead Log) 논리적 복제 스트림을 Go 바이너리가 직접 구독
+- [ ] Outbox 테이블 주기적 RDBMS 폴링 지연을 완전히 제거하고, 트랜잭션 DB 커밋과 동시에 0ms NATS JetStream 발행 달성
+
+### [ ] 6.3 Apache Arrow & Parquet 임베디드 OLAP 쿼리 가속기 (DuckDB 연동 아키텍처)
+- [ ] OLTP 운영 DB 부하 방지를 위해 원장/이벤트 데이터를 로컬/오브젝트 스토리지에 컬럼형 Parquet 포맷으로 비동기 스트리밍 압축 저장
+- [ ] 아키텍처 트레이드오프 검토: Grove 측 직접 DuckDB/Parquet 임베디드 vs LionSQL 엔진 레벨 DuckDB/Arrow 직접 연동
+- [ ] SIMD 벡터 가속을 통한 대규모 분석/집계 쿼리 수십 밀리초 처리
+
+### [ ] 6.4 로컬 크래시 안전 WAL 및 오프라인-퍼스트(Offline-First) 섀도우 엔진
+- [ ] 네트워크 단절 상황에서도 엣지/로컬 노드에서 트랜잭션을 디스크 단일 파일 WAL에 선 커밋하는 오프라인 영속화
+- [ ] 중앙 클라우드 네트워크 복구 시 타임스탬프 기반 양방향 무손실 원자적 동기화 및 충돌 해소
+
+### [ ] 6.5 런타임 제로 다운타임 핫 리로드(Hot-Reload) & 동적 피처 플래그 엔진
+- [ ] `fsnotify` 및 Consul KV Watch를 결합한 `sync/atomic.Pointer[Config]` 불변 설정 원자적 교체 메커니즘
+- [ ] 프로세스 재시작 없이 런타임에 로그 레벨, DB 풀 크기, 서킷 브레이커 임계치, 특정 모듈 활성화 즉시 반영 (0ms 지연)
 
 ---
 
