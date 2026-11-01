@@ -29,6 +29,8 @@ import (
 	"grove/internal/event"
 	"grove/internal/hermetic"
 	"grove/internal/ipc"
+	_ "grove/internal/l10n/kr"
+	_ "grove/internal/l10n/us"
 	"grove/internal/module"
 	"grove/internal/registry"
 	"grove/internal/scaffold"

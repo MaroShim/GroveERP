@@ -110,6 +110,15 @@
 - [x] 단위 테스트 작성 및 3단계 파이프라인(빌드 ➔ Hermetic/Race 테스트 ➔ 커밋) 검증 통과 (100% PASS, 0 data races)
 - [x] 도큐멘테이션: `doc/FISCAL_LOCALIZATION_AND_KOREA_TAX.ko.md` 상세 명세 작성 (국가별 모듈별 아키텍처, K-GAAP 계정과목 매핑, 부가세 엔진 및 4대보험 급여 공제 산식)
 
+### [x] 2.10 Phase 8.1: `l10n/us` 미국(US) 연방 기준 세무·회계 로컬라이제이션 패키지 — **[완료]**
+- [x] `internal/l10n/us/ein.go`: IRS 공식 9자리 EIN(Employer Identification Number) 캠퍼스 프리픽스 유효성 검증기
+- [x] `internal/l10n/us/tax.go`: 미국 Sales & Use Tax 엔진 (표준 6.25%, 리셀러 면세, 매입 사용세) 및 분개 라우팅 (`2200 Sales Tax Payable`, `1350 Prepaid Tax`)
+- [x] `internal/l10n/us/coa.go`: US-GAAP 4자리 표준 계정과목 마스터 템플릿 (1000 Cash ~ 6300 Office Supplies)
+- [x] `internal/l10n/us/payroll.go`: FICA (Social Security 6.2% + Medicare 1.45% = 7.65%) 및 연방/주 소득세 산출기, 대차평형 보증
+- [x] `internal/l10n/us/provider.go`: `USProvider` 자동 등록 및 글로벌 레지스트리 룩업 연동
+- [x] 단위 테스트 (`ein_test.go`, `tax_test.go`, `coa_test.go`, `payroll_test.go`, `l10n_test.go`) 작성 및 3단계 파이프라인 검증 통과 (100% PASS, 0 data races)
+- [x] 도큐멘테이션: `doc/FISCAL_LOCALIZATION_US_TAX.ko.md` 상세 명세 작성
+
 ---
 
 ## Priority 3. 벤치마크 편의성 및 런타임 / IPC 튜닝 (Performance & Ops)

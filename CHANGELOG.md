@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Fiscal Localization Engine & US Federal Regulatory Compliance Package (`internal/l10n/us`, `doc/FISCAL_LOCALIZATION_US_TAX.ko.md`, `notes/GROVE_L10N_US_PLAN.ko.md`)**:
+  - Implemented US Federal & State fiscal compliance package (`internal/l10n/us`) verifying the pluggable multi-national architecture of `internal/l10n`.
+  - Implemented IRS 9-digit Employer Identification Number (EIN) validator (`internal/l10n/us/ein.go`) with official IRS campus prefix lookup tables, zero allocations, and formatting normalization (`XX-XXXXXXX`).
+  - Implemented US Sales & Use Tax engine (`internal/l10n/us/tax.go`) supporting 6.25% standard sales tax, resale certificate/interstate zero rate, food/healthcare exemptions, and non-deductible use tax mapped to `2200 Sales Tax Payable` and `1350 Prepaid Sales & Use Tax`.
+  - Standardized 4-digit US-GAAP Chart of Accounts master (`internal/l10n/us/coa.go`) spanning 1000s Assets, 2000s Liabilities, 3000s Equity, 4000s Revenue, 5000s COGS, and 6000s OPEX/SG&A.
+  - Implemented US payroll deduction rules (`internal/l10n/us/payroll.go`) modeling FICA (Social Security 6.2% + Medicare 1.45% = 7.65%), Section 132/125 pre-tax transit ($315) and meal ($250) allowances, IRS Pub 15-T percentage method Federal Income Tax, and 4.5% State Income Tax with 100% balanced net pay invariants.
+  - Validated 100% test pass across real Fortune 500 enterprise EINs (Google, Apple, Microsoft, Amazon, IBM, Tesla, Meta), sales tax edge cases, and multi-country registry lookups (`l10n.Get("KR")` and `l10n.Get("US")`).
 - **Fiscal Localization Engine & Korea Regulatory Compliance Package (`internal/l10n`, `internal/l10n/kr`, `doc/FISCAL_LOCALIZATION_AND_KOREA_TAX.ko.md`, `notes/GROVE_L10N_KOREA_PLAN.ko.md`)**:
   - Implemented Country-First fiscal localization framework (`internal/l10n`) decoupling national tax and payroll rules from core accounting engines via clean Go strategy interfaces.
   - Implemented Korean National Tax Service 10-digit Business Registration Number (사업자등록번호) weighted Modulus-10 checksum validator (`internal/l10n/kr/bno.go`) with zero-allocation performance.
