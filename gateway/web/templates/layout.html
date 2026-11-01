@@ -69,12 +69,37 @@
         }
 
         body {
+            position: relative;
             background-color: var(--bg-canvas);
             color: var(--text-main);
             font-family: var(--font-mono);
             font-size: 13px;
             line-height: 1.5;
             padding: 16px;
+            min-height: 100vh;
+        }
+
+        /* Ambient Pale Green Misty Forest (Grove) Background */
+        body::before {
+            content: "";
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            z-index: -1;
+            pointer-events: none;
+            background-image: 
+                radial-gradient(ellipse at 50% 15%, rgba(46, 125, 89, 0.16), transparent 75%),
+                url('/static/grove_bg.jpg');
+            background-size: cover;
+            background-position: center top;
+            background-repeat: no-repeat;
+            opacity: 0.14;
+            filter: saturate(0.85);
+            transition: opacity 0.3s ease;
+        }
+
+        [data-theme="light"] body::before {
+            opacity: 0.10;
+            filter: saturate(0.70) brightness(1.05);
         }
 
         /* Borland Retro-Engineering Header & Box Frame */

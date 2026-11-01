@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Grove Ambient Misty Forest Background & Embedded Static Asset Pipeline (`gateway/web`, `gateway/router`, `gateway/web/templates/layout.html`)**:
+  - Embedded high-resolution misty evergreen forest wallpaper (`/static/grove_bg.jpg`) in single binary via `//go:embed templates/* static/*`.
+  - Added ultra-fast static file serving endpoint `GET /static/:file` with content-type resolution and aggressive HTTP caching headers.
+  - Implemented low-opacity atmospheric forest silhouette layer in `layout.html` with radial green gradient overlay, maintaining 100% opaque, high-contrast data panels in both dark and light modes.
 - **Core Architecture & Domain Module Specifications (`doc/`, `CONTRIBUTING.md`)**:
   - Authored comprehensive Procurement specification (`doc/MODULE_PROCUREMENT_AND_PURCHASING.ko.md`) detailing Vendor master, PO issuing, goods receipt 3-way matching, and automated AP journal entry.
   - Authored Payroll specification (`doc/MODULE_PAYROLL_AND_COMPENSATION.ko.md`) detailing salary structure contracts, monthly payroll runs, legal deductions, and balanced H2R journal settlement.

@@ -10,16 +10,21 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 )
 
-//go:embed templates/*
-var templateFS embed.FS
+//go:embed templates/* static/*
+var webFS embed.FS
 
 // LoadTemplates parses all embedded HTML templates.
 func LoadTemplates() (*template.Template, error) {
-	tmpl, err := template.ParseFS(templateFS, "templates/*.html")
+	tmpl, err := template.ParseFS(webFS, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse embedded templates: %w", err)
 	}
 	return tmpl, nil
+}
+
+// GetStaticAsset returns the bytes of a static asset from embedded webFS.
+func GetStaticAsset(name string) ([]byte, error) {
+	return webFS.ReadFile("static/" + name)
 }
 
 // Render executes the named template safely into a buffer before writing to the Hertz response.

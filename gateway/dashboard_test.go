@@ -642,6 +642,18 @@ func TestWebDashboardE2E(t *testing.T) {
 	if !strings.Contains(body, "toggleGroveTheme") {
 		t.Errorf("expected theme toggle script in dashboard")
 	}
+	if !strings.Contains(body, "grove_bg.jpg") {
+		t.Errorf("expected atmospheric grove_bg.jpg in dashboard CSS background")
+	}
+
+	// 1.1 Verify Static Asset Serving (Rule 1: Embedded pure static binaries)
+	wStatic := ut.PerformRequest(h.Engine, "GET", "/static/grove_bg.jpg", nil)
+	if wStatic.Result().StatusCode() != http.StatusOK {
+		t.Fatalf("expected 200 from /static/grove_bg.jpg, got %d", wStatic.Result().StatusCode())
+	}
+	if ct := string(wStatic.Result().Header.ContentType()); !strings.Contains(ct, "image/jpeg") {
+		t.Errorf("expected Content-Type image/jpeg for grove_bg.jpg, got %s", ct)
+	}
 
 	// 2.1 GET /dashboard?tab=logistics (Full HTML view with logistics active)
 	wLogistics := ut.PerformRequest(h.Engine, "GET", "/dashboard?tab=logistics", nil)

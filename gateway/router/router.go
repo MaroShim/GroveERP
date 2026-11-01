@@ -3,12 +3,14 @@ package router
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 
 	"grove/gateway/handler"
 	"grove/gateway/middleware"
+	"grove/gateway/web"
 	"grove/internal/bridge"
 	"grove/internal/cache"
 	"grove/internal/event"
@@ -56,7 +58,35 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 	h.Use(middleware.RequestID())
 	h.Use(middleware.Tracer())
 	h.Use(middleware.ErrorHandler())
-	h.Use(middleware.AuthMiddleware(cfg.JWTSecret, "/livez", "/readyz", "/api/auth/", "/dashboard", "/swagger", "/"))
+	h.Use(middleware.AuthMiddleware(cfg.JWTSecret, "/livez", "/readyz", "/api/auth/", "/dashboard", "/swagger", "/static/", "/"))
+
+	// Static Assets (Rule 1: Embedded pure static binaries)
+	h.GET("/static/:file", func(_ context.Context, c *app.RequestContext) {
+		fileName := c.Param("file")
+		data, err := web.GetStaticAsset(fileName)
+		if err != nil {
+			c.SetStatusCode(http.StatusNotFound)
+			c.String(http.StatusNotFound, "404 Not Found")
+			return
+		}
+		switch {
+		case strings.HasSuffix(fileName, ".jpg"), strings.HasSuffix(fileName, ".jpeg"):
+			c.Header("Content-Type", "image/jpeg")
+		case strings.HasSuffix(fileName, ".png"):
+			c.Header("Content-Type", "image/png")
+		case strings.HasSuffix(fileName, ".webp"):
+			c.Header("Content-Type", "image/webp")
+		case strings.HasSuffix(fileName, ".svg"):
+			c.Header("Content-Type", "image/svg+xml")
+		case strings.HasSuffix(fileName, ".css"):
+			c.Header("Content-Type", "text/css")
+		default:
+			c.Header("Content-Type", "application/octet-stream")
+		}
+		c.Header("Cache-Control", "public, max-age=86400")
+		c.SetStatusCode(http.StatusOK)
+		c.Response.SetBody(data)
+	})
 
 	// Health Endpoints (Skeleton 3)
 	h.GET("/livez", handler.Livez)
