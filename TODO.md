@@ -1,4 +1,4 @@
-# Grove Task Backlog & Execution Roadmap (`TODO.md`)
+# GroveERP Task Backlog & Execution Roadmap (`TODO.md`)
 
 > **핵심 아키텍처 문서**:
 > - [`notes/GROVE_V1_TARGET_STATE.ko.md`](notes/GROVE_V1_TARGET_STATE.ko.md) (Grove v1.0 완성 시점의 기대 결과 및 플랫폼 위상)

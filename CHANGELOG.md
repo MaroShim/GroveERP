@@ -67,6 +67,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Load benchmark counts only confirmed order dispatches.
 
 ### Changed
+- **Branding, Official Domain, GitHub URL & License Attribution Standards (`README.md`, `LICENSE`, `NOTICE`, `GEMINI.md`, `GEMINI.ko.md`, `gateway/web/templates/layout.html`, `internal/i18n`, `cmd/grove/main.go`, `gateway/handler/swagger.go`)**:
+  - Rebranded platform name to **GroveERP** and linked official web domain `https://groveerp.com` across Web UI, i18n locales, OpenAPI Swagger UI, and CLI banners.
+  - Renamed official GitHub repository to `https://github.com/MaroShim/GroveERP`.
+  - Added canonical `NOTICE` file documenting copyright and licenses for core third-party open-source components (CloudWeGo, htmx, Uber Zap, NATS, pgx, rueidis, OpenTelemetry, ULID).
+  - Aligned `LICENSE` and `README.md` copyright statements with LionSQL institutional standards under `Copyright (c) 2024-2026 Maro Shim and GroveERP Authors. All rights reserved.` and GPL-3.0-or-later.
 - **OpenAPI 3.0 Specification & Swagger UI (`gateway/handler/swagger.go`, `gateway/swagger_test.go`)**:
   - Added `POST /api/orders/{id}/cancel` Saga compensation endpoint to OpenAPI 3.0 specification with `BearerAuth` security requirement, path parameters, cancellation reason payload, and HTTP 200/400/401/403/404 responses.
   - Updated `schemas.Order` with status enum values (`PENDING`, `CONFIRMED`, `CANCELLED`) and `updated_at` timestamp.

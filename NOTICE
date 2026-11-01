@@ -1,0 +1,56 @@
+GroveERP
+Copyright (c) 2024-2026 Maro Shim and GroveERP Authors. All rights reserved.
+Website: https://groveerp.com
+GitHub: https://github.com/MaroShim/GroveERP
+
+========================================================================
+Third-Party Software and Copyright Notices
+========================================================================
+
+1. Bytedance CloudWeGo Stack (Hertz, Kitex, Netpoll, Sonic)
+   - Description: High-performance HTTP/RPC networking engine and SIMD JSON encoder.
+   - Copyright: Copyright (c) 2021-2026 Bytedance Inc. All rights reserved.
+   - License: Apache License 2.0
+   - Source: https://github.com/cloudwego
+
+2. htmx
+   - Description: High-productivity, buildless reactive hypermedia web engine.
+   - Copyright: Copyright (c) 2020-2026 Big Sky Software LLC. All rights reserved.
+   - License: BSD 2-Clause License
+   - Source: https://github.com/bigskysoftware/htmx
+
+3. Uber Zap Logger
+   - Description: Structured, zero-allocation structured logging library.
+   - Copyright: Copyright (c) 2016-2026 Uber Technologies, Inc. All rights reserved.
+   - License: MIT License
+   - Source: https://github.com/uber-go/zap
+
+4. NATS Go Client & JetStream
+   - Description: High-performance messaging, event streaming, and persistent outbox engine.
+   - Copyright: Copyright (c) 2012-2026 Synadia Communications Inc. All rights reserved.
+   - License: Apache License 2.0
+   - Source: https://github.com/nats-io/nats.go
+
+5. pgx (PostgreSQL Driver & Toolkit)
+   - Description: Pure-Go PostgreSQL client library and connection pool.
+   - Copyright: Copyright (c) 2013-2026 Jack Christensen. All rights reserved.
+   - License: MIT License
+   - Source: https://github.com/jackc/pgx
+
+6. Rueidis (Valkey & Redis Client with L1 Client-Side Caching)
+   - Description: Auto-pipelining RESP3 client with in-memory CSC invalidation.
+   - Copyright: Copyright (c) 2021-2026 Rueian. All rights reserved.
+   - License: Apache License 2.0
+   - Source: https://github.com/redis/rueidis
+
+7. OpenTelemetry Go SDK
+   - Description: Distributed tracing and observability instrumentation.
+   - Copyright: Copyright (c) The OpenTelemetry Authors. All rights reserved.
+   - License: Apache License 2.0
+   - Source: https://github.com/open-telemetry/opentelemetry-go
+
+8. ULID
+   - Description: Universally Unique Lexicographically Sortable Identifier generator.
+   - Copyright: Copyright (c) 2016-2026 Peter Bourgon. All rights reserved.
+   - License: Apache License 2.0
+   - Source: https://github.com/oklog/ulid

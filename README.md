@@ -210,6 +210,22 @@ Comprehensive architecture specifications, standards, and playbooks are availabl
 
 ---
 
-## License
+## License & Copyright
 
-Grove is released under the [GNU General Public License v3.0](LICENSE) (GPL-3.0).
+### Copyright
+Copyright (c) 2024-2026 Maro Shim and GroveERP Authors. All rights reserved.
+
+### Open Source License
+GroveERP is free open-source software licensed under the **GNU General Public License v3 (GPL-3.0-or-later)**. See [LICENSE](LICENSE) for the full canonical license text.
+
+### Third-Party Software & Attribution
+GroveERP incorporates and builds upon high-performance open-source software under compatible permissive licenses:
+- **Bytedance CloudWeGo** (Hertz, Kitex, Netpoll, Sonic): Apache License 2.0
+- **htmx** (Big Sky Software): BSD 2-Clause License
+- **Uber Zap Logger**: MIT License
+- **NATS Go Client & JetStream** (Synadia Communications): Apache License 2.0
+- **pgx Toolkit** (Jack Christensen): MIT License
+- **Rueidis Client** (Rueian): Apache License 2.0
+- **OpenTelemetry Go SDK**: Apache License 2.0
+
+See [NOTICE](NOTICE) for the complete third-party copyright declarations and attribution details.
