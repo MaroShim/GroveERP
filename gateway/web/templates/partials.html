@@ -326,10 +326,10 @@
 <div id="auth-bar-inner" style="display: flex; align-items: center; gap: 6px;">
     {{if .User}}
         <span class="badge badge-success" title="Authenticated User">{{.User.Email}} ({{.User.Role}})</span>
-        <button class="btn" hx-post="/dashboard/auth/logout" hx-target="#auth-bar" hx-swap="outerHTML" style="padding: 4px 8px; font-size: 11px; background-color: var(--text-danger); border-color: var(--text-danger);">[LOGOUT]</button>
+        <button class="btn" hx-post="/dashboard/auth/logout" hx-target="#auth-bar" hx-swap="outerHTML" style="padding: 4px 8px; font-size: 11px; background-color: var(--text-danger); border-color: var(--text-danger); color: #ffffff;">[LOGOUT]</button>
     {{else}}
         <span class="badge" style="background-color: var(--bg-badge); color: var(--text-dim);">GUEST (Read-Only)</span>
-        <button class="btn" hx-get="/dashboard/auth/modal" hx-target="#modal-container" hx-swap="innerHTML" style="padding: 4px 10px; font-size: 11px; font-weight: bold; border: 2px solid var(--text-success); color: var(--text-success);">[LOGIN]</button>
+        <button class="btn btn-outline" hx-get="/dashboard/auth/modal" hx-target="#modal-container" hx-swap="innerHTML" style="padding: 4px 8px; font-size: 11px; font-weight: bold; border: 1px solid var(--text-success); color: var(--text-success);">[LOGIN]</button>
     {{end}}
 </div>
 {{end}}
