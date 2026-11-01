@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Core Architecture & Domain Module Specifications (`doc/`, `CONTRIBUTING.md`)**:
+  - Authored comprehensive Procurement specification (`doc/MODULE_PROCUREMENT_AND_PURCHASING.ko.md`) detailing Vendor master, PO issuing, goods receipt 3-way matching, and automated AP journal entry.
+  - Authored Payroll specification (`doc/MODULE_PAYROLL_AND_COMPENSATION.ko.md`) detailing salary structure contracts, monthly payroll runs, legal deductions, and balanced H2R journal settlement.
+  - Authored Hybrid Bridge Architecture guide (`doc/HYBRID_BRIDGE_ARCHITECTURE.ko.md`) explaining 0ms in-memory method dispatch vs Kitex Netpoll RPC dispatch without business logic changes.
+  - Created open-source Contribution Guidelines (`CONTRIBUTING.md`) standardizing the 3-Stage Verification Pipeline (Build ➔ Hermetic Test ➔ Conventional Commit), branch conventions, and development workflows.
 - **Platform Core Features: Declarative Granular RBAC, Embedded i18n Locales & Real-Time Event Notifications (`internal/module`, `internal/i18n`, `internal/notify`, `services/auth`, `gateway/middleware`, `gateway/handler`)**:
   - Extended `module.Module` interface with `Permissions() []string` and `Locales() fs.FS` (`//go:embed`) across all 6 ERP business modules.
   - Implemented granular RBAC permission matrix in `services/auth` with wildcard support (`*`) and `RequirePermission(perm)` middleware in `gateway/middleware/auth.go`.
