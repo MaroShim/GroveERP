@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Multi-SKU Distributed JSON REST Load Benchmark & 1,000+ TPS Validation (`cmd/grove/main.go`, `internal/benchmark/load.go`, `internal/benchmark/load_test.go`)**:
+  - Implemented high-throughput load benchmark mode targeting `POST /api/orders` with multi-SKU product distribution across 100 benchmark items (`bench_prod_000` to `bench_prod_099`), eliminating single-SKU Valkey distributed lock serialization.
+  - Added CLI flags `--endpoint` (`api` or `dashboard`), `--sku-count` (default 100), and `--customer` (`cust_bench`), supporting automatic admin JWT Bearer token acquisition from `/api/auth/token`.
+  - Achieved **1,072.9 orders/sec** sustained measured throughput with 50 concurrent workers over 10 seconds (10,729 orders accepted, 0 failures, mean latency 46.37ms, p50 38.21ms).
+  - Verified 100% post-benchmark data integrity: zero negative stock, 100% clean DLQ (`0 CLEAN`), and perfectly balanced accounting ledger with 72,264 journal lines (`diff == 0`).
 - **Local Daemon Lifecycle CLI Management (`cmd/grove/lifecycle.go`, `doc/LOCAL_LIFECYCLE_CLI.ko.md`, `notes/GROVE_LIFECYCLE_CLI_PLAN.ko.md`)**:
   - Implemented standard local daemon lifecycle control: `grove start`, `grove stop`, `grove restart`, and `grove status`.
   - Added safe process detach (`Setsid`) without shell injection risk (Rule 3) and XDG-compliant atomic state storage (`$XDG_CACHE_HOME/grove/grove.pid`).

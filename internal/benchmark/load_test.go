@@ -124,3 +124,81 @@ func TestRunLoadBenchmark_RejectedOrdersCountAsFailed(t *testing.T) {
 		t.Error("expected failures to be counted")
 	}
 }
+
+func TestRunLoadBenchmarkWithConfig_API_Hermetic(t *testing.T) {
+	var (
+		seq     atomic.Int64
+		mu      sync.Mutex
+		settled = map[string]bool{}
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/auth/token", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"token":"mock_jwt_token_for_testing"}`)
+	})
+	mux.HandleFunc("/api/orders", func(w http.ResponseWriter, r *http.Request) {
+		if auth := r.Header.Get("Authorization"); auth != "Bearer mock_jwt_token_for_testing" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if ik := r.Header.Get("Idempotency-Key"); ik == "" {
+			http.Error(w, "missing idempotency key", http.StatusBadRequest)
+			return
+		}
+		id := fmt.Sprintf("ord_API%d", seq.Add(1))
+		mu.Lock()
+		settled[id] = true
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"id":"%s","status":"PENDING"}`, id)
+	})
+	mux.HandleFunc("/dashboard/ledger", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var sb strings.Builder
+		for id := range settled {
+			sb.WriteString(id + " ")
+		}
+		fmt.Fprint(w, sb.String())
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	cfg := LoadConfig{
+		TargetURL:    srv.URL,
+		Concurrency:  4,
+		Duration:     200 * time.Millisecond,
+		DrainTimeout: 2 * time.Second,
+		Endpoint:     "api",
+		SKUCount:     10,
+		CustomerID:   "cust_bench_test",
+	}
+
+	res, err := RunLoadBenchmarkWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Success == 0 {
+		t.Fatal("expected successful API orders")
+	}
+	if res.Failed != 0 {
+		t.Errorf("expected 0 failures, got %d (last: %s)", res.Failed, res.LastError)
+	}
+	if res.TPS <= 0 {
+		t.Errorf("expected positive TPS, got %v", res.TPS)
+	}
+	if res.Endpoint != "api" {
+		t.Errorf("expected endpoint api, got %s", res.Endpoint)
+	}
+	if res.DrainError != "" {
+		t.Errorf("unexpected drain error: %s", res.DrainError)
+	}
+
+	report := FormatLoadReport(res)
+	for _, want := range []string{"JSON REST", "multi-SKU", "Measured TPS", "Latency p99"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report missing %q:\n%s", want, report)
+		}
+	}
+}

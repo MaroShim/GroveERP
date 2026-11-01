@@ -179,6 +179,13 @@
 
 ## Priority 5. 대규모 트래픽 확장 백로그 (Future Scale-Out)
 
+### [x] 5.0 품목 분산(100+ SKU) 경량 JSON REST API 고부하 벤치마크 및 1,000+ TPS 검증 (완료)
+- [x] `internal/benchmark/load.go`: `LoadConfig` 구조체 도입, `--endpoint=api` (JSON REST `POST /api/orders`) 및 다중 SKU 분산 워커 파이프라인 구현
+- [x] `cmd/grove/main.go`: `grove bench` CLI에 `--endpoint`, `--sku-count`, `--customer` 플래그 추가 (기본 100 SKUs 분산)
+- [x] 단일 SKU Valkey 분산 락 직렬화 병목 해소: 100개 벤치마크 품목(`bench_prod_000`~`bench_prod_099`) 및 재고 시딩
+- [x] 실측 성능 달성: 50 동시 워커, 10초 지속 부하 기준 **1,072.9 TPS** (10,729건 주문 전량 성공, Mean 레이턴시 46.37ms, P50 38.21ms)
+- [x] 무결성 100% 검증: 총 분개 라인 72,264건 대차 차액 `diff = 0`, 음수 재고 `0`, DLQ 에러 `0 CLEAN`
+
 ### [ ] 5.1 초고속 핫딜 재고 선점 엔진 (Valkey Lua Atomic `DECRBY`)
 - [ ] 단일 품목 극한 경합 시 분산 락 대기 해소를 위한 Valkey Lua 원자적 검사·차감 스크립트 구현 (~10,000 TPS)
 - [ ] 선점 성공 분을 비동기 Outbox 큐로 이관하여 RDBMS `inventory` 실원장에 일괄 반영

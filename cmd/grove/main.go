@@ -1133,13 +1133,26 @@ func handleBenchCli(args []string) {
 	concurrency := benchCmd.Int("concurrency", 0, "Concurrent workers; >0 enables measured load mode")
 	duration := benchCmd.Duration("duration", 10*time.Second, "Load phase duration (load mode)")
 	drain := benchCmd.Duration("drain-timeout", 30*time.Second, "Max wait for last order to settle after load (load mode)")
+	endpoint := benchCmd.String("endpoint", "api", "Target endpoint (api: JSON REST multi-SKU | dashboard: HTML form single-SKU)")
+	skuCount := benchCmd.Int("sku-count", 100, "Number of SKUs to distribute across in api mode")
+	customerID := benchCmd.String("customer", "cust_bench", "Customer ID for orders in api mode")
 	_ = benchCmd.Parse(args)
 
 	if *concurrency > 0 {
-		fmt.Printf("[Grove Bench] Load mode: %d workers for %s against %s...\n", *concurrency, *duration, *targetURL)
+		fmt.Printf("[Grove Bench] Load mode: %d workers for %s against %s (endpoint: %s, skus: %d)...\n",
+			*concurrency, *duration, *targetURL, *endpoint, *skuCount)
 		ctx, cancel := context.WithTimeout(context.Background(), *duration+*drain+10*time.Second)
 		defer cancel()
-		lres, err := benchmark.RunLoadBenchmark(ctx, *targetURL, *concurrency, *duration, *drain)
+		cfg := benchmark.LoadConfig{
+			TargetURL:    *targetURL,
+			Concurrency:  *concurrency,
+			Duration:     *duration,
+			DrainTimeout: *drain,
+			Endpoint:     *endpoint,
+			SKUCount:     *skuCount,
+			CustomerID:   *customerID,
+		}
+		lres, err := benchmark.RunLoadBenchmarkWithConfig(ctx, cfg)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Load benchmark failed: %v\n", err)
 			os.Exit(1)
