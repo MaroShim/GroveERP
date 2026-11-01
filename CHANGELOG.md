@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Local Daemon Lifecycle CLI Management (`cmd/grove/lifecycle.go`, `doc/LOCAL_LIFECYCLE_CLI.ko.md`, `notes/GROVE_LIFECYCLE_CLI_PLAN.ko.md`)**:
+  - Implemented standard local daemon lifecycle control: `grove start`, `grove stop`, `grove restart`, and `grove status`.
+  - Added safe process detach (`Setsid`) without shell injection risk (Rule 3) and XDG-compliant atomic state storage (`$XDG_CACHE_HOME/grove/grove.pid`).
+  - Implemented health check wait on startup (probing `/livez` up to 10s) and graceful SIGTERM teardown with 10s SIGKILL escalation (Rule 4, Invariant 10).
+  - Explicitly scoped for local development and demo ergonomics while preserving HashiCorp Nomad as the production orchestration standard.
 - **Open-Source Community Health & Governance Standards (`README.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/`)**:
   - Embedded standard shields.io status badges (CI Pipeline, Go 1.24+, License GPL-3.0, Hybrid Bridge, Hermetic E2E Latency, groveerp.com) in `README.md`.
   - Added repository root `SECURITY.md` defining supported versions and responsible vulnerability disclosure process.

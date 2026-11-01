@@ -174,10 +174,16 @@ grove run --mode=microservice --service=inventory   # Kitex Inventory RPC server
 grove run --mode=microservice --service=order       # Kitex Order RPC server (:8883)
 grove run --mode=microservice --service=billing     # Kitex Billing RPC server (:8884)
 
-# 5. IDL & Code Generation (Rule 4)
+# 5. Local Daemon Lifecycle (Local Dev & Demo)
+grove start                     # Start background daemon with /livez health check wait
+grove status                    # Inspect daemon PID, uptime, and HTTP health
+grove restart                   # Graceful restart reusing flags
+grove stop                      # Clean SIGTERM shutdown with 10s SIGKILL escalation
+
+# 6. IDL & Code Generation (Rule 4)
 grove idl gen                   # Generate Kitex & gRPC stubs from idl/proto/*.proto
 
-# 6. Service Scaffolding
+# 7. Service Scaffolding
 grove new service <name>        # Generate new domain microservice boilerplate
 
 # 7. Cluster Deployment
@@ -214,6 +220,7 @@ Comprehensive architecture specifications, standards, and playbooks are availabl
 - [Dual Database Parity & Multi-Engine SQL](doc/DUAL_DATABASE_PARITY.md): PostgreSQL/MariaDB runtime switching, sqlc multi-engine, and dialect nuances.
 - [Performance & Latency Benchmark](doc/BENCHMARK.md): End-to-end transactional latency measurements and benchmark reproduction guide.
 - [Troubleshooting Playbook](doc/TROUBLESHOOTING.md): Actionable remediation playbooks for common operational failures.
+- [Local Lifecycle CLI Guide](doc/LOCAL_LIFECYCLE_CLI.ko.md): Local development background daemon management (`start`, `stop`, `restart`, `status`).
 - [Fiscal Localization & Korea Tax Specification](doc/FISCAL_LOCALIZATION_AND_KOREA_TAX.ko.md): Country-First fiscal localization framework, VAT calculation, 4-insurance payroll rules, and Modulus-10 BNO checksum.
 - [Fiscal Localization & US Tax Specification](doc/FISCAL_LOCALIZATION_US_TAX.ko.md): US Federal sales & use tax engine, IRS EIN validator, US-GAAP chart of accounts, and FICA payroll rules.
 - [Hybrid Bridge Architecture](doc/HYBRID_BRIDGE_ARCHITECTURE.ko.md): 0ms in-memory method dispatch vs Kitex Netpoll RPC deep-dive.

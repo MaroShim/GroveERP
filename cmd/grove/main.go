@@ -72,6 +72,14 @@ func main() {
 		handleNewCli(os.Args[2:])
 	case "run":
 		handleRunCli(os.Args[2:])
+	case "start":
+		handleStartCli(os.Args[2:])
+	case "stop":
+		handleStopCli(os.Args[2:])
+	case "restart":
+		handleRestartCli(os.Args[2:])
+	case "status":
+		handleStatusCli(os.Args[2:])
 	case "db":
 		handleDBCli(os.Args[2:])
 	case "idl":
@@ -106,6 +114,10 @@ func printUsage() {
 	fmt.Println("Available Commands:")
 	fmt.Println("  new service   Scaffold a new microservice boilerplate with Proto IDL and dual RPC stubs")
 	fmt.Println("  run           Run Grove platform in monolith or microservice mode")
+	fmt.Println("  start         Start Grove in the background (local dev/demo; same flags as run)")
+	fmt.Println("  stop          Gracefully stop the background Grove (SIGTERM, then SIGKILL after 10s)")
+	fmt.Println("  restart       Stop and start again, reusing previous flags unless new ones are given")
+	fmt.Println("  status        Show background Grove pid, uptime, and health (exit 3 if not running)")
 	fmt.Println("  db migrate    Run database schema migrations")
 	fmt.Println("  db seed       Inject idempotent demo catalog, stock, and double-entry ledger data")
 	fmt.Println("  idl gen       Generate Kitex RPC and gRPC stubs from Protobuf SSOT")

@@ -119,6 +119,13 @@
 - [x] 단위 테스트 (`ein_test.go`, `tax_test.go`, `coa_test.go`, `payroll_test.go`, `l10n_test.go`) 작성 및 3단계 파이프라인 검증 통과 (100% PASS, 0 data races)
 - [x] 도큐멘테이션: `doc/FISCAL_LOCALIZATION_US_TAX.ko.md` 상세 명세 작성
 
+### [x] 2.11 Milestone: 로컬 데몬 라이프사이클 CLI 관리 (`grove start/stop/restart/status`) — **[완료]**
+- [x] `cmd/grove/lifecycle.go`: 로컬 개발/데모 편의를 위한 백그라운드 데몬 제어 (`start`, `stop`, `restart`, `status`) 구현
+- [x] `cmd/grove/lifecycle_unix.go` & `lifecycle_windows.go`: 크로스 플랫폼 세션 분리(`Setsid`) 및 안전한 프로세스 종료(`SIGTERM` ➔ 10초 Graceful ➔ `SIGKILL`)
+- [x] `$XDG_CACHE_HOME/grove/` 아토믹 상태 저장(`grove.pid`) 및 Stale PID 프로세스 교차 검증 자동 치유
+- [x] 단위 테스트 (`cmd/grove/lifecycle_test.go`) 작성 및 100% PASS 검증
+- [x] 설계 및 운영 문서화: `notes/GROVE_LIFECYCLE_CLI_PLAN.ko.md`, `doc/LOCAL_LIFECYCLE_CLI.ko.md` (로컬 개발 편의 전용 및 프로덕션 Nomad 오케스트레이션 경계 명시)
+
 ---
 
 ## Priority 3. 벤치마크 편의성 및 런타임 / IPC 튜닝 (Performance & Ops)
