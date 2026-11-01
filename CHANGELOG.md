@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Open-Source Community Health & Governance Standards (`README.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/`)**:
+  - Embedded standard shields.io status badges (CI Pipeline, Go 1.24+, License GPL-3.0, Hybrid Bridge, Hermetic E2E Latency, groveerp.com) in `README.md`.
+  - Added repository root `SECURITY.md` defining supported versions and responsible vulnerability disclosure process.
+  - Added Contributor Covenant 2.1 standard `CODE_OF_CONDUCT.md`.
+  - Added GitHub issue templates (`.github/ISSUE_TEMPLATE/bug_report.md`, `feature_request.md`, `localization_request.md`) and pull request template (`.github/pull_request_template.md`).
 - **Fiscal Localization Engine & US Federal Regulatory Compliance Package (`internal/l10n/us`, `doc/FISCAL_LOCALIZATION_US_TAX.ko.md`, `notes/GROVE_L10N_US_PLAN.ko.md`)**:
   - Implemented US Federal & State fiscal compliance package (`internal/l10n/us`) verifying the pluggable multi-national architecture of `internal/l10n`.
   - Implemented IRS 9-digit Employer Identification Number (EIN) validator (`internal/l10n/us/ein.go`) with official IRS campus prefix lookup tables, zero allocations, and formatting normalization (`XX-XXXXXXX`).

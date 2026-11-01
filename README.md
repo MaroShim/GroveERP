@@ -1,5 +1,12 @@
 # GroveERP
 
+[![CI Pipeline](https://github.com/MaroShim/GroveERP/actions/workflows/ci.yml/badge.svg)](https://github.com/MaroShim/GroveERP/actions)
+[![Go Version](https://img.shields.io/badge/Go-1.24%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
+[![Architecture](https://img.shields.io/badge/Architecture-Hybrid%20Bridge%20(0ms%20%7C%20Kitex)-blueviolet)](doc/HYBRID_BRIDGE_ARCHITECTURE.ko.md)
+[![Hermetic E2E](https://img.shields.io/badge/E2E%20Latency-%3C%201ms%20Hermetic-brightgreen)](doc/HERMETIC_TESTING_GUIDE.ko.md)
+[![Website](https://img.shields.io/badge/Website-groveerp.com-1b5e20)](https://groveerp.com)
+
 > **Website**: [groveerp.com](https://groveerp.com) | **GitHub**: [github.com/MaroShim/GroveERP](https://github.com/MaroShim/GroveERP)  
 > **Motto**: Grow services together  
 > **Core Philosophy**: Develop as a Monolith, Deploy as Microservices (Hybrid Bridge Pattern)
