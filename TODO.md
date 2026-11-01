@@ -5,6 +5,7 @@
 > - [`notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md) (자급자족 모듈 & 한 기계/다른 기계 무수정 전환)
 > - [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md) (ERP 도메인 모듈 클린룸 확장 계획)
 > - [`notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md`](notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md) (차세대 기술 혁신 및 엔지니어링 10대 로드맵)
+> - [`notes/GROVE_DOMAIN_AND_UI_EXPANSION_PLAN.ko.md`](notes/GROVE_DOMAIN_AND_UI_EXPANSION_PLAN.ko.md) (실무 도메인 확장 및 UI/UX·모바일 PWA 전략)
 > - [`ROADMAP.md`](ROADMAP.md) (상위 전략 로드맵)
 >
 > **엔지니어링 원칙**: Radical KISS, Deletion-First, 100% Hermetic Test Pass (`grove test --hermetic` & `go test -race ./...`)
