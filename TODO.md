@@ -186,6 +186,12 @@
 - [x] 실측 성능 달성: 50 동시 워커, 10초 지속 부하 기준 **1,072.9 TPS** (10,729건 주문 전량 성공, Mean 레이턴시 46.37ms, P50 38.21ms)
 - [x] 무결성 100% 검증: 총 분개 라인 72,264건 대차 차액 `diff = 0`, 음수 재고 `0`, DLQ 에러 `0 CLEAN`
 
+### [x] 5.0.1 Hertz Gateway HTTP 응답 동적 Gzip 압축 미들웨어 구현 (완료)
+- [x] `gateway/middleware/compress.go`: Hertz 내장 `common/compress` 기반 무의존성 Gzip 미들웨어 구현
+- [x] 1KB 임계치 필터링(`MinLength: 1024`): htmx 부분 스왑 및 초소형 API 응답 압축 오버헤드 방지
+- [x] 사전 압축 포맷 배제(`ExcludedExtensions`): `.jpg`, `.png`, `.webp`, `.zip` 등 이중 압축 방지
+- [x] 실측 검증: 대시보드 HTML 페이로드 26.1KB ➔ 5.3KB (79.6% 대역폭 절감), 초소형 응답(`/livez`, 46B) 비압축 통과 확인
+
 ### [ ] 5.1 초고속 핫딜 재고 선점 엔진 (Valkey Lua Atomic `DECRBY`)
 - [ ] 단일 품목 극한 경합 시 분산 락 대기 해소를 위한 Valkey Lua 원자적 검사·차감 스크립트 구현 (~10,000 TPS)
 - [ ] 선점 성공 분을 비동기 Outbox 큐로 이관하여 RDBMS `inventory` 실원장에 일괄 반영

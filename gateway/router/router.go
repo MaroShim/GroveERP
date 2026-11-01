@@ -57,6 +57,7 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 	// Global Middlewares
 	h.Use(middleware.RequestID())
 	h.Use(middleware.Tracer())
+	h.Use(middleware.Gzip())
 	h.Use(middleware.ErrorHandler())
 	h.Use(middleware.AuthMiddleware(cfg.JWTSecret, "/livez", "/readyz", "/api/auth/", "/dashboard", "/swagger", "/static/", "/"))
 
