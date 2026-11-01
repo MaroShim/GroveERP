@@ -1,5 +1,6 @@
-# Grove Architecture & Engineering Guidelines (`GEMINI.md`)
+# GroveERP Architecture & Engineering Guidelines (`GEMINI.md`)
 
+> **Website**: [groveerp.com](https://groveerp.com)  
 > **Project Motto**: Grow services together  
 > **Core Architecture**: Cloud-Native Hybrid Microservice Platform in Go  
 > **Guiding Principle**: Radical KISS, Deletion-First & High-Throughput Engineering (Inherited from SQLion & MS2)  
@@ -9,7 +10,7 @@
 
 ## 1. Project Overview & Philosophy
 
-Grove is a cloud-native hybrid microservice ERP platform combining the Bytedance CloudWeGo stack (Hertz, Kitex, Netpoll, Sonic) with HashiCorp infrastructure (Nomad, Consul).
+GroveERP is a cloud-native hybrid microservice ERP platform combining the Bytedance CloudWeGo stack (Hertz, Kitex, Netpoll, Sonic) with HashiCorp infrastructure (Nomad, Consul).
 
 - **Develop as a Monolith, Deploy as Microservices (Hybrid Bridge Pattern)**:
   - Transparent switching between 0ms in-memory method dispatch and distributed Kitex Netpoll RPC without business logic changes via `--mode=monolith` or `--mode=microservice`.

@@ -1,6 +1,6 @@
 {
-  "app.title": "GROVE CLOUD-NATIVE HYBRID ERP",
-  "app.tagline": "Bytedance CloudWeGo + HashiCorp Nomad/Consul | 0ms In-Memory & Kitex Netpoll RPC",
+  "app.title": "GROVE-ERP CLOUD-NATIVE HYBRID PLATFORM",
+  "app.tagline": "Bytedance CloudWeGo + HashiCorp Nomad/Consul | 0ms In-Memory & Kitex Netpoll RPC | groveerp.com",
   "nav.overview": "📊 [01] Overview",
   "nav.crm": "👥 [02] CRM & B2B",
   "nav.logistics": "📦 [03] Logistics",

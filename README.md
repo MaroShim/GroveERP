@@ -1,9 +1,10 @@
-# Grove
+# GroveERP
 
+> **Website**: [groveerp.com](https://groveerp.com)  
 > **Motto**: Grow services together  
 > **Core Philosophy**: Develop as a Monolith, Deploy as Microservices (Hybrid Bridge Pattern)
 
-Grove is a high-performance, cloud-native hybrid microservice ERP platform written in Go. It combines the Bytedance CloudWeGo stack (Hertz, Kitex, Netpoll, Sonic) with HashiCorp infrastructure (Nomad, Consul) to achieve sub-millisecond transaction throughput while maintaining the developer ergonomics of a unified monolith.
+GroveERP is a high-performance, cloud-native hybrid microservice ERP platform written in Go. It combines the Bytedance CloudWeGo stack (Hertz, Kitex, Netpoll, Sonic) with HashiCorp infrastructure (Nomad, Consul) to achieve sub-millisecond transaction throughput while maintaining the developer ergonomics of a unified monolith.
 
 ---
 

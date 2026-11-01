@@ -1,5 +1,6 @@
-# Grove Ground Rules & Engineering Guidelines (`GEMINI.ko.md`)
+# GroveERP Ground Rules & Engineering Guidelines (`GEMINI.ko.md`)
 
+> **Website**: [groveerp.com](https://groveerp.com)  
 > **Project Motto**: Grow services together  
 > **Core Architecture**: Cloud-Native Hybrid Microservice Platform in Go  
 > **Guiding Principle**: Radical KISS, Deletion-First & High-Throughput Engineering (Inherited from SQLion & MS2)
@@ -8,7 +9,7 @@
 
 ## 1. Project Overview & Philosophy
 
-Grove는 Bytedance CloudWeGo 스택(Hertz, Kitex, Netpoll, Sonic)과 HashiCorp 인프라(Nomad, Consul)를 결합한 고성능 클라우드 네이티브 마이크로서비스 ERP 플랫폼입니다.
+GroveERP는 Bytedance CloudWeGo 스택(Hertz, Kitex, Netpoll, Sonic)과 HashiCorp 인프라(Nomad, Consul)를 결합한 고성능 클라우드 네이티브 마이크로서비스 ERP 플랫폼입니다.
 
 - **Develop as a Monolith, Deploy as Microservices (하이브리드 브릿지 패턴)**:
   - 비즈니스 로직 수정 없이 설정 플래그 하나(`--mode=monolith` vs `--mode=microservice`)로 인메모리 함수 호출(0ms)과 분산 Netpoll RPC 네트워크 호출을 투명하게 전환합니다.

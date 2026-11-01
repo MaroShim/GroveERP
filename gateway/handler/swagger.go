@@ -11,12 +11,12 @@ import (
 const OpenAPISpecJSON = `{
   "openapi": "3.0.3",
   "info": {
-    "title": "Grove Cloud-Native Hybrid ERP API",
+    "title": "GroveERP Cloud-Native Hybrid Platform API",
     "description": "High-performance enterprise ERP API gateway powered by ByteDance CloudWeGo Hertz, Kitex, and HashiCorp infrastructure.",
     "version": "1.0.0",
     "contact": {
-      "name": "Grove Platform Team",
-      "url": "https://github.com/grove"
+      "name": "GroveERP Team",
+      "url": "https://groveerp.com"
     }
   },
   "servers": [
@@ -533,7 +533,7 @@ const swaggerUIHTML = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Grove API - Swagger UI</title>
+  <title>GroveERP API - Swagger UI</title>
   <link rel="stylesheet" type="text/css" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
   <style>
     html { box-sizing: border-box; overflow: -moz-scrollbars-vertical; overflow-y: scroll; }

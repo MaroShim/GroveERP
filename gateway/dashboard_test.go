@@ -627,7 +627,7 @@ func TestWebDashboardE2E(t *testing.T) {
 		t.Fatalf("expected 200 from /dashboard, got %d, body: %s", wDash.Result().StatusCode(), string(wDash.Result().Body()))
 	}
 	body := string(wDash.Result().Body())
-	if !strings.Contains(body, "[GROVE CLOUD-NATIVE HYBRID ERP]") {
+	if !strings.Contains(body, "[GROVE-ERP]") {
 		t.Errorf("expected header banner in dashboard body")
 	}
 	if !strings.Contains(body, "htmx.org") {

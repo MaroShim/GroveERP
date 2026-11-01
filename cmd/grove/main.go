@@ -95,7 +95,7 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println("Grove CLI - Cloud-Native Hybrid Microservice Platform")
+	fmt.Println("GroveERP CLI - Cloud-Native Hybrid Microservice Platform (https://groveerp.com)")
 	fmt.Println()
 	fmt.Println("Usage:")
 	fmt.Println("  grove <command> [subcommand] [flags]")
@@ -332,8 +332,8 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 		m.RegisterRoutes(h, b)
 	}
 
-	fmt.Printf("[Grove] Hertz API Gateway listening on http://localhost:%s (Direct Ingress)\n", port)
-	fmt.Println("[Grove] Endpoints:")
+	fmt.Printf("[GroveERP] Hertz API Gateway listening on http://localhost:%s (Direct Ingress | https://groveerp.com)\n", port)
+	fmt.Println("[GroveERP] Endpoints:")
 	fmt.Println("  - Health:    GET  /livez, GET /readyz")
 	fmt.Println("  - Dashboard: GET  /dashboard, GET /")
 	fmt.Println("  - Swagger:   GET  /swagger")
@@ -530,8 +530,8 @@ func runMicroservice(ctx context.Context, svcName, driver, dsn, port, consulURL,
 		for _, m := range module.DefaultRegistry().List() {
 			m.RegisterRoutes(h, b)
 		}
-		fmt.Printf("[Grove Gateway] Listening on http://localhost:%s (Direct Ingress, IPC transport=%s)\n", port, prodCli.Transport)
-		fmt.Println("[Grove Gateway] Endpoints:")
+		fmt.Printf("[GroveERP Gateway] Listening on http://localhost:%s (Direct Ingress, IPC transport=%s | https://groveerp.com)\n", port, prodCli.Transport)
+		fmt.Println("[GroveERP Gateway] Endpoints:")
 		fmt.Println("  - Health:    GET  /livez, GET /readyz")
 		fmt.Println("  - Dashboard: GET  /dashboard, GET /")
 		fmt.Println("  - Swagger:   GET  /swagger")
