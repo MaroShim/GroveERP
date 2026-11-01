@@ -9,7 +9,7 @@ func TestBundle_DefaultAndFallback(t *testing.T) {
 	b := NewBundle("ko")
 
 	// 1. Check default Korean
-	if title := b.Get("ko", "app.title", ""); title != "GROVE CLOUD-NATIVE HYBRID ERP" {
+	if title := b.Get("ko", "app.title", ""); title != "GROVE-ERP CLOUD-NATIVE HYBRID PLATFORM" {
 		t.Errorf("expected Korean title, got %s", title)
 	}
 	if save := b.Get("ko", "common.save", ""); save != "저장" {
