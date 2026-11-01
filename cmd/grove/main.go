@@ -16,6 +16,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/nats-io/nats.go"
 
 	"grove/gateway/router"
@@ -322,6 +323,7 @@ func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, ser
 	}
 
 	// 6. Start Hertz API Gateway
+	hlog.SetLevel(hlog.LevelInfo)
 	addr := ":" + port
 	h := server.Default(server.WithHostPorts(addr))
 	router.RegisterRoutesWithConfig(h, b, router.RouterConfig{
