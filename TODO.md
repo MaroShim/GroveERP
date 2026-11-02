@@ -26,6 +26,7 @@
 - [x] **경계 검사 자동화**: `services/*` 패키지 간 직접 `import` 금지 및 Cross-Domain FK 재유입을 차단하는 아키텍처 단위 테스트(`internal/module/boundary_test.go`) 추가
 - [x] **모듈 스캐폴더 고도화**: `grove new service <name>` 실행 시 `internal/module` 호환 `module.go` 코드까지 함께 생성하도록 개선 (`internal/scaffold/service.go`)
 - [x] **LionSQL 드라이버 지원 (`internal/db`, `cmd/grove`)**: `mysql`/`mariadb`와 대칭으로 `postgres`/`lionsql`이 코드를 100% 공유하도록 구현 (`IsPostgresCompatible`, pgxpool 제로 알로케이션 라우터, DDL 마이그레이션 및 Seeder 호환)
+- [x] **LionSQL TDS 1433 & T-SQL Stored Procedure 벤치마크 및 SP 튜닝**: 3대 복합 워크로드 실측(주문 5,913 TPS, 재고 선점 `OUTPUT inserted.*` 단일 원자 프로젝션 튜닝 7,100 TPS, 분개 기표 5,376 TPS) 및 문서화 완료 ([`notes/WRITABLE_CTE_BYTECODE_LOWERING_PLAN.ko.md`](notes/WRITABLE_CTE_BYTECODE_LOWERING_PLAN.ko.md), [`doc/BENCHMARK.md`](doc/BENCHMARK.md))
 
 ---
 
@@ -136,9 +137,12 @@
 - [ ] `grove bench --concurrency` 실행 시 대상 품목(`HERMAN-AERON-B`)의 재고를 사전 검사하고 부족 시 자동 충전하는 옵션 추가
 - [ ] 벤치마크 리포트에 Outbox `PENDING` 잔여 건수 직접 진단 로직 보강
 
-### [ ] 3.2 DB 커넥션 풀 튜닝 및 컨테이너 런타임 점검
-- [ ] 풀 크기(20 / 50 / 100) 부하 비교 후 최적 기본값 결정 (`internal/db/factory.go`)
-- [ ] 컨테이너 cgroup 환경에 맞춘 `GOMAXPROCS` 및 `GOGC` 영향 검토
+### [x] 3.2 DB 커넥션 풀 튜닝 및 고처리량 단일 CTE 핫패스 최적화 (완료: 3,018.0 TPS 달성)
+- [x] DB 커넥션 풀 기본값 256으로 확장 (`internal/db/factory.go`, `deploy/docker/docker-compose.yml` `max_connections=512`)
+- [x] `InventoryReturningRepository`(`ReserveReturning`, `ReserveWithTxReturning`, `DeductReturning`) 도입으로 중복 `SELECT` 제거 및 재고 선점+수불 기록 단일 CTE 통합
+- [x] 고객 여신 캐시(`services/customer`) Write-Through 전환 및 `AdjustBalance` 사전 `Get` 쿼리 제거
+- [x] `Order` 및 `Billing` 낙관적 멱등성 체크(`ErrDuplicateKey` 시에만 조회) 및 단일 왕복 CTE(`CreateWithOutbox`, `CreateJournal`) 적용
+- [x] 80 워커·100 SKU 부하 벤치마크 실측: **547.7 TPS ➔ 3,018.0 TPS (5.5배 향상)**, 10초간 30,183건 전량 성공(에러 0건), P50 18.08ms, Min 1.65ms, 원장 대차차액 0원 검증 완료
 
 ### [ ] 3.3 `shmipc-go` 무복사 공유메모리 및 로컬 IPC 고도화
 - [ ] Linux 환경에서 `shmipc-go` 제로카피 공유 메모리 IPC 지속 지원 및 연결 풀링 튜닝 (`--enable-shmipc`, `--transport=shmipc`)

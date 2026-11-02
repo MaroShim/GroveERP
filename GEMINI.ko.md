@@ -96,14 +96,16 @@ GroveERP는 Bytedance CloudWeGo 스택(Hertz, Kitex, Netpoll, Sonic)과 HashiCor
    - Test: `go test -v -race ./...` (전체 패키지 100% PASS 및 데이터 레이스 0건)
    - Commit: Conventional Commits 준수 및 장식용 이모지 일체 배제.
 
-### Invariant 13. 마이크로서비스 고성능 엔지니어링 7대 원칙
-1. **단일 원자적 트랜잭션**: 비즈니스 쓰기와 Outbox 이벤트는 `CreateWithOutbox` 단일 커넥션 원자적 커밋.
-2. **L1 CSC 우선 조회 및 능동 무효화**: Rueidis CSC L1 메모리 우선 조회 및 쓰기 시 즉시 Invalidate.
-3. **Bytedance Sonic SIMD JSON 표준화**: JSON 직렬화/역직렬화 표준화.
-4. **단조 증가 ULID 식별자 SSOT**: B-Tree 인덱스 파편화 방지를 위한 ULID(`internal/id`) 표준화.
-5. **Uber Zap 구조화 로깅 단일화**: Zero-allocation 로거 사용.
-6. **슬라이딩 윈도우 인메모리 캐싱**: htmx 폴링 부하의 RDBMS 직결 방지 (TTL 3s).
-7. **DB I/O 및 분산 락 리소스 누수 방지**: Outbox 일괄 쿼리(`ANY($1)`) 및 Context 취소 연동 락 대기.
+### Invariant 13. 마이크로서비스 고성능 엔지니어링 9대 베이스라인 (Rule 13 — 3,000+ TPS Baseline)
+1. **단일 왕복 원자적 CTE 통합 (`1-Roundtrip Atomic CTE`)**: 다중 테이블 쓰기(`CreateWithOutbox`: `orders` + `order_items` + `outbox_events`, `CreateJournal`: `journal_entries` + `journal_lines`, `ReserveWithTxReturning`: `inventories` + `inventory_transactions`)는 `BEGIN ... COMMIT` 다중 왕복 대신 단일 `WITH ... INSERT/UPDATE ... SELECT` CTE 쿼리 1회 왕복으로 통합하여 네트워크 RTT와 WAL fsync를 극소화합니다.
+2. **L1 CSC (~100ns) 우선 조회 및 Write-Through 캐싱**: 마스터 데이터 및 고객 여신 한도는 Rueidis L1 RAM 캐시에서 0ms로 조회하며, 상태 변경(`AdjustBalance`, `ReserveStock`) 시 캐시를 `Delete`하여 캐시 미스 폭풍을 유발하는 대신 `UPDATE ... RETURNING *` 결과를 즉시 `Cache.Set` (Write-Through) 합니다.
+3. **낙관적 멱등성(`Optimistic Idempotency`) 및 조건부 `UPDATE ... RETURNING`**: `INSERT` 전 사전 `SELECT GetByIdempotencyKey` 조회를 금지하고 DB `UNIQUE` 제약조건 충돌(`errors.Is(err, db.ErrDuplicateKey)`) 시에만 기존 레코드를 조회합니다. 재고/잔액 차감은 단일 조건부 `UPDATE ... WHERE available >= $qty RETURNING *`으로 수행하여 중복 `SELECT`와 불필요한 분산 락 왕복을 제거합니다.
+4. **Bytedance Sonic SIMD JSON 표준화**: JSON 직렬화/역직렬화 표준화.
+5. **단조 증가 ULID 식별자 SSOT**: B-Tree 인덱스 파편화 방지를 위한 ULID(`internal/id`) 표준화.
+6. **Uber Zap 구조화 로깅 단일화**: Zero-allocation 로거 사용.
+7. **슬라이딩 윈도우 인메모리 캐싱**: htmx 폴링 부하의 RDBMS 직결 방지 (TTL 3s).
+8. **256 DB 커넥션 풀 및 리소스 누수 방지**: 기본 DB 커넥션 풀을 `256`(컨테이너 `max_connections=512`)으로 표준화하고, Outbox 일괄 쿼리(`ANY($1)`) 및 Context 취소 연동 락 대기를 강제합니다.
+9. **네이티브 HTTP 동적 Gzip 압축**: Hertz 내장 `common/compress` 기반 1KB(`MinLength: 1024`) 임계치 필터링 및 사전 압축 미디어 배제 (HTML/JSON 79.6% 대역폭 절감).
 
 ---
 

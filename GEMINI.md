@@ -90,14 +90,16 @@ Zero Node.js/Webpack build tools. Pure HTML5 + Go `html/template` + `htmx` parti
    - Test: `go test -v -race ./...` (100% PASS, 0 data races)
    - Commit: Conventional Commits with zero decorative emojis.
 
-### Invariant 13: High-Throughput Engineering (Rule 13)
-1. **Single Atomic Transaction**: Consolidated business writes and outbox events in `CreateWithOutbox`.
-2. **L1 CSC Priority & Active Invalidation**: Rueidis L1 RAM lookup with proactive invalidation on mutations.
-3. **Bytedance Sonic SIMD JSON**: Standardized high-performance JSON encoding/decoding.
-4. **Monotonic ULID SSOT**: ULID (`internal/id`) prevents RDBMS B-Tree fragmentation.
-5. **Uber Zap Logging**: Zero-allocation structured logging.
-6. **Sliding-Window Cache**: Short in-memory cache (TTL 3s) buffers htmx polling against database spikes.
-7. **Leak-Free Resource Hygiene**: Multi-row batch queries (`ANY($1)`) and context-cancellable lock loops.
+### Invariant 13: High-Throughput Engineering Baseline (Rule 13 — 3,000+ TPS Baseline)
+1. **Single-Roundtrip Atomic CTE (`1-Roundtrip CTE`)**: Collapse multi-table writes (`CreateWithOutbox`: `orders` + `order_items` + `outbox_events`; `CreateJournal`: `journal_entries` + `journal_lines`; `ReserveWithTxReturning`: `inventories` + `inventory_transactions`) into a single `WITH ... INSERT/UPDATE ... SELECT` CTE roundtrip instead of multi-statement `BEGIN ... COMMIT` chains.
+2. **L1 CSC (~100ns) & Write-Through Caching**: Serve hot master/credit lookups from Rueidis L1 RAM cache. On mutations (`AdjustBalance`, `ReserveStock`), update cache via **Write-Through (`Cache.Set`)** from `UPDATE ... RETURNING *` rather than `Cache.Delete` to prevent cache-miss storms on hot paths.
+3. **Optimistic Idempotency & Conditional `UPDATE ... RETURNING`**: Never execute upfront `SELECT GetByIdempotencyKey` before `INSERT`; handle duplicates strictly on `UNIQUE` constraint violation (`errors.Is(err, db.ErrDuplicateKey)`). Execute stock/balance reservations via single conditional `UPDATE ... WHERE available >= $qty RETURNING *`, eliminating redundant `SELECT` and distributed lock roundtrips.
+4. **Bytedance Sonic SIMD JSON**: Standardized high-performance JSON encoding/decoding.
+5. **Monotonic ULID SSOT**: ULID (`internal/id`) prevents RDBMS B-Tree fragmentation.
+6. **Uber Zap Logging**: Zero-allocation structured logging.
+7. **Sliding-Window Cache**: Short in-memory cache (TTL 3s) buffers htmx polling against database spikes.
+8. **Leak-Free Resource Hygiene & 256 Connection Pool**: Default `pgxpool` / MariaDB max connections set to `256` (`max_connections=512`), paired with multi-row batch queries (`ANY($1)`) and context-cancellable lock loops.
+9. **Native Gzip Compression**: Hertz `common/compress` with 1KB threshold (`MinLength: 1024`) and pre-compressed asset exclusion (79.6% WAN bandwidth reduction).
 
 ---
 

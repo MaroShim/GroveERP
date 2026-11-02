@@ -12,7 +12,7 @@
 Grove의 고성능 엔지니어링 원칙(Rule 13: 단조 증가 ULID, 단일 원자적 `CreateWithOutbox` 트랜잭션, Rueidis L1 CSC 캐싱, Sonic SIMD 직렬화, NATS JetStream 배치 디스패처)을 바탕으로 한 실제 트랜잭션 종단간(E2E) 처리 성능 및 초당 처리량(TPS) 실측 분석 기록입니다.
 
 - **단일 트랜잭션 E2E 완결 시간**: **~250 ms (0.25초)** (주문 접수부터 복식부기 회계 원장 최종 기표까지)
-- **추정 트랜잭션 처리량 (TPS)**: 50개 커넥션 풀 기준 **~1,000 TPS** (동기 쓰기) 및 **100,000+ msgs/sec** (비동기 NATS 스트리밍)
+- **실측 트랜잭션 처리량 (TPS)**: 256 커넥션 풀 + 단일 CTE 최적화 기준 **3,018.0 TPS** (동기 쓰기, P50 18.08ms, Min 1.65ms) 및 **100,000+ msgs/sec** (비동기 NATS 스트리밍)
 
 ---
 
@@ -121,6 +121,108 @@ Settled Invoice: inv_01M404MKTX40N2V94Z9DYZAF63
   - Asynchronous Event Stream      :  ~100,000+ msgs/sec (NATS)
 --------------------------------------------------------------------
 Evaluation: [EXCELLENT] Sub-500ms transactional settlement achieved.
+```
+
+### 4.3 100+ 품목 분산(Multi-SKU) 고부하 지속 벤치마크 실측 (`grove bench --concurrency=50 --duration=10s`)
+
+단일 품목에 집중되는 Valkey 분산 락 직렬화 병목을 제거하고, 순수 경량 REST API(`POST /api/orders`)를 통해 PostgreSQL 커넥션 풀(50개) 한계까지 측정한 실측 부하 결과입니다:
+
+```bash
+grove bench --concurrency=50 --duration=10s --endpoint=api --sku-count=100
+```
+
+```text
+=== Grove Load Benchmark Report (measured) ===
+
+Target Endpoint : http://localhost:8080/api/orders [JSON REST]
+SKU Distribution: 100 products (multi-SKU concurrency)
+Concurrency     : 50 workers
+Load Duration   : 10.00 s
+--------------------------------------------------------------------
+Orders Accepted : 10729
+Orders Failed   : 0
+Measured TPS    : 1072.9 orders/sec
+--------------------------------------------------------------------
+Latency min     :    9.60 ms
+Latency mean    :   46.37 ms
+Latency p50     :   38.21 ms
+Latency p95     :   67.88 ms
+Latency p99     :  245.69 ms
+Latency max     :  653.03 ms
+--------------------------------------------------------------------
+Backlog Drain   : last order settled 9612.63 ms after load end
+--------------------------------------------------------------------
+```
+
+- **사후 데이터 무결성 검증**:
+  - 총 분개 라인: **72,264건** (`total_debit - total_credit == 0`, 100% 대차평형)
+  - 가용 재고 음수(`quantity < 0`): **0건**
+  - Dead Letter Queue: **`[DLQ: 0 CLEAN]`** (0건 격리, 100% 완결)
+
+---
+
+### 4.4 6단계 고처리량 파이프라인 튜닝 후 실측 (**3,018.0 TPS 달성**, `concurrency=80`)
+
+PostgreSQL 커넥션 풀 확장(`50 ➔ 256`) 및 동기/비동기 핫패스의 불필요한 DB/네트워크 왕복을 단일 원자적 CTE(Common Table Expression)로 통합한 6단계 최적화 결과입니다:
+
+1. **DB 커넥션 풀 확장 (`50 ➔ 256`)**: `pgxpool` MaxConns 256 및 PostgreSQL/MariaDB 컨테이너 `max_connections=512` 상향
+2. **`InventoryReturningRepository` 도입**: `UPDATE ... RETURNING *` 결과를 즉시 반환하여 재고 차감 후 중복 `SELECT` 제거 및 단일 문 원자적 조건부 `UPDATE`로 Valkey 락 왕복 생략
+3. **고객 여신 캐시 Write-Through 전환**: 정산 워커(`AdjustBalance`)의 캐시 `Delete` 대신 갱신된 잔액을 즉시 `Set`하여 주문 핫패스의 캐시 미스 DB 조회 원천 차단
+4. **낙관적 멱등성 체크 (`Optimistic Idempotency`)**: `Order` 및 `Billing` 생성 전 무조건 실행되던 `SELECT GetByIdempotencyKey`를 제거하고 `UNIQUE` 제약조건 위반(`ErrDuplicateKey`) 시에만 조회하도록 전환
+5. **단일 왕복 CTE 트랜잭션 통합 (`Order` & `Billing`)**: `BEGIN ➔ INSERT 3회 ➔ COMMIT` (5회 왕복)을 단일 `WITH ... INSERT ... SELECT` CTE(1회 왕복, 1회 WAL fsync)로 통합
+6. **재고 선점 + 수불 이력 단일 CTE 통합 (`ReserveWithTxReturning`)**: `UPDATE inventories`와 `INSERT INTO inventory_transactions`를 단일 CTE 쿼리로 결합
+
+```bash
+grove bench --concurrency=80 --duration=10s --endpoint=api --sku-count=100
+```
+
+```text
+=== Grove Load Benchmark Report (measured) ===
+
+Target Endpoint : http://localhost:8080/api/orders [JSON REST]
+SKU Distribution: 100 products (multi-SKU concurrency)
+Concurrency     : 80 workers
+Load Duration   : 10.00 s
+--------------------------------------------------------------------
+Orders Accepted : 30183
+Orders Failed   : 0
+Measured TPS    : 3018.0 orders/sec
+--------------------------------------------------------------------
+Latency min     :    1.65 ms
+Latency mean    :   26.44 ms
+Latency p50     :   18.08 ms
+Latency p95     :   39.34 ms
+Latency p99     :  222.95 ms
+Latency max     :  851.13 ms
+--------------------------------------------------------------------
+Backlog Drain   : last order settled 19769.08 ms after load end
+--------------------------------------------------------------------
+```
+
+| 최적화 단계 (80 Workers, 100 SKUs, 10s) | 실측 TPS | 성공 주문 수 (10초) | P50 지연시간 | Min 지연시간 | 향상 폭 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **튜닝 전 (50 Conns)** | 547.7 TPS | 5,478건 | 65.40 ms | 9.60 ms | 기준선 (Baseline) |
+| **Step 1: DB 풀 확장 (256 Conns)** | 1,399.2 TPS | 13,998건 | 36.28 ms | 4.74 ms | **+155.5%** |
+| **Step 2~3: RETURNING + 여신 Write-Through** | 1,566.0 TPS | 15,661건 | 31.57 ms | 2.92 ms | **+185.9%** |
+| **Step 4~6: 낙관적 멱등성 + 단일 CTE 통합** | **3,018.0 TPS** | **30,183건 (실패 0)** | **18.08 ms** | **1.65 ms** | **+451.0% (5.5배)** |
+
+---
+
+### 4.5 Hertz Gateway HTTP 동적 Gzip 압축 실측 (79.6% 대역폭 절감)
+
+서버 렌더링 HTML과 정적 자산의 전송 효율을 극대화하기 위해 탑재된 Hertz Gzip 미들웨어([`gateway/middleware/compress.go`](../gateway/middleware/compress.go))의 실측 압축률입니다:
+
+| 엔드포인트 / 자산 | 압축 전 (Plain) | Gzip 압축 후 | 감량률 (Reduction) | 헤더 및 정책 |
+| :--- | :--- | :--- | :--- | :--- |
+| **대시보드 메인 HTML (`/dashboard`)** | **26,157 B (26.1 KB)** | **5,327 B (5.3 KB)** | **79.6% 절감** | `Content-Encoding: gzip`, `Vary: Accept-Encoding` |
+| **헬스체크 (`/livez`)** | 46 B | 46 B | **0% (비압축 통과)** | `MinLength: 1024` 임계치 적용 (초소형 오버헤드 원천 차단) |
+| **배경 이미지 (`/static/grove_bg.jpg`)** | 677,429 B | 677,429 B | **0% (패스스루)** | `.jpg` 사전 압축 포맷 배제 (`ExcludedExtensions`) |
+
+```bash
+# 압축 동작 검증 CLI 예시
+curl -s -I -H "Accept-Encoding: gzip" http://localhost:8080/dashboard | grep -iE "content-encoding|vary"
+# Content-Encoding: gzip
+# Vary: Accept-Encoding
 ```
 
 ---
