@@ -11,15 +11,15 @@ import (
 )
 
 const (
-	// PostgreSQL Connection Pool Tunings (MS2 Proven Baseline)
-	DefaultPostgresMaxConns    int32         = 50
-	DefaultPostgresMinConns    int32         = 10
+	// PostgreSQL Connection Pool Tunings (High-Throughput 256-Conn Pool)
+	DefaultPostgresMaxConns    int32         = 256
+	DefaultPostgresMinConns    int32         = 32
 	DefaultPostgresMaxConnIdle time.Duration = 15 * time.Minute
 	DefaultPostgresMaxConnLife time.Duration = 1 * time.Hour
 
 	// MariaDB / MySQL Connection Pool Tunings
-	DefaultMariaDBMaxOpenConns int           = 50
-	DefaultMariaDBMaxIdleConns int           = 20
+	DefaultMariaDBMaxOpenConns int           = 256
+	DefaultMariaDBMaxIdleConns int           = 64
 	DefaultMariaDBConnMaxLife  time.Duration = 1 * time.Hour
 )
 

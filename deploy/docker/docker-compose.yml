@@ -4,6 +4,7 @@ services:
     image: postgres:16-alpine
     container_name: grove-postgres
     restart: unless-stopped
+    command: ["postgres", "-c", "max_connections=512"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgrespassword
@@ -25,6 +26,7 @@ services:
     image: mariadb:11.4
     container_name: grove-mariadb
     restart: unless-stopped
+    command: ["--max-connections=512"]
     environment:
       MARIADB_ROOT_PASSWORD: rootpassword
       MARIADB_DATABASE: grove_db

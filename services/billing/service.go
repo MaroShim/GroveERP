@@ -94,16 +94,6 @@ func (s *Service) CreateInvoice(ctx context.Context, req *billingv1.CreateInvoic
 
 	// Persistent Repository Path
 	if s.repo != nil {
-		// 1. Idempotency Check
-		if req.IdempotencyKey != "" {
-			existing, err := s.repo.GetInvoiceByIdempotencyKey(ctx, req.IdempotencyKey)
-			if err == nil && existing != nil {
-				return &billingv1.CreateInvoiceResponse{
-					Invoice: toProtoInvoiceFromDB(existing, req.CustomerId),
-				}, nil
-			}
-		}
-
 		invID := id.NewWithPrefix("inv_")
 		idempKey := req.IdempotencyKey
 		if idempKey == "" {

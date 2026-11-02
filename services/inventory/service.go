@@ -137,40 +137,64 @@ func (s *Service) ReserveStock(ctx context.Context, req *inventoryv1.ReserveStoc
 		return nil, errors.New("valid item_id and positive quantity are required")
 	}
 
-	if s.locker != nil {
-		unlock, err := s.locker.Acquire(ctx, cache.InventoryItemLockKey(req.ItemId), 3*time.Second)
-		if err != nil {
-			return nil, fmt.Errorf("failed to acquire inventory distributed lock: %w", err)
-		}
-		defer unlock()
-	}
-
 	operator := req.Operator
 	if operator == "" {
 		operator = "system"
-	}
-
-	err := s.repo.Reserve(ctx, req.ItemId, req.Quantity, operator)
-	if err != nil {
-		if errors.Is(err, db.ErrInsufficientStock) {
-			return &inventoryv1.ReserveStockResponse{
-				Success:      false,
-				ErrorMessage: "insufficient inventory stock",
-			}, nil
-		}
-		return nil, err
-	}
-
-	inv, err := s.repo.Get(ctx, req.ItemId)
-	if err != nil {
-		return &inventoryv1.ReserveStockResponse{Success: true}, nil
 	}
 
 	whID := req.WarehouseId
 	if whID == "" {
 		whID = "wh_default"
 	}
-	s.logTransaction(ctx, req.ItemId, whID, db.TxTypeReserve, req.Quantity, inv.AvailableQuantity, operator, operator)
+
+	var inv *db.Inventory
+	txLogged := false
+	if retRepo, ok := s.repo.(db.InventoryReturningRepository); ok {
+		var err error
+		if s.txRepo != nil {
+			inv, err = retRepo.ReserveWithTxReturning(ctx, req.ItemId, whID, req.Quantity, id.NewWithPrefix("itx_"), operator)
+			txLogged = true
+		} else {
+			inv, err = retRepo.ReserveReturning(ctx, req.ItemId, req.Quantity, operator)
+		}
+		if err != nil {
+			if errors.Is(err, db.ErrInsufficientStock) {
+				return &inventoryv1.ReserveStockResponse{
+					Success:      false,
+					ErrorMessage: "insufficient inventory stock",
+				}, nil
+			}
+			return nil, err
+		}
+	} else {
+		if s.locker != nil {
+			unlock, err := s.locker.Acquire(ctx, cache.InventoryItemLockKey(req.ItemId), 3*time.Second)
+			if err != nil {
+				return nil, fmt.Errorf("failed to acquire inventory distributed lock: %w", err)
+			}
+			defer unlock()
+		}
+
+		err := s.repo.Reserve(ctx, req.ItemId, req.Quantity, operator)
+		if err != nil {
+			if errors.Is(err, db.ErrInsufficientStock) {
+				return &inventoryv1.ReserveStockResponse{
+					Success:      false,
+					ErrorMessage: "insufficient inventory stock",
+				}, nil
+			}
+			return nil, err
+		}
+
+		inv, err = s.repo.Get(ctx, req.ItemId)
+		if err != nil {
+			return &inventoryv1.ReserveStockResponse{Success: true}, nil
+		}
+	}
+
+	if !txLogged {
+		s.logTransaction(ctx, req.ItemId, whID, db.TxTypeReserve, req.Quantity, inv.AvailableQuantity, operator, operator)
+	}
 
 	protoInv := toProtoInventory(inv)
 	if s.cache != nil {
@@ -214,20 +238,35 @@ func (s *Service) DeductStock(ctx context.Context, req *inventoryv1.DeductStockR
 		}
 	}
 
-	err := s.repo.Deduct(ctx, req.ItemId, req.Quantity, operator)
-	if err != nil {
-		if errors.Is(err, db.ErrInsufficientStock) {
-			return &inventoryv1.DeductStockResponse{
-				Success:      false,
-				ErrorMessage: "insufficient reserved stock to deduct",
-			}, nil
+	var inv *db.Inventory
+	if retRepo, ok := s.repo.(db.InventoryReturningRepository); ok {
+		var err error
+		inv, err = retRepo.DeductReturning(ctx, req.ItemId, req.Quantity, operator)
+		if err != nil {
+			if errors.Is(err, db.ErrInsufficientStock) {
+				return &inventoryv1.DeductStockResponse{
+					Success:      false,
+					ErrorMessage: "insufficient reserved stock to deduct",
+				}, nil
+			}
+			return nil, err
 		}
-		return nil, err
-	}
+	} else {
+		err := s.repo.Deduct(ctx, req.ItemId, req.Quantity, operator)
+		if err != nil {
+			if errors.Is(err, db.ErrInsufficientStock) {
+				return &inventoryv1.DeductStockResponse{
+					Success:      false,
+					ErrorMessage: "insufficient reserved stock to deduct",
+				}, nil
+			}
+			return nil, err
+		}
 
-	inv, err := s.repo.Get(ctx, req.ItemId)
-	if err != nil {
-		return &inventoryv1.DeductStockResponse{Success: true}, nil
+		inv, err = s.repo.Get(ctx, req.ItemId)
+		if err != nil {
+			return &inventoryv1.DeductStockResponse{Success: true}, nil
+		}
 	}
 
 	whID := req.WarehouseId

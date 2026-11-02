@@ -72,6 +72,15 @@ type InventoryRepository interface {
 	Restock(ctx context.Context, itemID, warehouseID string, qty int32, updatedBy string) (*Inventory, error)
 }
 
+// InventoryReturningRepository is an optional fast-path interface implemented by engines
+// (such as PostgreSQL/LionSQL) that return the mutated inventory row directly via
+// UPDATE ... RETURNING, eliminating a redundant SELECT round-trip and distributed lock wait.
+type InventoryReturningRepository interface {
+	ReserveReturning(ctx context.Context, itemID string, qty int32, updatedBy string) (*Inventory, error)
+	ReserveWithTxReturning(ctx context.Context, itemID, warehouseID string, qty int32, txID, updatedBy string) (*Inventory, error)
+	DeductReturning(ctx context.Context, itemID string, qty int32, updatedBy string) (*Inventory, error)
+}
+
 // WarehouseRepository defines operations for the warehouse master domain.
 type WarehouseRepository interface {
 	Get(ctx context.Context, id string) (*Warehouse, error)

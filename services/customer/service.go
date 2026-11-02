@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bytedance/sonic"
-
 	"grove/internal/cache"
 	"grove/internal/db"
 	"grove/internal/id"
@@ -124,15 +122,14 @@ func (s *Service) CreateCustomer(ctx context.Context, req *customerv1.CreateCust
 		return nil, err
 	}
 
-	// Update cache
+	protoItem := toProtoCustomer(cust)
+	// Update cache with proto representation matching GetCustomer
 	if s.cache != nil {
-		if b, err := sonic.Marshal(cust); err == nil {
-			_ = s.cache.Set(ctx, customerCachePrefix+cust.ID, b, customerCacheTTL)
-		}
+		_ = s.cache.Set(ctx, customerCachePrefix+cust.ID, protoItem, customerCacheTTL)
 	}
 
 	return &customerv1.CreateCustomerResponse{
-		Item: toProtoCustomer(cust),
+		Item: protoItem,
 	}, nil
 }
 
@@ -158,17 +155,14 @@ func (s *Service) UpdateCustomer(ctx context.Context, req *customerv1.UpdateCust
 		return nil, err
 	}
 
-	// Invalidate and update cache
+	protoItem := toProtoCustomer(cust)
+	// Write-through cache update
 	if s.cache != nil {
-		cacheKey := customerCachePrefix + cust.ID
-		_ = s.cache.Delete(ctx, cacheKey)
-		if b, err := sonic.Marshal(cust); err == nil {
-			_ = s.cache.Set(ctx, cacheKey, b, customerCacheTTL)
-		}
+		_ = s.cache.Set(ctx, customerCachePrefix+cust.ID, protoItem, customerCacheTTL)
 	}
 
 	return &customerv1.UpdateCustomerResponse{
-		Item: toProtoCustomer(cust),
+		Item: protoItem,
 	}, nil
 }
 
@@ -254,24 +248,20 @@ func (s *Service) AdjustBalance(ctx context.Context, req *customerv1.AdjustBalan
 		updatedBy = "system"
 	}
 
-	prev, err := s.repo.Get(ctx, req.CustomerId)
-	if err != nil {
-		return nil, err
-	}
-	prevBal := prev.OutstandingBalance
-
 	updated, err := s.repo.AdjustBalance(ctx, req.CustomerId, req.DeltaAmount, updatedBy)
 	if err != nil {
 		return nil, err
 	}
+	prevBal := updated.OutstandingBalance - req.DeltaAmount
 
-	// Invalidate L1 Cache immediately
+	protoItem := toProtoCustomer(updated)
+	// Write-through cache update so concurrent GetCustomer / CheckCreditLimit hits L1/L2 cache instead of DB
 	if s.cache != nil {
-		_ = s.cache.Delete(ctx, customerCachePrefix+req.CustomerId)
+		_ = s.cache.Set(ctx, customerCachePrefix+req.CustomerId, protoItem, customerCacheTTL)
 	}
 
 	return &customerv1.AdjustBalanceResponse{
-		Item:            toProtoCustomer(updated),
+		Item:            protoItem,
 		PreviousBalance: prevBal,
 		NewBalance:      updated.OutstandingBalance,
 	}, nil

@@ -251,7 +251,7 @@ func (r *pgInventoryRepo) List(ctx context.Context, limit int32) ([]*Inventory, 
 		return nil, nil
 	}
 	rows, err := pool.Query(ctx,
-		`SELECT item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
+		`SELECT item_id, COALESCE(warehouse_id, 'wh_default') AS warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
 		 FROM inventories ORDER BY item_id LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -296,33 +296,80 @@ func (r *pgInventoryRepo) Create(ctx context.Context, inv *Inventory) error {
 }
 
 func (r *pgInventoryRepo) Reserve(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	_, err := r.router.masterQueries.ReserveInventory(ctx, postgres.ReserveInventoryParams{
+	_, err := r.ReserveReturning(ctx, itemID, qty, updatedBy)
+	return err
+}
+
+func (r *pgInventoryRepo) ReserveReturning(ctx context.Context, itemID string, qty int32, updatedBy string) (*Inventory, error) {
+	row, err := r.router.masterQueries.ReserveInventory(ctx, postgres.ReserveInventoryParams{
 		ItemID:           itemID,
 		ReservedQuantity: qty,
 		UpdatedBy:        updatedBy,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrInsufficientStock
+			return nil, ErrInsufficientStock
 		}
-		return err
+		return nil, err
 	}
-	return nil
+	return toDomainInventory(row), nil
+}
+
+func (r *pgInventoryRepo) ReserveWithTxReturning(ctx context.Context, itemID, warehouseID string, qty int32, txID, updatedBy string) (*Inventory, error) {
+	if warehouseID == "" {
+		warehouseID = "wh_default"
+	}
+	const cteSQL = `
+		WITH upd_inv AS (
+			UPDATE inventories
+			SET reserved_quantity = reserved_quantity + $2,
+			    updated_by = $3,
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE item_id = $1
+			  AND (quantity - reserved_quantity) >= $2
+			RETURNING item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
+		), ins_tx AS (
+			INSERT INTO inventory_transactions (
+				id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+			)
+			SELECT $4, item_id, $5, 'RESERVE', $2, (quantity - reserved_quantity), $3, $3, $3
+			FROM upd_inv
+		)
+		SELECT item_id, COALESCE(warehouse_id, 'wh_default') AS warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
+		FROM upd_inv
+	`
+	var row postgres.Inventory
+	err := r.router.masterPool.QueryRow(ctx, cteSQL, itemID, qty, updatedBy, txID, warehouseID).Scan(
+		&row.ItemID, &row.WarehouseID, &row.Quantity, &row.ReservedQuantity,
+		&row.SafetyStockThreshold, &row.CreatedAt, &row.CreatedBy, &row.UpdatedAt, &row.UpdatedBy,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInsufficientStock
+		}
+		return nil, err
+	}
+	return toDomainInventory(row), nil
 }
 
 func (r *pgInventoryRepo) Deduct(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	_, err := r.router.masterQueries.DeductInventory(ctx, postgres.DeductInventoryParams{
+	_, err := r.DeductReturning(ctx, itemID, qty, updatedBy)
+	return err
+}
+
+func (r *pgInventoryRepo) DeductReturning(ctx context.Context, itemID string, qty int32, updatedBy string) (*Inventory, error) {
+	row, err := r.router.masterQueries.DeductInventory(ctx, postgres.DeductInventoryParams{
 		ItemID:    itemID,
 		Quantity:  qty,
 		UpdatedBy: updatedBy,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrInsufficientStock
+			return nil, ErrInsufficientStock
 		}
-		return err
+		return nil, err
 	}
-	return nil
+	return toDomainInventory(row), nil
 }
 
 func (r *pgInventoryRepo) Release(ctx context.Context, itemID string, qty int32, updatedBy string) error {
@@ -401,6 +448,53 @@ func (r *pgOrderRepo) Create(ctx context.Context, order *Order, items []*OrderIt
 }
 
 func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items []*OrderItem, outbox *OutboxEvent) error {
+	var ik pgtype.Text
+	if order.IdempotencyKey != "" {
+		ik = pgtype.Text{String: order.IdempotencyKey, Valid: true}
+	}
+
+	// Fast-path: collapse Order + single OrderItem + OutboxEvent into a 1-roundtrip atomic CTE.
+	if len(items) == 1 && outbox != nil {
+		it := items[0]
+		const cteSQL = `
+			WITH ins_order AS (
+				INSERT INTO orders (id, customer_id, total_amount, status, idempotency_key, created_by, updated_by)
+				VALUES ($1, $2, $3, $4, $5, $6, $7)
+				RETURNING created_at, updated_at
+			), ins_item AS (
+				INSERT INTO order_items (id, order_id, item_id, quantity, unit_price, created_by, updated_by)
+				VALUES ($8, $1, $9, $10, $11, $12, $13)
+				RETURNING created_at, updated_at
+			), ins_outbox AS (
+				INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status, retry_count, created_by, updated_by)
+				VALUES ($14, $15, $16, $17, $18, $19, $20, $21, $22)
+				RETURNING created_at, updated_at
+			)
+			SELECT o.created_at, o.updated_at, i.created_at, i.updated_at, e.created_at, e.updated_at
+			FROM ins_order o, ins_item i, ins_outbox e
+		`
+		var oCreated, oUpdated, iCreated, iUpdated, eCreated, eUpdated pgtype.Timestamptz
+		err := r.router.masterPool.QueryRow(ctx, cteSQL,
+			order.ID, order.CustomerID, order.TotalAmount, order.Status, ik, order.CreatedBy, order.UpdatedBy,
+			it.ID, it.ItemID, it.Quantity, it.UnitPrice, it.CreatedBy, it.UpdatedBy,
+			outbox.ID, outbox.AggregateType, outbox.AggregateID, outbox.EventType, outbox.Payload, outbox.Status, outbox.RetryCount, outbox.CreatedBy, outbox.UpdatedBy,
+		).Scan(&oCreated, &oUpdated, &iCreated, &iUpdated, &eCreated, &eUpdated)
+		if err != nil {
+			if isPGUniqueViolation(err) {
+				return ErrDuplicateKey
+			}
+			return err
+		}
+		order.CreatedAt = oCreated.Time
+		order.UpdatedAt = oUpdated.Time
+		it.OrderID = order.ID
+		it.CreatedAt = iCreated.Time
+		it.UpdatedAt = iUpdated.Time
+		outbox.CreatedAt = eCreated.Time
+		outbox.UpdatedAt = eUpdated.Time
+		return nil
+	}
+
 	tx, err := r.router.masterPool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to begin tx: %w", err)
@@ -408,11 +502,6 @@ func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items 
 	defer tx.Rollback(ctx)
 
 	qtx := r.router.masterQueries.WithTx(tx)
-
-	var ik pgtype.Text
-	if order.IdempotencyKey != "" {
-		ik = pgtype.Text{String: order.IdempotencyKey, Valid: true}
-	}
 
 	createdOrder, err := qtx.CreateOrder(ctx, postgres.CreateOrderParams{
 		ID:             order.ID,
@@ -889,6 +978,47 @@ func (r *pgBillingRepo) ListInvoices(ctx context.Context, limit int32) ([]*Invoi
 func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, lines []*JournalLine) error {
 	if err := ValidateJournalEntry(entry, lines); err != nil {
 		return err
+	}
+
+	// Fast-path: collapse JournalEntry + 2 balanced JournalLines into a 1-roundtrip atomic CTE.
+	if len(lines) == 2 {
+		l1, l2 := lines[0], lines[1]
+		const cteSQL = `
+			WITH ins_entry AS (
+				INSERT INTO journal_entries (id, invoice_id, description, total_amount, created_by, updated_by)
+				VALUES ($1, $2, $3, $4, $5, $6)
+				RETURNING created_at, updated_at
+			), ins_l1 AS (
+				INSERT INTO journal_lines (id, journal_entry_id, account_code, account_name, debit_amount, credit_amount, created_by, updated_by)
+				VALUES ($7, $1, $8, $9, $10, $11, $12, $13)
+				RETURNING created_at, updated_at
+			), ins_l2 AS (
+				INSERT INTO journal_lines (id, journal_entry_id, account_code, account_name, debit_amount, credit_amount, created_by, updated_by)
+				VALUES ($14, $1, $15, $16, $17, $18, $19, $20)
+				RETURNING created_at, updated_at
+			)
+			SELECT e.created_at, e.updated_at, l1.created_at, l1.updated_at, l2.created_at, l2.updated_at
+			FROM ins_entry e, ins_l1 l1, ins_l2 l2
+		`
+		var eCreated, eUpdated, l1Created, l1Updated, l2Created, l2Updated pgtype.Timestamptz
+		err := r.router.masterPool.QueryRow(ctx, cteSQL,
+			entry.ID, entry.InvoiceID, entry.Description, entry.TotalAmount, entry.CreatedBy, entry.UpdatedBy,
+			l1.ID, l1.AccountCode, l1.AccountName, l1.DebitAmount, l1.CreditAmount, l1.CreatedBy, l1.UpdatedBy,
+			l2.ID, l2.AccountCode, l2.AccountName, l2.DebitAmount, l2.CreditAmount, l2.CreatedBy, l2.UpdatedBy,
+		).Scan(&eCreated, &eUpdated, &l1Created, &l1Updated, &l2Created, &l2Updated)
+		if err != nil {
+			return fmt.Errorf("create journal cte: %w", err)
+		}
+		entry.CreatedAt = eCreated.Time
+		entry.UpdatedAt = eUpdated.Time
+		l1.JournalEntryID = entry.ID
+		l1.CreatedAt = l1Created.Time
+		l1.UpdatedAt = l1Updated.Time
+		l2.JournalEntryID = entry.ID
+		l2.CreatedAt = l2Created.Time
+		l2.UpdatedAt = l2Updated.Time
+		entry.Lines = []JournalLine{*l1, *l2}
+		return nil
 	}
 
 	tx, err := r.router.masterPool.Begin(ctx)

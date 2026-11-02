@@ -33,17 +33,6 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 		return nil, errors.New("customer_id and at least one item are required")
 	}
 
-	// Idempotency check if idempotency key is present
-	if req.IdempotencyKey != "" {
-		existing, err := s.orderRepo.GetByIdempotencyKey(ctx, req.IdempotencyKey)
-		if err == nil && existing != nil {
-			items, _ := s.orderRepo.ListItems(ctx, existing.ID)
-			return &orderv1.CreateOrderResponse{
-				Order: toProtoOrder(existing, items),
-			}, nil
-		}
-	}
-
 	operator := req.Operator
 	if operator == "" {
 		operator = "system"
@@ -110,6 +99,14 @@ func (s *Service) CreateOrder(ctx context.Context, req *orderv1.CreateOrderReque
 
 	// Atomically persist Order + OrderItems + OutboxEvent in single DB transaction (P1)
 	if err := s.orderRepo.CreateWithOutbox(ctx, order, dbItems, outboxEvent); err != nil {
+		if errors.Is(err, db.ErrDuplicateKey) && req.IdempotencyKey != "" {
+			if existing, getErr := s.orderRepo.GetByIdempotencyKey(ctx, req.IdempotencyKey); getErr == nil && existing != nil {
+				items, _ := s.orderRepo.ListItems(ctx, existing.ID)
+				return &orderv1.CreateOrderResponse{
+					Order: toProtoOrder(existing, items),
+				}, nil
+			}
+		}
 		return nil, fmt.Errorf("failed to persist order and outbox event: %w", err)
 	}
 
