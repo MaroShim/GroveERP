@@ -81,10 +81,10 @@
 - [x] `doc/MODULE_FINANCE_AND_ACCOUNTING.ko.md`: 복식부기 WORM 대차평형, COA, 수금(AR)/지급(AP)/경비승인 SSOT
 - [x] `doc/MODULE_LOGISTICS_AND_WAREHOUSE.ko.md`: 다중 창고 토폴로지, 안전재고 임계치 및 저재고 경보, 입고 파이프라인
 - [x] `doc/MODULE_CRM_AND_B2B.ko.md`: B2B 고객사 신용 등급, 사전 여신 한도(Credit Limit) 검증 및 미수금 동기화
-- [x] `doc/MODULE_HRM_AND_ORGANIZATION.ko.md`: 계층형 부서 트리, PocketBase 격리 IdP 경계(Invariant 1), 사원 및 근태 마스터
+- [x] `doc/MODULE_HRM_AND_ORGANIZATION.ko.md`: 계층형 부서 트리, PocketBase 격리 IdP 경계 [INVARIANT:PocketBaseIsolatedIdP], 사원 및 근태 마스터
 - [x] `doc/DECLARATIVE_RBAC_AND_PERMISSIONS.ko.md`: 2단계 인가(역할 vs 선언형 권한), `RequirePermission` 가이드
 - [x] `doc/INTERNATIONALIZATION_I18N.ko.md`: `//go:embed` 순수 바이너리 내장 i18n 엔진, 0ms 사전 룩업, 쿠키 기반 세션 연동
-- [x] `doc/EVENT_NOTIFICATION_SYSTEM.ko.md`: 유계 링 버퍼(100), 비블로킹 팬아웃(Rule 29), htmx 3초 폴링 피드
+- [x] `doc/EVENT_NOTIFICATION_SYSTEM.ko.md`: 유계 링 버퍼(100), 비블로킹 팬아웃 [RULE:NonBlockingSink], htmx 3초 폴링 피드
 - [x] `doc/NEW_MODULE_DEVELOPER_GUIDE.ko.md`: 7단계 신규 도메인 모듈 스캐폴딩 및 하이브리드 브릿지 연동 튜토리얼
 - [x] `doc/HERMETIC_TESTING_GUIDE.ko.md`: Docker 없는 0.2ms(~180µs) 13단계 E2E 밀폐형 테스트 하네스 아키텍처 가이드
 
@@ -207,7 +207,7 @@
 - [ ] `orders` 및 `outbox_events` 테이블의 월별/연도별 Range 파티셔닝 DDL 검토
 
 ### [-] 5.4 PocketBase 외부 의존 제거 및 내장 Auth 통합 (Postponed)
-- **보류 사유**: GEMINI.md Rule 1(PocketBase 격리 IdP 원칙)에 따라 인증 DB와 ERP 비즈니스 DB의 물리적 격리를 유지하기 위해 현행 구조 유지.
+- **보류 사유**: GEMINI.md [INVARIANT:PocketBaseIsolatedIdP] 원칙에 따라 인증 DB와 ERP 비즈니스 DB의 물리적 격리를 유지하기 위해 현행 구조 유지.
 
 ---
 
@@ -236,11 +236,16 @@
 - [ ] `fsnotify` 및 Consul KV Watch를 결합한 `sync/atomic.Pointer[Config]` 불변 설정 원자적 교체 메커니즘
 - [ ] 프로세스 재시작 없이 런타임에 로그 레벨, DB 풀 크기, 서킷 브레이커 임계치, 특정 모듈 활성화 즉시 반영 (0ms 지연)
 
+### [ ] 6.6 레거시 숫자 중심 규칙 인용(`Rule N`, `Invariant N`)의 슬러그 마이그레이션 (Code Review / Refactoring 시 점진 적용)
+- [ ] 코드 리뷰 및 리팩토링으로 해당 파일을 수정할 때, 주변의 `Rule N` / `Invariant N` 인용을 `[INVARIANT:Slug]` 또는 `[RULE:Slug]`로 함께 교체 (대상: `cmd/grove`, `internal/*`, `gateway/*` Go 주석, `CHANGELOG.md`, `doc/*`, `notes/*`)
+- [ ] 과거 번호 체계와 현재 번호가 불일치하는 인용이 많으므로 기계적 치환 금지, 항목별 의미 확인 후 매핑
+- [x] 신규 주석 및 문서는 처음부터 슬러그/명칭으로만 인용 (`GEMINI.md`, `GEMINI.ko.md` Rule Reference Policy 반영 완료)
+
 ---
 
 ## Completed Milestones Archive (완료된 작업 이력)
 
-### [x] M1. 코어 아키텍처 & 고성능 엔지니어링 7대 원칙 (Rule 13)
+### [x] M1. 코어 아키텍처 & 고성능 엔지니어링 베이스라인 [INVARIANT:HighThroughputBaseline]
 - [x] 멀티콜 단일 바이너리(`bin/grove`), 로컬 Direct Ingress(`:8080`), Traefik 선택적 프로필(`--ingress`) 분리
 - [x] 단조 증가 ULID(`internal/id`), `CreateWithOutbox` 단일 원자 트랜잭션, Bytedance Sonic SIMD JSON, Uber Zap 구조화 로깅
 - [x] `grove doctor` 환경 자가진단 엔진 및 `grove dev seed` / `grove db seed` 멱등 데모 데이터 시더

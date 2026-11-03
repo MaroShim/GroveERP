@@ -118,7 +118,7 @@ var postgresMigrations embed.FS
 
 **실감 포인트**: 주문 생성과 아웃박스 이벤트 적재를 한 트랜잭션으로 묶는 `CreateWithOutbox` 같은 복잡한 작업도, DB 드라이버 수준의 네이티브 원자적 트랜잭션(`BEGIN ... COMMIT`)을 직접 제어하므로 데이터 누락이나 불일치가 물리적으로 발생할 수 없습니다.
 
-### 3.3 고처리량 핫패스 성능 베이스라인 (Rule 13: 3,018 TPS Baseline)
+### 3.3 고처리량 핫패스 성능 베이스라인 [INVARIANT:HighThroughputBaseline] (3,018 TPS Baseline)
 
 Grove는 단순한 코드 생성에 그치지 않고, 모든 도메인 모듈의 트랜잭션 핫패스가 기본적으로 준수해야 할 **4대 고처리량 DB/캐시 엔지니어링 베이스라인**을 확립하여 단일 노드 **3,018.0 TPS (P50 18.08ms, Min 1.65ms)**를 기본 성능 기준선으로 유지합니다:
 

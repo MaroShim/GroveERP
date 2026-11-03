@@ -25,7 +25,7 @@ GroveERP is a high-performance, cloud-native hybrid microservice ERP platform wr
 |               htmx Server-Driven Web UI & OpenAPI 3.0 Interactive Swagger       |
 +---------------------------------------------------------------------------------+
                                          |
-                       Hybrid Bridge Registry (Rule 6)
+                       Hybrid Bridge Registry [INVARIANT:SingleGoModMonorepo]
              [APP_MODE=monolith]                 [APP_MODE=microservice]
                       |                                     |
        In-Memory Function Calls (0ms)              Kitex Netpoll RPC (TCP/UDS)
@@ -53,13 +53,13 @@ GroveERP is a high-performance, cloud-native hybrid microservice ERP platform wr
 ### 1. Develop as a Monolith, Deploy as Microservices
 Switch between in-memory zero-latency method dispatch (`0ms`) and distributed Kitex Netpoll RPC without changing a single line of business logic via the `--mode=monolith` or `--mode=microservice` flag.
 
-### 2. Single-Roundtrip Atomic CTE & Transactional Outbox (Rule 13 — 3,018 TPS Baseline)
+### 2. Single-Roundtrip Atomic CTE & Transactional Outbox [INVARIANT:HighThroughputBaseline] (3,018 TPS Baseline)
 Orders, line items, and outbox event records (`CreateWithOutbox`), as well as double-entry journal headers and debit/credit lines (`CreateJournal`), are persisted in a **single 1-roundtrip atomic PostgreSQL CTE (`WITH ... INSERT ... SELECT`)**. Combined with Rueidis L1 RAM Write-Through caching (~100ns), optimistic idempotency on `UNIQUE` constraints, and conditional `UPDATE ... RETURNING *` inventory reservations, Grove sustains **3,018.0 orders/sec (P50 18.08ms, Min 1.65ms)** with 100% double-entry ledger balance and zero distributed two-phase commits.
 
 ### 3. Dual Storage SSOT with sqlc & goose
 Zero ORM overhead. Type-safe SQL generation for both PostgreSQL (`pgx/v5`) and MariaDB (`mysql`). Embedded DDL migrations via `//go:embed` allow single-binary execution with automatic schema upgrades.
 
-### 4. Buildless Server-Driven UI (Rule 11)
+### 4. Buildless Server-Driven UI [INVARIANT:BuildlessFrontend]
 Pure HTML5 and Go `html/template` paired with `htmx` for 5-second live polling and instantaneous partial DOM swaps. No Node.js, Webpack, or heavy JavaScript framework overhead.
 
 ---
@@ -108,7 +108,7 @@ Inject foundational enterprise hardware catalog items, initial stock levels, and
 ./bin/grove dev seed
 ```
 
-### 4. Verify System Health (Rule 28)
+### 4. Verify System Health
 Run the self-diagnostic environment verification probe:
 ```bash
 ./bin/grove doctor
@@ -153,7 +153,7 @@ Access the services:
 ## CLI Command Reference
 
 ```bash
-# 1. System Self-Diagnostic (Rule 28)
+# 1. System Self-Diagnostic
 grove doctor
 
 # 2. Local Infrastructure Management
@@ -181,7 +181,7 @@ grove status                    # Inspect daemon PID, uptime, and HTTP health
 grove restart                   # Graceful restart reusing flags
 grove stop                      # Clean SIGTERM shutdown with 10s SIGKILL escalation
 
-# 6. IDL & Code Generation (Rule 4)
+# 6. IDL & Code Generation [INVARIANT:ProtobufSSOT]
 grove idl gen                   # Generate Kitex & gRPC stubs from idl/proto/*.proto
 
 # 7. Service Scaffolding

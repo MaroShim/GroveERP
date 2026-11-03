@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary
 
-Grove의 고성능 엔지니어링 원칙(Rule 13: 단조 증가 ULID, 단일 원자적 `CreateWithOutbox` 트랜잭션, Rueidis L1 CSC 캐싱, Sonic SIMD 직렬화, NATS JetStream 배치 디스패처)을 바탕으로 한 실제 트랜잭션 종단간(E2E) 처리 성능 및 초당 처리량(TPS) 실측 분석 기록입니다.
+Grove의 고성능 엔지니어링 베이스라인 [INVARIANT:HighThroughputBaseline](단조 증가 ULID, 단일 원자적 `CreateWithOutbox` 트랜잭션, Rueidis L1 CSC 캐싱, Sonic SIMD 직렬화, NATS JetStream 배치 디스패처)을 바탕으로 한 실제 트랜잭션 종단간(E2E) 처리 성능 및 초당 처리량(TPS) 실측 분석 기록입니다.
 
 - **단일 트랜잭션 E2E 완결 시간**: **~250 ms (0.25초)** (주문 접수부터 복식부기 회계 원장 최종 기표까지)
 - **실측 트랜잭션 처리량 (TPS)**: 256 커넥션 풀 + 단일 CTE 최적화 기준 **3,018.0 TPS** (동기 쓰기, P50 18.08ms, Min 1.65ms) 및 **100,000+ msgs/sec** (비동기 NATS 스트리밍)

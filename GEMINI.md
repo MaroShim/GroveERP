@@ -23,53 +23,61 @@ GroveERP is a cloud-native hybrid microservice ERP platform combining the Byteda
 
 ## 2. Core Architectural Invariants
 
-### Invariant 1: PocketBase Isolated IdP
+> **Rule Reference Policy (Immutable Slug & Name Primacy)**:
+> Sequential numbers in this document are purely editorial layout indexes subject to insertion, deletion, and reordering shifts.
+> In all source code comments, ADRs, commit messages, code reviews, and technical documentation:
+> **NEVER cite rules solely by volatile sequence numbers** (e.g. `Rule 1`, `Rule 4`, or `Rule 13`).
+> **ALWAYS cite rules by their immutable slug or canonical title** (e.g. `[INVARIANT:HighThroughputBaseline]`, `[INVARIANT:PocketBaseIsolatedIdP]`, or `[INVARIANT:ProtobufSSOT]`).
+
+---
+
+### Invariant 1: [INVARIANT:PocketBaseIsolatedIdP] PocketBase Isolated IdP
 1. **SQLite Storage Boundary**: PocketBase internal SQLite holds strictly account (email, password, roles) and JWT metadata. Never persist ERP business entities (orders, inventory, ledger) in PocketBase.
 2. **Zero-Hop Coupling**: Hertz Gateway verifies issued JWT signatures locally without runtime dependencies on PocketBase code or DB.
 
-### Invariant 2: RDBMS SSOT & CQRS Read Replica Routing
+### Invariant 2: [INVARIANT:RdbmsSsotCqrs] RDBMS SSOT & CQRS Read Replica Routing
 1. **Relational SSOT**: All ERP domain models and immutable accounting ledgers reside strictly in PostgreSQL or MariaDB.
 2. **DIP Repository Interfaces**: Domain services depend solely on Go interfaces (`ItemRepository`, `OrderRepository`), never concrete SQL implementations.
 3. **CQRS Read Replica Routing**: Read queries (`Get`, `List`) round-robin across read replicas (`READ_REPLICA_DSNS`), while writes (`Create`, `Update`, Outbox) strictly route to Master with automatic failover to Master on replica failure.
 
-### Invariant 3: goose Embedded Migrations (`//go:embed`)
+### Invariant 3: [INVARIANT:GooseEmbeddedMigrations] goose Embedded Migrations (`//go:embed`)
 1. Embedded DDL migrations unified via goose for zero-dependency runtime schema bootstrap:
    - `internal/db/migrations/postgres/*.sql` (PostgreSQL dialect)
    - `internal/db/migrations/mariadb/*.sql` (MariaDB dialect)
 2. Every migration file must maintain pair-balanced `+goose Up` and `+goose Down`.
 
-### Invariant 4: IDL Protobuf SSOT
+### Invariant 4: [INVARIANT:ProtobufSSOT] IDL Protobuf SSOT
 1. All domain models and RPC contracts standardize strictly on Protobuf (`idl/proto/*.proto`).
 2. Run `grove idl gen` to simultaneously produce Kitex Netpoll stubs and standard grpc-go stubs.
 
-### Invariant 5: Network Decoupling & Graceful IPC Fallbacks
+### Invariant 5: [INVARIANT:NetworkDecoupling] Network Decoupling & Graceful IPC Fallbacks
 1. **External**: Traefik Ingress, Hertz Gateway (Netpoll I/O + Sonic SIMD JSON), grpc-go.
 2. **Internal**: Kitex Netpoll RPC.
 3. **IPC Adaptation**:
    - macOS / Local Dev: POSIX Unix Domain Socket (UDS) / Loopback TCP graceful fallback.
    - Linux Production (Nomad): Zero-copy shared memory acceleration via `shmipc-go` (`--enable-shmipc`).
 
-### Invariant 6: Single `go.mod` Monorepo
+### Invariant 6: [INVARIANT:SingleGoModMonorepo] Single `go.mod` Monorepo
 No nested `go.mod` across services. A single root `go.mod` prevents dependency hell and enables instant 0ms bridge switching.
 
-### Invariant 7: Multi-Tier Caching (L1 CSC ~100ns) & Event Streaming
+### Invariant 7: [INVARIANT:MultiTierCaching] Multi-Tier Caching (L1 CSC ~100ns) & Event Streaming
 1. **Rueidis L1 Client-Side Caching (CSC)**: In-process RAM caching (~100ns latency) with Valkey RESP3 Invalidation cluster broadcast.
 2. **Singleflight Stampede Suppression**: `Cache.GetOrCompute` coalesces duplicate concurrent queries on cold cache or invalidation bursts.
 3. **Valkey Distributed Lock**: Acquire `lock:inventory:item:*` for concurrent stock deduction.
 4. **Transactional Outbox & NATS JetStream**: Persist business writes and outbox events in a single atomic transaction (`CreateWithOutbox`), then dispatch to NATS JetStream.
 5. **3-Tiered DLQ & AutoReplayer**: Exponential retry (attempts 1-4) -> delayed AutoReplayer (5-7) -> isolation in `GROVE_EVENTS_DLQ`.
 
-### Invariant 8: Single Transaction Vertical Slice First (Backbone First)
+### Invariant 8: [INVARIANT:BackboneFirst] Single Transaction Vertical Slice First (Backbone First)
 Prioritize end-to-end verification of the core transactional backbone:
 `POST /api/orders` -> Item lookup (0ms/Kitex) -> Stock lock (Valkey) -> Atomic persist & outbox (sqlc) -> JetStream streaming -> Stock deduction & WORM double-entry journal entry.
 
-### Invariant 9: Observability by Context (Code Hook First, Infra Later)
+### Invariant 9: [INVARIANT:ObservabilityByContext] Observability by Context (Code Hook First, Infra Later)
 1. Pass `context.Context` as 1st parameter across all handlers, services, and repositories.
 2. Gateway generates monotonic ULID (`X-Request-ID`) and propagates via Kitex RPC metadata.
 3. Uber Zap (`internal/logger`) binds `trace_id` and `service_name` to all log records.
 4. OpenTelemetry SDK tracer (`--enable-tracer`) connects to context for Jaeger (`:16686`) APM waterfall tracing.
 
-### Invariant 10: Production Skeletons (6 Live Invariants)
+### Invariant 10: [INVARIANT:ProductionSkeletons] Production Skeletons (6 Live Invariants)
 - Specification: [`doc/PRODUCTION_SKELETONS.md`](doc/PRODUCTION_SKELETONS.md)
 1. **Unified AppError**: Consistent domain error codes and HTTP status mapping.
 2. **Idempotency-Key**: Required header on critical write endpoints.
@@ -78,10 +86,10 @@ Prioritize end-to-end verification of the core transactional backbone:
 5. **Tiered Timeout Isolation**: Gateway (5s) > RPC (2s) > DB (1.5s) > Cache (0.2s) to prevent cascading failures.
 6. **12-Factor Config**: Flag > Environment (`GROVE_*`) > `config.yaml` > Defaults.
 
-### Invariant 11: Frontend Standard (Buildless Pure HTML & htmx)
+### Invariant 11: [INVARIANT:BuildlessFrontend] Frontend Standard (Buildless Pure HTML & htmx)
 Zero Node.js/Webpack build tools. Pure HTML5 + Go `html/template` + `htmx` partial DOM swaps embedded in binary (`//go:embed`).
 
-### Invariant 12: 2-Tier Testing Pyramid & Verification Pipeline
+### Invariant 12: [INVARIANT:TestingPyramid] 2-Tier Testing Pyramid & Verification Pipeline
 1. **Tier 1 (Fast-Path Hermetic In-Memory Test)**:
    - Run: `grove test --hermetic` or `make test-hermetic`
    - Complete 8-step E2E transactional lifecycle, Saga compensation, and DLQ replay in < 1ms (~300µs) with zero external Docker infrastructure.
@@ -90,7 +98,7 @@ Zero Node.js/Webpack build tools. Pure HTML5 + Go `html/template` + `htmx` parti
    - Test: `go test -v -race ./...` (100% PASS, 0 data races)
    - Commit: Conventional Commits with zero decorative emojis.
 
-### Invariant 13: High-Throughput Engineering Baseline (Rule 13 — 3,000+ TPS Baseline)
+### Invariant 13: [INVARIANT:HighThroughputBaseline] High-Throughput Engineering Baseline (3,000+ TPS Baseline)
 1. **Single-Roundtrip Atomic CTE (`1-Roundtrip CTE`)**: Collapse multi-table writes (`CreateWithOutbox`: `orders` + `order_items` + `outbox_events`; `CreateJournal`: `journal_entries` + `journal_lines`; `ReserveWithTxReturning`: `inventories` + `inventory_transactions`) into a single `WITH ... INSERT/UPDATE ... SELECT` CTE roundtrip instead of multi-statement `BEGIN ... COMMIT` chains.
 2. **L1 CSC (~100ns) & Write-Through Caching**: Serve hot master/credit lookups from Rueidis L1 RAM cache. On mutations (`AdjustBalance`, `ReserveStock`), update cache via **Write-Through (`Cache.Set`)** from `UPDATE ... RETURNING *` rather than `Cache.Delete` to prevent cache-miss storms on hot paths.
 3. **Optimistic Idempotency & Conditional `UPDATE ... RETURNING`**: Never execute upfront `SELECT GetByIdempotencyKey` before `INSERT`; handle duplicates strictly on `UNIQUE` constraint violation (`errors.Is(err, db.ErrDuplicateKey)`). Execute stock/balance reservations via single conditional `UPDATE ... WHERE available >= $qty RETURNING *`, eliminating redundant `SELECT` and distributed lock roundtrips.

@@ -22,7 +22,7 @@
 
 ---
 
-## 2. Protobuf IDL 단일 진실 공급원(SSOT)과 Kitex 스텁 관리 (Rule 4)
+## 2. Protobuf IDL 단일 진실 공급원(SSOT)과 Kitex 스텁 관리 [INVARIANT:ProtobufSSOT]
 
 * **상황**: 서비스 간 통신 인터페이스나 모델을 확장할 때 발생하기 쉬운 실수입니다.
 * **지뢰밭**:
@@ -35,7 +35,7 @@
 
 ---
 
-## 3. 단일 원자적 트랜잭션 `CreateWithOutbox` 준수 (Rule 13.1)
+## 3. 단일 원자적 트랜잭션 `CreateWithOutbox` 준수 [INVARIANT:HighThroughputBaseline]
 
 * **상황**: 주문 결제나 상태 변경 시 비즈니스 데이터와 NATS 전파용 Transactional Outbox 이벤트를 DB에 기록할 때.
 * **지뢰밭**:
