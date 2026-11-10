@@ -250,14 +250,18 @@
 - [x] `notes/CORE_KERNEL_TOPOLOGY.ko.md`: 코어 커널(6대 도메인)과 위성 서비스(HRM, Auth) 토폴로지 정의 완료
 - [x] `notes/TRANSACTION_AND_DOMAIN_BOUNDARIES.ko.md`: 트랜잭션 경계와 도메인 모듈 경계 분리 가이드 정립 완료
 
-### [ ] 6.9 ADR-0004 기반 코어 커널 단일 트랜잭션 구현 및 분산 부채 청소
+### [ ] 6.9 ADR-0004 기반 모듈러 모놀리스 코어 커널 리팩토링
+> 계획 상세: [`notes/MODULAR_MONOLITH_REFACTORING_PLAN.ko.md`](notes/MODULAR_MONOLITH_REFACTORING_PLAN.ko.md)
 - [ ] **Phase 1: 트랜잭션 인프라 구축 (`internal/db`)**: `UnitOfWork` 및 `WithTransaction` 표준 헬퍼 구현
 - [ ] **Phase 2: 코어 3대 트랜잭션 파이프라인 전환**:
   - `Order`: `CancelOrderTx` (주문취소 + 재고복원 + 역분개) 단일 트랜잭션화
   - `Procurement`: `ReceiveGoodsTx` (입고증 + 재고증가 + 매입전표) 단일 트랜잭션화
   - `Payroll`: `ApprovePayrollTx` (대장승인 + 급여전표) 단일 트랜잭션화
-- [ ] **Phase 3: 불필요한 분산 레이어 청소 (Radical KISS)**: 내부 도메인 동기화용 Outbox 디스패처, DLQ, Saga 보상 컨슈머 삭제
-- [ ] **Phase 4: Hermetic E2E 테스트 및 벤치마크 검증**: `grove test --hermetic` (< 1ms) 100% 패스
+- [ ] **Phase 3: 기준정보 및 수불 완치**:
+  - `TransferStockTx` 창고 간 실제 물리 재고 원자적 이동 구현
+  - `Customer` 여신 실시간 원자적 통제 결합
+- [ ] **Phase 4: 불필요한 분산 레이어 청소 (Radical KISS)**: 내부 도메인 동기화용 Outbox 디스패처, DLQ, Saga 보상 컨슈머 삭제
+- [ ] **Phase 5: Hermetic E2E 테스트 및 벤치마크 검증**: `grove test --hermetic` (< 1ms) 100% 패스 및 `go test -race` 통과
 
 ### [ ] 6.10 전 코드베이스 적대적 제네시스 감사 (Full Codebase Adversarial Genesis Audit)
 > 진행 기록: [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md)
