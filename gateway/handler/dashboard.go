@@ -869,58 +869,66 @@ func (h *DashboardHandler) CancelOrder(ctx context.Context, c *app.RequestContex
 		return
 	}
 
-	// 2. Transition order status to CANCELLED and emit order.cancelled outbox event
-	_, cancelErr := h.bridge.Order().CancelOrder(ctx, &orderv1.CancelOrderRequest{
-		Id:       orderID,
-		Reason:   "dashboard_manual_cancellation",
-		Operator: operator,
-	})
-	if cancelErr != nil {
-		orders := h.fetchOrders(ctx)
-		_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
-			Orders: orders,
-			Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Failed to cancel order %s: %v", orderID, cancelErr)},
-		})
-		return
-	}
-
-	// Check if invoice was already issued for this order (meaning stock was deducted by fulfillment)
-	isFulfilled := prevStatus == "CONFIRMED"
-	if !isFulfilled && h.bridge.Billing() != nil {
-		if invRes, err := h.bridge.Billing().GetInvoice(ctx, &billingv1.GetInvoiceRequest{Id: fmt.Sprintf("inv_auto_%s", orderID)}); err == nil && invRes != nil && invRes.Invoice != nil {
-			isFulfilled = true
-		}
-	}
-
-	// 3. Saga Compensating Transactions:
-	// A) Inventory Compensation:
-	for _, it := range orderRes.Order.Items {
-		if isFulfilled {
-			// Stock was deducted; restore quantity
-			_, _ = h.bridge.Inventory().RestoreStock(ctx, &inventoryv1.RestoreStockRequest{
-				ItemId:   it.ItemId,
-				Quantity: it.Quantity,
-				OrderId:  orderID,
-				Operator: operator,
+	// 2. Execute cancellation
+	if orch := h.bridge.Orchestrator(); orch != nil {
+		// Atomic Modular Monolith Path: Order Cancel + Stock Restore + Reversal Journal in single ACID TX
+		_, cancelErr := orch.CancelOrderAtomic(ctx, orderID, "dashboard_manual_cancellation", operator)
+		if cancelErr != nil {
+			orders := h.fetchOrders(ctx)
+			_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+				Orders: orders,
+				Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Failed to cancel order %s: %v", orderID, cancelErr)},
 			})
-		} else {
-			// Stock was only reserved; release reservation
-			_, _ = h.bridge.Inventory().ReleaseStock(ctx, &inventoryv1.ReleaseStockRequest{
-				ItemId:   it.ItemId,
-				Quantity: it.Quantity,
-				OrderId:  orderID,
-				Operator: operator,
-			})
+			return
 		}
-	}
-
-	// B) Billing Ledger Compensation: Create Reversal Journal Entry
-	if isFulfilled && h.bridge.Billing() != nil {
-		_, _ = h.bridge.Billing().CreateReversal(ctx, &billingv1.CreateReversalRequest{
-			OrderId:  orderID,
-			Reason:   "Order " + orderID + " cancellation",
+	} else {
+		// Legacy / Pure Microservice Path with distributed calls
+		_, cancelErr := h.bridge.Order().CancelOrder(ctx, &orderv1.CancelOrderRequest{
+			Id:       orderID,
+			Reason:   "dashboard_manual_cancellation",
 			Operator: operator,
 		})
+		if cancelErr != nil {
+			orders := h.fetchOrders(ctx)
+			_ = web.Render(c, h.templates, "order_table", OrderTableViewData{
+				Orders: orders,
+				Alert:  &AlertData{Type: "error", Message: fmt.Sprintf("Failed to cancel order %s: %v", orderID, cancelErr)},
+			})
+			return
+		}
+
+		isFulfilled := prevStatus == "CONFIRMED"
+		if !isFulfilled && h.bridge.Billing() != nil {
+			if invRes, err := h.bridge.Billing().GetInvoice(ctx, &billingv1.GetInvoiceRequest{Id: fmt.Sprintf("inv_auto_%s", orderID)}); err == nil && invRes != nil && invRes.Invoice != nil {
+				isFulfilled = true
+			}
+		}
+
+		for _, it := range orderRes.Order.Items {
+			if isFulfilled {
+				_, _ = h.bridge.Inventory().RestoreStock(ctx, &inventoryv1.RestoreStockRequest{
+					ItemId:   it.ItemId,
+					Quantity: it.Quantity,
+					OrderId:  orderID,
+					Operator: operator,
+				})
+			} else {
+				_, _ = h.bridge.Inventory().ReleaseStock(ctx, &inventoryv1.ReleaseStockRequest{
+					ItemId:   it.ItemId,
+					Quantity: it.Quantity,
+					OrderId:  orderID,
+					Operator: operator,
+				})
+			}
+		}
+
+		if isFulfilled && h.bridge.Billing() != nil {
+			_, _ = h.bridge.Billing().CreateReversal(ctx, &billingv1.CreateReversalRequest{
+				OrderId:  orderID,
+				Reason:   "Order " + orderID + " cancellation",
+				Operator: operator,
+			})
+		}
 	}
 
 	h.InvalidateStatusCache()
@@ -1655,11 +1663,17 @@ func (h *DashboardHandler) ReceiveGoods(ctx context.Context, c *app.RequestConte
 		operator = user.Email
 	}
 
-	res, err := h.bridge.Procurement().ReceiveGoods(ctx, &procurementv1.ReceiveGoodsRequest{
-		PoId:        poID,
-		WarehouseId: whID,
-		Operator:    operator,
-	})
+	var res *procurementv1.ReceiveGoodsResponse
+	var err error
+	if orch := h.bridge.Orchestrator(); orch != nil {
+		res, err = orch.ReceiveGoodsAtomic(ctx, poID, whID, operator)
+	} else {
+		res, err = h.bridge.Procurement().ReceiveGoods(ctx, &procurementv1.ReceiveGoodsRequest{
+			PoId:        poID,
+			WarehouseId: whID,
+			Operator:    operator,
+		})
+	}
 	vendors, orders := h.fetchProcurement(ctx)
 	if err != nil {
 		_ = web.Render(c, h.templates, "purchase_orders_table", ProcurementTableViewData{
@@ -1801,10 +1815,16 @@ func (h *DashboardHandler) ApprovePayrollRun(ctx context.Context, c *app.Request
 		operator = user.Email
 	}
 
-	res, err := h.bridge.Payroll().ApprovePayrollRun(ctx, &payrollv1.ApprovePayrollRunRequest{
-		Id:       runID,
-		Operator: operator,
-	})
+	var res *payrollv1.ApprovePayrollRunResponse
+	var err error
+	if orch := h.bridge.Orchestrator(); orch != nil {
+		res, err = orch.ApprovePayrollAtomic(ctx, runID, operator)
+	} else {
+		res, err = h.bridge.Payroll().ApprovePayrollRun(ctx, &payrollv1.ApprovePayrollRunRequest{
+			Id:       runID,
+			Operator: operator,
+		})
+	}
 	structures, runs, payslips := h.fetchPayroll(ctx)
 	if err != nil {
 		_ = web.Render(c, h.templates, "payroll_runs_table", PayrollTableViewData{

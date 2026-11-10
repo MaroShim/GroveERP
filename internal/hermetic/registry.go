@@ -1767,3 +1767,56 @@ func (r *memoryPayrollRepo) ListPayslipsByEmployee(ctx context.Context, employee
 	return res, total, nil
 }
 
+
+
+// memoryTx implements db.Tx for MemoryRegistry.
+type memoryTx struct {
+	reg *MemoryRegistry
+}
+
+func (tx *memoryTx) Orders() db.OrderRepository {
+	return tx.reg.Orders()
+}
+
+func (tx *memoryTx) Inventories() db.InventoryRepository {
+	return tx.reg.Inventories()
+}
+
+func (tx *memoryTx) InventoryTransactions() db.InventoryTransactionRepository {
+	return tx.reg.InventoryTransactions()
+}
+
+func (tx *memoryTx) Billing() db.BillingRepository {
+	return tx.reg.Billing()
+}
+
+func (tx *memoryTx) Finance() db.FinanceRepository {
+	return tx.reg.Finance()
+}
+
+func (tx *memoryTx) Procurement() db.ProcurementRepository {
+	return tx.reg.Procurement()
+}
+
+func (tx *memoryTx) Payroll() db.PayrollRepository {
+	return tx.reg.Payroll()
+}
+
+func (tx *memoryTx) Customers() db.CustomerRepository {
+	return tx.reg.Customers()
+}
+
+// memoryUOW implements db.UnitOfWork for hermetic in-memory execution.
+type memoryUOW struct {
+	reg *MemoryRegistry
+}
+
+func (u *memoryUOW) Execute(ctx context.Context, fn func(tx db.Tx) error) error {
+	tx := &memoryTx{reg: u.reg}
+	return fn(tx)
+}
+
+// UnitOfWork returns the db.UnitOfWork implementation for MemoryRegistry.
+func (r *MemoryRegistry) UnitOfWork() db.UnitOfWork {
+	return &memoryUOW{reg: r}
+}

@@ -86,6 +86,7 @@ func NewHarness() (*Harness, error) {
 
 	b, err := bridge.NewBridge(bridge.Config{
 		Mode:             bridge.ModeMonolith,
+		UOW:              mem.UnitOfWork(),
 		LocalProduct:     prodSvc,
 		LocalInventory:   invSvc,
 		LocalOrder:       orderSvc,

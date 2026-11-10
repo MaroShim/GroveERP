@@ -48,6 +48,7 @@ func (m *mockBridge) Customer() bridge.CustomerBridge   { return &mockCustomerBr
 func (m *mockBridge) HRM() bridge.HRMBridge             { return &mockHRMBridge{m} }
 func (m *mockBridge) Procurement() bridge.ProcurementBridge { return &mockProcurementBridge{} }
 func (m *mockBridge) Payroll() bridge.PayrollBridge     { return &mockPayrollBridge{} }
+func (m *mockBridge) Orchestrator() *bridge.Orchestrator { return nil }
 func (m *mockBridge) Mode() string                      { return "monolith" }
 
 type mockPayrollBridge struct{}

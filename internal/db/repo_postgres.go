@@ -2367,3 +2367,83 @@ func toDomainPostgresPayslip(p postgres.Payslip) *Payslip {
 
 
 
+
+
+// pgTx implements Tx for PostgreSQL transactions.
+type pgTx struct {
+	tx       pgx.Tx
+	registry *postgresRegistry
+	router   *pgRouter
+}
+
+func (t *pgTx) Orders() OrderRepository {
+	return &pgOrderRepo{router: t.router}
+}
+
+func (t *pgTx) Inventories() InventoryRepository {
+	return &pgInventoryRepo{router: t.router}
+}
+
+func (t *pgTx) InventoryTransactions() InventoryTransactionRepository {
+	return &pgInventoryTxRepo{router: t.router}
+}
+
+func (t *pgTx) Billing() BillingRepository {
+	return &pgBillingRepo{router: t.router}
+}
+
+func (t *pgTx) Finance() FinanceRepository {
+	return &pgFinanceRepo{router: t.router}
+}
+
+func (t *pgTx) Procurement() ProcurementRepository {
+	return &pgProcurementRepo{router: t.router}
+}
+
+func (t *pgTx) Payroll() PayrollRepository {
+	return &pgPayrollRepo{router: t.router}
+}
+
+func (t *pgTx) Customers() CustomerRepository {
+	return &pgCustomerRepo{router: t.router}
+}
+
+// pgUOW implements UnitOfWork for PostgreSQL.
+type pgUOW struct {
+	pool *pgxpool.Pool
+}
+
+func (u *pgUOW) Execute(ctx context.Context, fn func(tx Tx) error) error {
+	tx, err := u.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin postgres transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	q := postgres.New(tx)
+	txRouter := &pgRouter{
+		masterQueries: q,
+		replicaQueries: []*postgres.Queries{q},
+	}
+
+	txWrapper := &pgTx{
+		tx:     tx,
+		router: txRouter,
+	}
+
+	if err := fn(txWrapper); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed to commit postgres transaction: %w", err)
+	}
+	return nil
+}
+
+// UnitOfWork returns the UnitOfWork implementation for postgresRegistry.
+func (r *postgresRegistry) UnitOfWork() UnitOfWork {
+	return &pgUOW{pool: r.router.masterPool}
+}

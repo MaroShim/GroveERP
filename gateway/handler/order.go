@@ -167,12 +167,21 @@ func (h *OrderHandler) CancelOrder(ctx context.Context, c *app.RequestContext) {
 	}
 
 	requestID := middleware.GetRequestID(ctx)
+	operator := "gateway:" + requestID
 
-	res, err := h.bridge.Order().CancelOrder(ctx, &orderv1.CancelOrderRequest{
-		Id:       orderID,
-		Reason:   payload.Reason,
-		Operator: "gateway:" + requestID,
-	})
+	var (
+		res *orderv1.CancelOrderResponse
+		err error
+	)
+	if orch := h.bridge.Orchestrator(); orch != nil {
+		res, err = orch.CancelOrderAtomic(ctx, orderID, payload.Reason, operator)
+	} else {
+		res, err = h.bridge.Order().CancelOrder(ctx, &orderv1.CancelOrderRequest{
+			Id:       orderID,
+			Reason:   payload.Reason,
+			Operator: operator,
+		})
+	}
 	if err != nil {
 		c.Error(apperror.Wrap(apperror.ErrInvalidInput, err.Error(), consts.StatusBadRequest, err))
 		return

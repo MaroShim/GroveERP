@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/kitex/client"
+	"grove/internal/db"
 	billingv1 "grove/kitex_gen/billing/v1"
 	"grove/kitex_gen/billing/v1/billingservice"
 	customerv1 "grove/kitex_gen/customer/v1"
@@ -137,11 +138,13 @@ type BridgeRegistry interface {
 	HRM() HRMBridge
 	Procurement() ProcurementBridge
 	Payroll() PayrollBridge
+	Orchestrator() *Orchestrator
 	Mode() string
 }
 
 type Config struct {
 	Mode string // "monolith" or "microservice"
+	UOW  db.UnitOfWork
 
 	// Local services for Monolith in-memory (0ms) calls
 	LocalProduct     productv1.ProductService
@@ -175,26 +178,28 @@ type Config struct {
 }
 
 type bridgeRegistry struct {
-	mode        string
-	product     ProductBridge
-	inventory   InventoryBridge
-	order       OrderBridge
-	billing     BillingBridge
-	customer    CustomerBridge
-	hrm         HRMBridge
-	procurement ProcurementBridge
-	payroll     PayrollBridge
+	mode         string
+	product      ProductBridge
+	inventory    InventoryBridge
+	order        OrderBridge
+	billing      BillingBridge
+	customer     CustomerBridge
+	hrm          HRMBridge
+	procurement  ProcurementBridge
+	payroll      PayrollBridge
+	orchestrator *Orchestrator
 }
 
-func (b *bridgeRegistry) Product() ProductBridge         { return b.product }
-func (b *bridgeRegistry) Inventory() InventoryBridge     { return b.inventory }
-func (b *bridgeRegistry) Order() OrderBridge             { return b.order }
-func (b *bridgeRegistry) Billing() BillingBridge         { return b.billing }
-func (b *bridgeRegistry) Customer() CustomerBridge       { return b.customer }
-func (b *bridgeRegistry) HRM() HRMBridge                 { return b.hrm }
-func (b *bridgeRegistry) Procurement() ProcurementBridge { return b.procurement }
-func (b *bridgeRegistry) Payroll() PayrollBridge         { return b.payroll }
-func (b *bridgeRegistry) Mode() string                   { return b.mode }
+func (b *bridgeRegistry) Product() ProductBridge           { return b.product }
+func (b *bridgeRegistry) Inventory() InventoryBridge       { return b.inventory }
+func (b *bridgeRegistry) Order() OrderBridge               { return b.order }
+func (b *bridgeRegistry) Billing() BillingBridge           { return b.billing }
+func (b *bridgeRegistry) Customer() CustomerBridge         { return b.customer }
+func (b *bridgeRegistry) HRM() HRMBridge                   { return b.hrm }
+func (b *bridgeRegistry) Procurement() ProcurementBridge   { return b.procurement }
+func (b *bridgeRegistry) Payroll() PayrollBridge           { return b.payroll }
+func (b *bridgeRegistry) Orchestrator() *Orchestrator     { return b.orchestrator }
+func (b *bridgeRegistry) Mode() string                     { return b.mode }
 
 // NewBridge creates a new BridgeRegistry switching seamlessly between local in-memory and remote Kitex RPC.
 func NewBridge(cfg Config) (BridgeRegistry, error) {
@@ -230,6 +235,15 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 		if cfg.LocalPayroll != nil {
 			reg.payroll = &localPayrollBridge{svc: cfg.LocalPayroll}
 		}
+
+		reg.orchestrator = NewOrchestrator(
+			cfg.UOW,
+			reg.order,
+			reg.inventory,
+			reg.billing,
+			reg.procurement,
+			reg.payroll,
+		)
 		return reg, nil
 	}
 
@@ -305,6 +319,15 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 		}
 		reg.payroll = &remotePayrollBridge{cli: cli}
 	}
+
+	reg.orchestrator = NewOrchestrator(
+		cfg.UOW,
+		reg.order,
+		reg.inventory,
+		reg.billing,
+		reg.procurement,
+		reg.payroll,
+	)
 
 	return reg, nil
 }

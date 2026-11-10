@@ -2248,3 +2248,83 @@ func toDomainMariaDBPayslip(p mariadb.Payslip) *Payslip {
 
 
 
+
+
+// mariaTx implements Tx for MariaDB transactions.
+type mariaTx struct {
+	tx       *sql.Tx
+	registry *mariadbRegistry
+	router   *mariadbRouter
+}
+
+func (t *mariaTx) Orders() OrderRepository {
+	return &mariadbOrderRepo{router: t.router}
+}
+
+func (t *mariaTx) Inventories() InventoryRepository {
+	return &mariadbInventoryRepo{router: t.router}
+}
+
+func (t *mariaTx) InventoryTransactions() InventoryTransactionRepository {
+	return &mariadbInventoryTxRepo{router: t.router}
+}
+
+func (t *mariaTx) Billing() BillingRepository {
+	return &mariadbBillingRepo{router: t.router}
+}
+
+func (t *mariaTx) Finance() FinanceRepository {
+	return &mariadbFinanceRepo{router: t.router}
+}
+
+func (t *mariaTx) Procurement() ProcurementRepository {
+	return &mariadbProcurementRepo{router: t.router}
+}
+
+func (t *mariaTx) Payroll() PayrollRepository {
+	return &mariadbPayrollRepo{router: t.router}
+}
+
+func (t *mariaTx) Customers() CustomerRepository {
+	return &mariadbCustomerRepo{router: t.router}
+}
+
+// mariaUOW implements UnitOfWork for MariaDB.
+type mariaUOW struct {
+	db *sql.DB
+}
+
+func (u *mariaUOW) Execute(ctx context.Context, fn func(tx Tx) error) error {
+	tx, err := u.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin mariadb transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	q := mariadb.New(tx)
+	txRouter := &mariadbRouter{
+		masterDB:      u.db,
+		masterQueries: q,
+	}
+
+	txWrapper := &mariaTx{
+		tx:     tx,
+		router: txRouter,
+	}
+
+	if err := fn(txWrapper); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit mariadb transaction: %w", err)
+	}
+	return nil
+}
+
+// UnitOfWork returns the UnitOfWork implementation for mariadbRegistry.
+func (r *mariadbRegistry) UnitOfWork() UnitOfWork {
+	return &mariaUOW{db: r.router.masterDB}
+}

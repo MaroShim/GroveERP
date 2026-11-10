@@ -252,8 +252,8 @@
 
 ### [ ] 6.9 ADR-0004 기반 모듈러 모놀리스 코어 커널 리팩토링
 > 계획 상세: [`notes/MODULAR_MONOLITH_REFACTORING_PLAN.ko.md`](notes/MODULAR_MONOLITH_REFACTORING_PLAN.ko.md)
-- [ ] **Phase 1: 트랜잭션 인프라 구축 (`internal/db`)**: `UnitOfWork` 및 `WithTransaction` 표준 헬퍼 구현
-- [ ] **Phase 2: 코어 3대 트랜잭션 파이프라인 전환**:
+- [x] **Phase 1: 트랜잭션 인프라 구축 (`internal/db`)**: `UnitOfWork` 및 `WithTransaction` 표준 헬퍼 구현 (Postgres/LionSQL/MariaDB/Hermetic 100% 완료)
+- [x] **Phase 2: 코어 3대 트랜잭션 파이프라인 전환**:
   - `Order`: `CancelOrderTx` (주문취소 + 재고복원 + 역분개) 단일 트랜잭션화
   - `Procurement`: `ReceiveGoodsTx` (입고증 + 재고증가 + 매입전표) 단일 트랜잭션화
   - `Payroll`: `ApprovePayrollTx` (대장승인 + 급여전표) 단일 트랜잭션화
