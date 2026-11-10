@@ -477,3 +477,68 @@ func TestInventoryService_Warehouse_CRUD(t *testing.T) {
 		t.Fatalf("expected 1 warehouse, got %d (err: %v)", len(list.GetWarehouses()), err)
 	}
 }
+
+func TestInventoryService_TransferStock(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockInventoryRepo()
+	txRepo := &memTxRepo{}
+	svc := NewService(repo, WithTransactionRepo(txRepo))
+
+	// Initial inventory at wh_default
+	_ = repo.Create(ctx, &db.Inventory{
+		ItemID:            "item_xfer",
+		WarehouseID:       "wh_default",
+		Quantity:          100,
+		AvailableQuantity: 100,
+	})
+
+	// 1. Invalid transfer: insufficient stock
+	_, err := svc.TransferStock(ctx, &inventoryv1.TransferStockRequest{
+		ItemId:          "item_xfer",
+		Quantity:        200,
+		FromWarehouseId: "wh_default",
+		ToWarehouseId:   "wh_busan",
+	})
+	if err == nil {
+		t.Fatal("expected error for insufficient stock on transfer")
+	}
+
+	// 2. Same warehouse transfer
+	_, err = svc.TransferStock(ctx, &inventoryv1.TransferStockRequest{
+		ItemId:          "item_xfer",
+		Quantity:        20,
+		FromWarehouseId: "wh_default",
+		ToWarehouseId:   "wh_default",
+	})
+	if err == nil {
+		t.Fatal("expected error for same warehouse transfer")
+	}
+
+	// 3. Valid transfer of 30 units from wh_default to wh_busan
+	res, err := svc.TransferStock(ctx, &inventoryv1.TransferStockRequest{
+		ItemId:          "item_xfer",
+		Quantity:        30,
+		FromWarehouseId: "wh_default",
+		ToWarehouseId:   "wh_busan",
+		Operator:        "admin",
+	})
+	if err != nil || !res.Success {
+		t.Fatalf("transfer failed: %v", err)
+	}
+
+	// Verify warehouse location updated
+	inv, err := repo.Get(ctx, "item_xfer")
+	if err != nil {
+		t.Fatalf("get inventory failed: %v", err)
+	}
+	if inv.WarehouseID != "wh_busan" {
+		t.Errorf("expected warehouse_id wh_busan, got %s", inv.WarehouseID)
+	}
+
+	// Verify transactions logged
+	txRepo.mu.Lock()
+	defer txRepo.mu.Unlock()
+	if len(txRepo.txs) != 2 {
+		t.Errorf("expected 2 transaction logs, got %d", len(txRepo.txs))
+	}
+}

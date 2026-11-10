@@ -68,6 +68,30 @@ func (h *OrderHandler) CreateOrder(ctx context.Context, c *app.RequestContext) {
 		orderTotal += prodRes.Product.Price * int64(it.Quantity)
 	}
 
+	// If running under Modular Monolith with Orchestrator, dispatch via CreateOrderAtomic
+	if orch := h.bridge.Orchestrator(); orch != nil {
+		orderRes, err := orch.CreateOrderAtomic(ctx, &orderv1.CreateOrderRequest{
+			CustomerId:     payload.CustomerID,
+			Items:          orderItems,
+			IdempotencyKey: idempotencyKey,
+			Operator:       "gateway:" + requestID,
+		})
+		if err != nil {
+			if strings.Contains(err.Error(), "credit limit exceeded") {
+				c.Error(apperror.New(apperror.ErrInvalidInput, err.Error(), consts.StatusBadRequest))
+				return
+			}
+			if strings.Contains(err.Error(), "insufficient stock") {
+				c.Error(apperror.New(apperror.ErrInventoryShortage, err.Error(), consts.StatusConflict))
+				return
+			}
+			c.Error(apperror.Wrap(apperror.ErrInternalServer, "failed to process order atomically", consts.StatusInternalServerError, err))
+			return
+		}
+		c.JSON(consts.StatusCreated, orderRes.Order)
+		return
+	}
+
 	// 2. Validate customer credit limit (Rule: Credit Control B2B)
 	if h.bridge.Customer() != nil {
 		creditRes, err := h.bridge.Customer().CheckCreditLimit(ctx, &customerv1.CheckCreditLimitRequest{

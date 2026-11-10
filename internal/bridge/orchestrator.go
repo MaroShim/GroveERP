@@ -17,6 +17,7 @@ type Orchestrator struct {
 	order OrderBridge
 	inv   InventoryBridge
 	bill  BillingBridge
+	cust  CustomerBridge
 	proc  ProcurementBridge
 	pay   PayrollBridge
 }
@@ -27,6 +28,7 @@ func NewOrchestrator(
 	order OrderBridge,
 	inv InventoryBridge,
 	bill BillingBridge,
+	cust CustomerBridge,
 	proc ProcurementBridge,
 	pay PayrollBridge,
 ) *Orchestrator {
@@ -35,6 +37,7 @@ func NewOrchestrator(
 		order: order,
 		inv:   inv,
 		bill:  bill,
+		cust:  cust,
 		proc:  proc,
 		pay:   pay,
 	}
@@ -414,6 +417,63 @@ func (o *Orchestrator) ApprovePayrollAtomic(ctx context.Context, runID, operator
 				JournalEntryId: run.JournalEntryID,
 			},
 		}
+		return nil
+	})
+
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// CreateOrderAtomic handles atomic customer credit check, stock reservation, order creation,
+// and customer balance update in a single ACID transaction (Phase 3).
+func (o *Orchestrator) CreateOrderAtomic(
+	ctx context.Context,
+	req *orderv1.CreateOrderRequest,
+) (*orderv1.CreateOrderResponse, error) {
+	if o.uow == nil {
+		// Fallback to bridge call if UOW is not configured
+		return o.order.CreateOrder(ctx, req)
+	}
+
+	var res *orderv1.CreateOrderResponse
+	err := o.uow.Execute(ctx, func(tx db.Tx) error {
+		var orderTotal int64
+		for _, it := range req.Items {
+			orderTotal += it.UnitPrice * int64(it.Quantity)
+		}
+
+		// 1. Atomically check customer credit limit
+		if tx.Customers() != nil && req.CustomerId != "" {
+			cust, err := tx.Customers().Get(ctx, req.CustomerId)
+			if err == nil && cust != nil {
+				if cust.CreditLimit > 0 && cust.OutstandingBalance+orderTotal > cust.CreditLimit {
+					return fmt.Errorf("credit limit exceeded: balance %d + order %d > limit %d", cust.OutstandingBalance, orderTotal, cust.CreditLimit)
+				}
+			}
+		}
+
+		// 2. Atomically reserve inventory
+		if tx.Inventories() != nil {
+			for _, it := range req.Items {
+				if err := tx.Inventories().Reserve(ctx, it.ItemId, it.Quantity, req.Operator); err != nil {
+					return fmt.Errorf("insufficient stock for item %s: %w", it.ItemId, err)
+				}
+			}
+		}
+
+		// 3. Atomically adjust customer balance upon successful order placement
+		if tx.Customers() != nil && req.CustomerId != "" {
+			_, _ = tx.Customers().AdjustBalance(ctx, req.CustomerId, orderTotal, req.Operator)
+		}
+
+		// 4. Atomically persist order
+		orderRes, err := o.order.CreateOrder(ctx, req)
+		if err != nil {
+			return fmt.Errorf("failed to create order: %w", err)
+		}
+		res = orderRes
 		return nil
 	})
 

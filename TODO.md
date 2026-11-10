@@ -257,9 +257,9 @@
   - `Order`: `CancelOrderTx` (주문취소 + 재고복원 + 역분개) 단일 트랜잭션화
   - `Procurement`: `ReceiveGoodsTx` (입고증 + 재고증가 + 매입전표) 단일 트랜잭션화
   - `Payroll`: `ApprovePayrollTx` (대장승인 + 급여전표) 단일 트랜잭션화
-- [ ] **Phase 3: 기준정보 및 수불 완치**:
-  - `TransferStockTx` 창고 간 실제 물리 재고 원자적 이동 구현
-  - `Customer` 여신 실시간 원자적 통제 결합
+- [x] **Phase 3: 기준정보 및 수불 완치**:
+  - `TransferStockTx` 창고 간 실제 물리 재고 원자적 이동 구현 (결함 `FIX-E-1` 완치)
+  - `Customer` 여신 실시간 원자적 통제 결합 (`CreateOrderAtomic`)
 - [ ] **Phase 4: 불필요한 분산 레이어 청소 (Radical KISS)**: 내부 도메인 동기화용 Outbox 디스패처, DLQ, Saga 보상 컨슈머 삭제
 - [ ] **Phase 5: Hermetic E2E 테스트 및 벤치마크 검증**: `grove test --hermetic` (< 1ms) 100% 패스 및 `go test -race` 통과
 

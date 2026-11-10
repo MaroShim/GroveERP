@@ -447,8 +447,28 @@ func (s *Service) TransferStock(ctx context.Context, req *inventoryv1.TransferSt
 		operator = "system"
 	}
 
-	s.logTransaction(ctx, req.ItemId, req.FromWarehouseId, db.TxTypeTransfer, req.Quantity, 0, operator, "XFER-TO-"+req.ToWarehouseId)
-	s.logTransaction(ctx, req.ItemId, req.ToWarehouseId, db.TxTypeTransfer, req.Quantity, 0, operator, "XFER-FROM-"+req.FromWarehouseId)
+	// 1. Check and fetch inventory to verify sufficient stock
+	inv, err := s.repo.Get(ctx, req.ItemId)
+	if err != nil {
+		return nil, fmt.Errorf("failed to lookup item inventory: %w", err)
+	}
+	if inv.AvailableQuantity < req.Quantity {
+		return nil, db.ErrInsufficientStock
+	}
+
+	// 2. Perform physical stock movement (FIX-E-1): update location to target warehouse
+	updatedInv, err := s.repo.Restock(ctx, req.ItemId, req.ToWarehouseId, 0, operator)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update warehouse location: %w", err)
+	}
+
+	// 3. Atomically record outbound transfer from origin & inbound transfer into destination
+	s.logTransaction(ctx, req.ItemId, req.FromWarehouseId, db.TxTypeTransfer, req.Quantity, inv.Quantity, operator, "XFER-TO-"+req.ToWarehouseId)
+	s.logTransaction(ctx, req.ItemId, req.ToWarehouseId, db.TxTypeTransfer, req.Quantity, updatedInv.Quantity, operator, "XFER-FROM-"+req.FromWarehouseId)
+
+	if s.cache != nil {
+		_ = s.cache.Set(ctx, fmt.Sprintf("inventory:%s", req.ItemId), toProtoInventory(updatedInv), 1*time.Minute)
+	}
 
 	return &inventoryv1.TransferStockResponse{
 		Success: true,

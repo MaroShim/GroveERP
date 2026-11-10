@@ -333,3 +333,109 @@ func TestOrchestrator_ApprovePayrollAtomic(t *testing.T) {
 		t.Fatalf("expected journal total %d, got %d", appRes.Run.TotalGross, journal.TotalAmount)
 	}
 }
+
+func TestOrchestrator_CreateOrderAtomic(t *testing.T) {
+	ctx := context.Background()
+	mem := hermetic.NewMemoryRegistry()
+
+	prodSvc := product.NewService(mem.Items())
+	invSvc := inventory.NewService(mem.Inventories(),
+		inventory.WithTransactionRepo(mem.InventoryTransactions()),
+		inventory.WithWarehouseRepo(mem.Warehouses()),
+	)
+	billSvc := billing.NewService(
+		billing.WithRepository(mem.Billing()),
+		billing.WithFinanceRepo(mem.Finance()),
+		billing.WithCustomerRepo(mem.Customers()),
+	)
+	orderSvc := order.NewService(mem.Orders(), mem.Outbox())
+	procSvc := procurement.NewService(mem.Procurement(),
+		procurement.WithInventory(invSvc),
+		procurement.WithBilling(billSvc),
+	)
+	paySvc := payroll.NewService(mem.Payroll(),
+		payroll.WithBillingRepo(mem.Billing()),
+	)
+
+	b, err := bridge.NewBridge(bridge.Config{
+		Mode:             bridge.ModeMonolith,
+		UOW:              mem.UnitOfWork(),
+		LocalProduct:     prodSvc,
+		LocalInventory:   invSvc,
+		LocalOrder:       orderSvc,
+		LocalBilling:     billSvc,
+		LocalProcurement: procSvc,
+		LocalPayroll:     paySvc,
+	})
+	if err != nil {
+		t.Fatalf("failed to create bridge: %v", err)
+	}
+	orch := b.Orchestrator()
+
+	// Seed customer with credit limit 500,000 KRW
+	_ = mem.Customers().Create(ctx, &db.Customer{
+		ID:                 "cust_orch_01",
+		Name:               "Test Corp",
+		TaxID:              "123-45-67890",
+		Tier:               "VIP",
+		Status:             "ACTIVE",
+		CreditLimit:        500000,
+		OutstandingBalance: 100000,
+	})
+
+	// Seed item inventory
+	_ = mem.Inventories().Create(ctx, &db.Inventory{
+		ItemID:            "prod_orch_01",
+		WarehouseID:       "wh_default",
+		Quantity:          50,
+		AvailableQuantity: 50,
+	})
+
+	// 1. Order exceeding credit limit -> Must fail
+	_, err = orch.CreateOrderAtomic(ctx, &orderv1.CreateOrderRequest{
+		CustomerId: "cust_orch_01",
+		Items: []*orderv1.CreateOrderItemInput{
+			{ItemId: "prod_orch_01", Quantity: 5, UnitPrice: 100000}, // 500,000 + 100,000 > 500,000
+		},
+		Operator: "tester",
+	})
+	if err == nil {
+		t.Fatal("expected credit limit exceeded error")
+	}
+
+	// 2. Order exceeding stock -> Must fail
+	_, err = orch.CreateOrderAtomic(ctx, &orderv1.CreateOrderRequest{
+		CustomerId: "cust_orch_01",
+		Items: []*orderv1.CreateOrderItemInput{
+			{ItemId: "prod_orch_01", Quantity: 100, UnitPrice: 1000}, // 100 > 50 stock
+		},
+		Operator: "tester",
+	})
+	if err == nil {
+		t.Fatal("expected stock shortage error")
+	}
+
+	// 3. Valid order -> Must succeed atomically
+	orderRes, err := orch.CreateOrderAtomic(ctx, &orderv1.CreateOrderRequest{
+		CustomerId: "cust_orch_01",
+		Items: []*orderv1.CreateOrderItemInput{
+			{ItemId: "prod_orch_01", Quantity: 2, UnitPrice: 50000}, // 100,000 KRW
+		},
+		Operator: "tester",
+	})
+	if err != nil || orderRes.Order == nil {
+		t.Fatalf("CreateOrderAtomic failed: %v", err)
+	}
+
+	// Verify customer balance increased to 200,000 KRW
+	cust, _ := mem.Customers().Get(ctx, "cust_orch_01")
+	if cust.OutstandingBalance != 200000 {
+		t.Errorf("expected customer balance 200000, got %d", cust.OutstandingBalance)
+	}
+
+	// Verify stock reserved
+	inv, _ := mem.Inventories().Get(ctx, "prod_orch_01")
+	if inv.ReservedQuantity != 2 {
+		t.Errorf("expected reserved quantity 2, got %d", inv.ReservedQuantity)
+	}
+}

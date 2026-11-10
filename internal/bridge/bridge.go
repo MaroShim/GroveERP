@@ -241,6 +241,7 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 			reg.order,
 			reg.inventory,
 			reg.billing,
+			reg.customer,
 			reg.procurement,
 			reg.payroll,
 		)
@@ -325,6 +326,7 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 		reg.order,
 		reg.inventory,
 		reg.billing,
+		reg.customer,
 		reg.procurement,
 		reg.payroll,
 	)
