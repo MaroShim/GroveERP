@@ -140,6 +140,19 @@ Never retain tasks solely in conversation memory. Proactively register them in [
 - **Korean Markdown Files**: Must strictly use `*.ko.md` (e.g. `notes/*_PLAN.ko.md`, `GEMINI.ko.md`).
 - **English Markdown Files**: Reserved exclusively for pure `*.md` files.
 
+### Dual-Agent Cross-Audit Protocol (Antigravity & Claude)
+To guarantee enterprise ERP business integrity, ledger balancing laws, and high-throughput architectural invariance, critical milestones and releases enforce an asymmetric dual-agent cross-audit:
+1. **Division of Responsibility**:
+   - **Antigravity (Gemini)**: Fast implementation, toolchain/build/test orchestration (`grove test --hermetic`), load benchmarking, and automated refactoring.
+   - **Claude**: Deep architectural review, WORM double-entry ledger invariant verification, concurrency deadlock & Saga compensation edge-case stress audit (Red Teaming).
+2. **Incremental Baseline Scope (Targeted Diff)**:
+   - Audits do not blindly rescan the entire legacy codebase; audits target strictly the incremental diff since the previous verified baseline/audit point (`git diff <last_audit_commit>..HEAD --name-only`).
+3. **Core ERP Audit Checklist**:
+   - **Double-Entry Ledger Balancing**: Zero rounding leakage, strict debit/credit equality (`sum(dr) == sum(cr)`), WORM trigger compliance.
+   - **Transactional Integrity & Saga**: Outbox + Saga compensation idempotency (`RestoreStock`, `CreateReversal`), DLQ replay safety.
+   - **High-Throughput Invariance (`[INVARIANT:HighThroughputBaseline]`)**: Preservation of single-roundtrip atomic CTEs, write-through caching (`Cache.Set`), and optimistic uniqueness checks without upfront `SELECT`.
+   - **Boundary Decoupling**: Zero cross-domain direct imports and zero cross-domain physical database foreign keys.
+
 ### Unconditional `/plan` Disk-First Persistence Discipline
 1. Persist plans immediately to disk in `notes/` (`notes/*_PLAN.ko.md` for Korean, `notes/*_PLAN.md` for English).
 2. Header format: Title H1 followed immediately by `> - **최초 작성일**: YYYY-MM-DD` or `> - **Created**: YYYY-MM-DD`.

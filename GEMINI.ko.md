@@ -158,6 +158,20 @@ GroveERP는 Bytedance CloudWeGo 스택(Hertz, Kitex, Netpoll, Sonic)과 HashiCor
 - **한국어 마크다운 문서**: 한국어로 작성된 모든 문서는 반드시 **`*.ko.md`** 확장자를 부여합니다 (예: `notes/*_PLAN.ko.md`, `README.ko.md`).
 - **영문 마크다운 문서**: 순수 영문 문서는 기본 `*.md`를 사용합니다.
 
+### Antigravity & Claude 2중 감사 표준 절차 (Dual-Agent Cross-Audit Protocol)
+복식부기 회계 원장의 절대적 무결성과 엔터프라이즈 트랜잭션 정합성을 수호하기 위해, 주요 릴리즈 및 마일스톤 단계에서 2개 독립 AI 에이전트 간 비대칭 크로스 감사를 표준 운영 절차로 적용합니다:
+1. **역할 분담 (Asymmetric Role Division)**:
+   - **Antigravity (Gemini)**: 고속 코드 구현, Go 툴체인 및 밀폐 테스트(`grove test --hermetic`) 실행, 벤치마크 수행, 빌드/테스트 파이프라인 무결점 완주.
+   - **Claude**: 심층 아키텍처 감사, WORM 복식부기 대차평형 및 회계 정합성 검증, 동시성 교착상태(Deadlock) 및 Saga 보상 트랜잭션 엣지 케이스 공격(Red Teaming).
+2. **이전 전수조사 기준 증분 감사 (Targeted Incremental Diff)**:
+   - 매번 전체 코드베이스를 불필요하게 전수조사하지 않으며, **이전 전수조사 완료 시점(기준 커밋/태그) 이후에 변경·추가된 파일들을 대상(`git diff <last_audit_commit>..HEAD --name-only`)**으로 집중 감사를 수행하여 토큰과 시간을 최적화합니다.
+3. **ERP 특화 5대 핵심 감사 체크리스트**:
+   - **복식부기 WORM 대차평균**: 분개선 차변/대변 합계 일치(`Debit == Credit`), 소수점 절사 오류 및 불변식 위반 여부.
+   - **고성능 베이스라인 준수 (`[INVARIANT:HighThroughputBaseline]`)**: 1-Roundtrip CTE 원자적 파이프라인 유지, Write-Through 캐싱(`Cache.Set`) 유지, 선행 SELECT 없는 낙관적 멱등성 준수.
+   - **Saga 보상 & 멱등성 안전망**: 주문 취소/보상 트랜잭션 시 재고 복원(`RestoreStock`)과 역분개(`CreateReversal`)의 멱등성 및 선점 탈취(Theft) 방지.
+   - **모노레포 경계 분리 (`[INVARIANT:SingleGoModMonorepo]`)**: 서비스 패키지 간 직접 import 금지 및 Cross-Domain 물리적 DB 외래키(FK) 재유입 차단.
+   - **비동기 이벤트 스트리밍 안전성**: Outbox ➔ NATS ➔ DLQ 파이프라인의 Poison Pill 방지, 지수 백오프 및 고루틴 누수 방지.
+
 ### 무조건적 `/plan` 디스크 우선 영속화 규율 (Disk-First Persistence)
 1. **즉시 디스크 저장**: `/plan` 명령을 받거나 아키텍처 설계를 수행할 때, 작성된 계획 문서는 휘발성 대화창이나 UI 아티팩트에만 머물지 않고 즉시 `notes/*_PLAN.ko.md`(한국어) 또는 `notes/*_PLAN.md`(영어) 파일로 디스크에 물리적으로 생성합니다.
 2. **최초 작성일 헤더 명시**: 문서 제목(H1) 바로 아래에 최초 작성일 메타데이터를 필수로 기재합니다 (예: `> - **최초 작성일**: YYYY-MM-DD`).

@@ -236,10 +236,38 @@
 - [ ] `fsnotify` 및 Consul KV Watch를 결합한 `sync/atomic.Pointer[Config]` 불변 설정 원자적 교체 메커니즘
 - [ ] 프로세스 재시작 없이 런타임에 로그 레벨, DB 풀 크기, 서킷 브레이커 임계치, 특정 모듈 활성화 즉시 반영 (0ms 지연)
 
-### [ ] 6.6 레거시 숫자 중심 규칙 인용(`Rule N`, `Invariant N`)의 슬러그 마이그레이션 (Code Review / Refactoring 시 점진 적용)
+### [x] 6.6 레거시 숫자 중심 규칙 인용(`Rule N`, `Invariant N`)의 슬러그 마이그레이션 (Code Review / Refactoring 시 점진 적용)
 - [ ] 코드 리뷰 및 리팩토링으로 해당 파일을 수정할 때, 주변의 `Rule N` / `Invariant N` 인용을 `[INVARIANT:Slug]` 또는 `[RULE:Slug]`로 함께 교체 (대상: `cmd/grove`, `internal/*`, `gateway/*` Go 주석, `CHANGELOG.md`, `doc/*`, `notes/*`)
 - [ ] 과거 번호 체계와 현재 번호가 불일치하는 인용이 많으므로 기계적 치환 금지, 항목별 의미 확인 후 매핑
 - [x] 신규 주석 및 문서는 처음부터 슬러그/명칭으로만 인용 (`GEMINI.md`, `GEMINI.ko.md` Rule Reference Policy 반영 완료)
+
+### [x] 6.7 Antigravity & Claude 2중 감사 표준 절차 명문화 (Dual-Agent Cross-Audit Protocol)
+- [x] `GEMINI.md` 및 `GEMINI.ko.md`: 2중 감사 프로토콜(비대칭 역할 분담, 이전 전수조사 기준 증분 감사, ERP 5대 감사 체크리스트) 정식 규정 반영
+- [x] `notes/DUAL_AGENT_CROSS_AUDIT_PROTOCOL.ko.md`: 표준 운영 매뉴얼 및 diff 추출 명령어/체크리스트 상세 가이드 작성 완료
+
+### [x] 6.8 아키텍처 대전환 ADR-0004 확정: 단일 RDBMS ACID 코어 커널 (Monolith First)
+- [x] `notes/ADR_0004_MONOLITH_ACID_CORE_KERNEL.ko.md`: 분산 마이크로서비스/Outbox 환상 탈피 및 단일 RDBMS ACID 코어 커널 전환 확정 문서 작성 완료
+- [x] `notes/CORE_KERNEL_TOPOLOGY.ko.md`: 코어 커널(6대 도메인)과 위성 서비스(HRM, Auth) 토폴로지 정의 완료
+- [x] `notes/TRANSACTION_AND_DOMAIN_BOUNDARIES.ko.md`: 트랜잭션 경계와 도메인 모듈 경계 분리 가이드 정립 완료
+
+### [ ] 6.9 ADR-0004 기반 코어 커널 단일 트랜잭션 구현 및 분산 부채 청소
+- [ ] **Phase 1: 트랜잭션 인프라 구축 (`internal/db`)**: `UnitOfWork` 및 `WithTransaction` 표준 헬퍼 구현
+- [ ] **Phase 2: 코어 3대 트랜잭션 파이프라인 전환**:
+  - `Order`: `CancelOrderTx` (주문취소 + 재고복원 + 역분개) 단일 트랜잭션화
+  - `Procurement`: `ReceiveGoodsTx` (입고증 + 재고증가 + 매입전표) 단일 트랜잭션화
+  - `Payroll`: `ApprovePayrollTx` (대장승인 + 급여전표) 단일 트랜잭션화
+- [ ] **Phase 3: 불필요한 분산 레이어 청소 (Radical KISS)**: 내부 도메인 동기화용 Outbox 디스패처, DLQ, Saga 보상 컨슈머 삭제
+- [ ] **Phase 4: Hermetic E2E 테스트 및 벤치마크 검증**: `grove test --hermetic` (< 1ms) 100% 패스
+
+### [ ] 6.10 전 코드베이스 적대적 제네시스 감사 (Full Codebase Adversarial Genesis Audit)
+> 진행 기록: [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md)
+- [x] **[Scope A] `services/billing/`** (복식부기 전표, WORM 분개장, 대차평형, AR/AP/경비) - 완료 ([FIX-A-1~4] 도출)
+- [x] **[Scope B] `services/payroll/`** (급여 대장 산출, 4대보험 공제, 전표 기표, 급여 승인) - 완료 ([FIX-B-1~5] 도출)
+- [x] **[Scope C] `internal/db/migrations/`** (DDL 스키마, WORM 트리거, 감사 컬럼, Postgres/MariaDB 패리티) - 완료 ([FIX-C-1~4] 도출)
+- [x] **[Scope D] `services/order/`** (주문 생성, 원자적 Outbox, 취소 Saga) - 완료 ([FIX-D-1~4] 도출)
+- [x] **[Scope E] `services/inventory/`** (재고 선점, 실시간 차감, 동시성 락, 복원) - 완료 ([FIX-E-1~5] 도출)
+- [x] **[Scope F] `services/procurement/`** (공급사, 발주, 입고 검수, 3-Way Matching) - 완료 ([FIX-F-1~5] 도출)
+- [ ] **Batch 3 ~ Batch 4 잔여 스코프 순차 감사 (Scope G ~ Scope L)** - 대기
 
 ---
 
