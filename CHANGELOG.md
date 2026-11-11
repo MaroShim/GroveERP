@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ## [Unreleased]
 
 ### Added
+- **Modular Monolith Core ACID Kernel Refactoring (ADR-0004 & Phase 1~5 Complete)**:
+  - Unified core business transactions (`CancelOrderAtomic`, `ReceiveGoodsAtomic`, `ApprovePayrollAtomic`, `CreateOrderAtomic`) within a single ACID transaction boundary via `UnitOfWork` (`internal/db/uow.go`).
+  - Implemented true physical stock movement for warehouse transfer (`TransferStock`) with dual inventory transaction logging and location tracking (`services/inventory/service.go`, `FIX-E-1`).
+  - Bound real-time B2B customer credit limit assertion (`CheckCreditLimit`) and outstanding balance tracking atomically to order placement (`internal/bridge/orchestrator.go`).
+  - Hardened NATS event consumer (`internal/event/consumer.go`) to safely bypass redundant fulfillment operations on empty or notification-only payloads, eliminating duplicate DLQ isolation loops.
+  - Achieved **5,050.4 orders/sec** measured throughput on PostgreSQL 16 (`concurrency=20`, `sku-count=100`, `duration=10s`, 50,508 orders accepted, 0 failed, mean latency 3.95ms, P50 3.68ms) with 0ms settlement delay and zero split-brain risk.
+  - Formulated comprehensive architectural report comparing legacy asynchronous Outbox/Saga vs Modular Monolith ACID kernel (`notes/PERFORMANCE_AND_STABILITY_REPORT.ko.md`, `doc/BENCHMARK.md`).
+
+### Added
 - **High-Throughput 3,018 TPS Hot-Path & Single-Roundtrip CTE Optimization (`internal/db`, `services/inventory`, `services/customer`, `services/order`, `services/billing`, `deploy/docker/docker-compose.yml`)**:
   - Expanded default RDBMS connection pool capacity from 50 to 256 (`DefaultPostgresMaxConns = 256`, `DefaultMariaDBMaxOpenConns = 256`) and configured PostgreSQL/MariaDB container `max_connections=512`.
   - Introduced `InventoryReturningRepository` (`ReserveReturning`, `ReserveWithTxReturning`, `DeductReturning`) collapsing `UPDATE inventories` and `INSERT INTO inventory_transactions` into a single atomic CTE roundtrip while eliminating redundant `SELECT` queries and Valkey lock roundtrips on single-statement conditional updates.

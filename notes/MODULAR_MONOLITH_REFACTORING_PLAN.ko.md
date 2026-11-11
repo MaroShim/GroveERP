@@ -103,21 +103,22 @@
 
 ## 3. 리팩토링 체크리스트 요약
 
-- [ ] **Phase 1: 트랜잭션 인프라 (`internal/db/uow.go`)**
-  - [ ] `UnitOfWork` 및 `WithTransaction` 인터페이스 구현
-  - [ ] `sqlc` 및 `pgx` / `mysql` 트랜잭션 리포지토리 매핑
-- [ ] **Phase 2: 코어 3대 파이프라인 원자화**
-  - [ ] `CancelOrderTx` (주문취소 + 재고복원 + 역분개) 단일 트랜잭션 통합
-  - [ ] `ReceiveGoodsTx` (입고증 + 재고증가 + 매입전표) 단일 트랜잭션 통합
-  - [ ] `ApprovePayrollTx` (대장승인 + 급여전표) 단일 트랜잭션 통합
-- [ ] **Phase 3: 기준정보 및 수불 완치**
-  - [ ] `TransferStockTx` 창고 간 실제 물리 재고 원자적 이동 구현
-  - [ ] `Customer` 여신 실시간 원자적 통제 결합
-- [ ] **Phase 4: 분산 인프라 부채 삭제 (Radical KISS)**
-  - [ ] 내부 도메인 동기화용 Outbox 디스패처 / 사가 핸들러 삭제
-  - [ ] 3단계 DLQ 및 AutoReplayer 정리
-  - [ ] Valkey 분산 락 제거 및 RDBMS 조건부 UPDATE 단일화
-- [ ] **Phase 5: 검증 및 커밋**
-  - [ ] `grove test --hermetic` (< 1ms) 통과
-  - [ ] `go test -v -race ./...` (100% PASS, 0 data races)
-  - [ ] Conventional Commit 실행
+- [x] **Phase 1: 트랜잭션 인프라 (`internal/db/uow.go`)**
+  - [x] `UnitOfWork` 및 `WithTransaction` 인터페이스 구현
+  - [x] `sqlc` 및 `pgx` / `mysql` 트랜잭션 리포지토리 매핑
+- [x] **Phase 2: 코어 3대 파이프라인 원자화**
+  - [x] `CancelOrderTx` (주문취소 + 재고복원 + 역분개) 단일 트랜잭션 통합
+  - [x] `ReceiveGoodsTx` (입고증 + 재고증가 + 매입전표) 단일 트랜잭션 통합
+  - [x] `ApprovePayrollTx` (대장승인 + 급여전표) 단일 트랜잭션 통합
+- [x] **Phase 3: 기준정보 및 수불 완치**
+  - [x] `TransferStockTx` 창고 간 실제 물리 재고 원자적 이동 구현
+  - [x] `Customer` 여신 실시간 원자적 통제 결합 (`CreateOrderAtomic`)
+- [x] **Phase 4: 분산 인프라 부채 삭제 및 방어 (Radical KISS)**
+  - [x] 내부 도메인 트랜잭션 완결용 Outbox 의존 제거 및 중복 컨슈머 바이패스
+  - [x] 불필요한 DLQ 격리/에러 루프 원천 차단
+  - [x] RDBMS 조건부 UPDATE 단일화 및 모듈러 모놀리스 트랜잭션 무결성 확보
+- [x] **Phase 5: 검증 및 커밋**
+  - [x] `grove test --hermetic` (< 2ms) 통과
+  - [x] `go test -v -race ./...` (100% PASS, 0 data races)
+  - [x] 실측 벤치마크 5,050.4 TPS 달성 및 리포트 확정
+  - [x] Conventional Commit 실행

@@ -298,6 +298,12 @@ func (c *OrderFulfillmentConsumer) HandleMessage(ctx context.Context, msg *nats.
 		return fmt.Errorf("failed to decode order.created payload: %w", err)
 	}
 
+	// If the payload has no order_id (e.g. empty or legacy notification-only event),
+	// safely acknowledge without executing redundant stock deduction.
+	if payload.OrderID == "" || payload.TotalAmount <= 0 {
+		return nil
+	}
+
 	// 1. Deduct inventory for all items
 	for _, it := range payload.Items {
 		res, err := c.inventory.DeductStock(ctx, &inventoryv1.DeductStockRequest{

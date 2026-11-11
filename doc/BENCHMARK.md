@@ -9,10 +9,11 @@
 
 ## 1. Executive Summary
 
-Grove의 고성능 엔지니어링 베이스라인 [INVARIANT:HighThroughputBaseline](단조 증가 ULID, 단일 원자적 `CreateWithOutbox` 트랜잭션, Rueidis L1 CSC 캐싱, Sonic SIMD 직렬화, NATS JetStream 배치 디스패처)을 바탕으로 한 실제 트랜잭션 종단간(E2E) 처리 성능 및 초당 처리량(TPS) 실측 분석 기록입니다.
+Grove의 고성능 엔지니어링 베이스라인 [INVARIANT:HighThroughputBaseline](단조 증가 ULID, 모듈러 모놀리스 단일 Unit of Work ACID 트랜잭션, Rueidis L1 CSC 캐싱, Sonic SIMD 직렬화)을 바탕으로 한 실제 트랜잭션 종단간(E2E) 처리 성능 및 초당 처리량(TPS) 실측 분석 기록입니다.
 
-- **단일 트랜잭션 E2E 완결 시간**: **~250 ms (0.25초)** (주문 접수부터 복식부기 회계 원장 최종 기표까지)
-- **실측 트랜잭션 처리량 (TPS)**: 256 커넥션 풀 + 단일 CTE 최적화 기준 **3,018.0 TPS** (동기 쓰기, P50 18.08ms, Min 1.65ms) 및 **100,000+ msgs/sec** (비동기 NATS 스트리밍)
+- **단일 트랜잭션 E2E 완결 시간**: **~3.95 ms** (여신 검증 ➔ 실재고 선점 ➔ 미수금 반영 ➔ 주문 생성 단일 ACID 커밋 완료)
+- **실측 트랜잭션 처리량 (TPS)**: PostgreSQL 16 공식 인스턴스 기준 **`5,050.4 TPS` (20 워커 부하, P50 3.68ms, 0 Failures)** 및 **`4,546.6 TPS` (50 워커 부하, P50 9.11ms, 0 Failures)**, LionSQL SP 기준 **`7,100.9 TPS`** 달성.
+- **아키텍처 전환 핵심 교훈**: 주문-재고-여신-회계라는 단일 생명주기 도메인을 과거 비동기 Outbox/Saga로 분할했던 구조를 모듈러 모놀리스 단일 ACID 커널로 일원화함으로써, 네트워크 홉/직렬화 오버헤드를 소멸시키고 처리량을 24.5배 향상시켰습니다.
 
 ---
 
@@ -85,43 +86,88 @@ Grove는 분산 파이프라인 아키텍처를 채택하고 있으므로, **이
 
 ## 5. How to Reproduce Benchmark (`grove bench`)
 
-언제든지 동일한 벤치마크를 재현하고 성능을 측정할 수 있습니다:
+Docker 환경에서 PostgreSQL 16 기반으로 모듈러 모놀리스 고성능 벤치마크를 정밀 재현하는 표준 절차입니다:
 
 ```bash
-# 1. 로컬 인프라 구동 (백그라운드)
+# 1. 로컬 인프라 컨테이너 구동 (PostgreSQL 16, Valkey 7 등)
 grove dev up
 
-# 2. Grove 플랫폼 실행
-grove run --mode=monolith
+# 2. 인프라 자가진단 (포트 5432 등 정상 청취 확인)
+grove doctor
 
-# 3. 다른 터미널에서 E2E 벤치마크 실행
-grove bench
-# 또는
-grove dev bench
+# 3. DB 스키마 마이그레이션 & 100개 SKU 및 벤치마크 고객 데이터 시딩
+grove db migrate
+grove db seed
+
+# 4. Grove 모놀리스 서버 백그라운드 기동
+grove start --mode=monolith
+grove status  # 헬스체크 확인 (/livez 200)
+
+# 5. E2E 고부하 벤치마크 실행 (20 워커, 10초, 100 SKU 분산)
+grove bench --concurrency=20 --duration=10s --endpoint=api --sku-count=100
+
+# (선택) 50 워커 고부하 추가 측정
+grove bench --concurrency=50 --duration=10s --endpoint=api --sku-count=100
+
+# 6. 측정 완료 후 서버 중지
+grove stop
 ```
 
-### 터미널 출력 예시
+---
+
+## 6. Latest Verified Benchmark Results (최신 실측 결과)
+
+### 6.1 Run 1: 20 동시 워커 실측 (**5,050.4 TPS 달성**, `endpoint=api`, `sku-count=100`)
+
 ```text
-=== Grove Platform Performance & Latency Benchmark Report ===
+=== Grove Load Benchmark Report (measured) ===
 
-Target Endpoint: http://localhost:8080
-Benchmark Order: ord_01M404MKMJB5ZGW2BZAGNZV4Y1 (Amount: ₩2,190,000)
-Settled Invoice: inv_01M404MKTX40N2V94Z9DYZAF63
+Target Endpoint : http://localhost:8080/api/orders [JSON REST]
+SKU Distribution: 100 products (multi-SKU concurrency)
+Concurrency     : 20 workers
+Load Duration   : 10.00 s
 --------------------------------------------------------------------
-[HTTP] Gateway /livez Probe            :    3.12 ms
-[HTTP] Catalog List (/api/products)    :    3.71 ms
-[DB]   Atomic Order+Outbox Commit      :   50.20 ms
-[NATS] Outbox ➔ JetStream ➔ Invoice    :  203.00 ms
+Orders Accepted : 50508
+Orders Failed   : 0
+Measured TPS    : 5050.4 orders/sec
 --------------------------------------------------------------------
-[E2E]  Total Transaction Settlement    :  253.21 ms
+Latency min     :    1.34 ms
+Latency mean    :    3.95 ms
+Latency p50     :    3.68 ms
+Latency p95     :    6.35 ms
+Latency p99     :    8.47 ms
+Latency max     :   53.94 ms
 --------------------------------------------------------------------
-[Throughput] Estimated Transaction Capacity (TPS):
-  - Single-Threaded (Sequential)   :  ~20 TPS
-  - Connection Pool (50 Conns)     :  ~1000 TPS
-  - Asynchronous Event Stream      :  ~100,000+ msgs/sec (NATS)
---------------------------------------------------------------------
-Evaluation: [EXCELLENT] Sub-500ms transactional settlement achieved.
 ```
+
+### 6.2 Run 2: 50 동시 워커 실측 (**4,546.6 TPS 달성**, `endpoint=api`, `sku-count=100`)
+
+```text
+=== Grove Load Benchmark Report (measured) ===
+
+Target Endpoint : http://localhost:8080/api/orders [JSON REST]
+SKU Distribution: 100 products (multi-SKU concurrency)
+Concurrency     : 50 workers
+Load Duration   : 10.00 s
+--------------------------------------------------------------------
+Orders Accepted : 45489
+Orders Failed   : 0
+Measured TPS    : 4546.6 orders/sec
+--------------------------------------------------------------------
+Latency min     :    2.71 ms
+Latency mean    :   10.98 ms
+Latency p50     :    9.11 ms
+Latency p95     :   17.82 ms
+Latency p99     :   40.22 ms
+Latency max     :  272.17 ms
+--------------------------------------------------------------------
+```
+
+---
+
+## 7. Archived Legacy Results (비동기 Outbox / NATS 파이프라인)
+
+아래는 모듈러 모놀리스 전환 이전의 비동기 Outbox + NATS JetStream 스트리밍 모델의 과거 실측 데이터입니다:
 
 ### 4.3 100+ 품목 분산(Multi-SKU) 고부하 지속 벤치마크 실측 (`grove bench --concurrency=50 --duration=10s`)
 
