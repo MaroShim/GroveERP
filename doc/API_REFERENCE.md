@@ -46,7 +46,7 @@ Grove supports both coarse-grained roles and fine-grained declarative permission
 | | `inventory.restock` | Replenish inventory via inbound receipt | `operator`, `admin` |
 | **Order** | `order.read` | View order history and order lines | `viewer`, `operator`, `admin` |
 | | `order.create` | Place and commit new orders | `operator`, `admin` |
-| | `order.cancel` | Trigger Saga cancellation and compensation | `operator`, `admin` |
+| | `order.cancel` | Trigger atomic cancellation and accounting reversal | `operator`, `admin` |
 | **Customer** | `customer.read` | View customer directory and profiles | `viewer`, `operator`, `admin` |
 | | `customer.write` | Register and update customer credit limits | `operator`, `admin` |
 | | `customer.credit.check`| Perform real-time credit checks | `viewer`, `operator`, `admin` |
@@ -184,9 +184,9 @@ Content-Type: application/json
 GET /api/orders/ord_01J8DEF5678901234567890ABC
 ```
 
-### 4.3. Cancel Order (Saga Compensation)
+### 4.3. Cancel Order (Atomic Reversal)
 *Requires `operator` or `admin` role (`order.cancel` permission).*
-Triggers the distributed Saga compensation workflow: releases reserved stock, initiates accounting reversal, and marks order as `CANCELLED`.
+Executes atomic order cancellation, reserved stock release, and double-entry accounting reversal in a single ACID transaction, marking the order as `CANCELLED`.
 
 ```http
 POST /api/orders/ord_01J8DEF5678901234567890ABC/cancel

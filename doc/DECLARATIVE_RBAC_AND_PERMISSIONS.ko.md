@@ -48,7 +48,7 @@ graph TD
 | | `PermInventoryRestock` | `inventory.restock` | **O** | **O** | X | 재고 입고 처리 |
 | **Order** | `PermOrderRead` | `order.read` | **O** | **O** | **O** | 주문 목록 및 상세 조회 |
 | | `PermOrderCreate` | `order.create` | **O** | **O** | X | 신규 주문 접수 및 결제 |
-| | `PermOrderCancel` | `order.cancel` | **O** | **O** | X | 주문 취소 및 Saga 보상 트랜잭션 |
+| | `PermOrderCancel` | `order.cancel` | **O** | **O** | X | 주문 취소 및 회계/재고 원자적 역분개 |
 | **Customer** | `PermCustomerRead` | `customer.read` | **O** | **O** | **O** | B2B 고객사 조회 |
 | | `PermCustomerWrite` | `customer.write` | **O** | **O** | X | 고객사 등록 및 여신 한도 변경 |
 | | `PermCustomerCreditCheck`| `customer.credit.check`| **O** | **O** | **O** | 실시간 여신 한도 적합성 검증 |

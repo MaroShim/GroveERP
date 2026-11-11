@@ -98,16 +98,21 @@ GROVE_READ_REPLICA_DSNS="postgres://replica:5432/grove" \
 
 ---
 
-## 5. Tier 3. 도메인별 마이크로서비스 분산 클러스터 (대규모 엔터프라이즈)
+## 5. Tier 3. 코어 커널 클러스터 및 위성 마이크로서비스 분산 배치 (대규모 엔터프라이즈)
 
 ### 5.1. 대상 환경 및 특징
-- **적합 대상**: 일일 수십만~수백만 건의 대규모 트랜잭션, 도메인별 독립 배포 및 오토스케일링이 필요한 환경.
+- **적합 대상**: 일일 수십만~수백만 건의 대규모 트랜잭션, 트랜잭션 무결성과 위성 시스템의 독립 확장/배포가 동시에 요구되는 환경.
 - **아키텍처 구조**:
-  - HashiCorp Nomad 및 Consul 서비스 디스커버리를 통해 각 도메인 서비스를 물리적 전용 노드로 분리 배포합니다.
-  - **주문(Order) 노드**: CPU 연산 및 결제 트랜잭션 집중.
-  - **재고(Inventory) 노드**: Valkey 분산 락 및 Netpoll I/O 집중.
-  - **회계(Billing) 노드**: NATS JetStream 백그라운드 이벤트 컨슈머 워커 풀 집중.
-  - 통신 방식: Bytedance Kitex Netpoll RPC (비동기 논블로킹 I/O).
+  - **Core Kernel 노드 (Order + Inventory + Billing + Customer 통합)**:
+    - 데이터 무결성과 초고속 체결(5,000+ TPS)을 위해 4대 핵심 비즈니스 도메인을 단일 프로세스/단일 DB 트랜잭션 경계로 통합 유지합니다 (ACID Unit of Work).
+    - Stateless 형태로 수평 스케일아웃(3~5 Pods)하며, RDBMS Master/Replica 클러스터에 직결됩니다.
+  - **Satellite Microservices 노드 (Kitex Netpoll RPC & NATS)**:
+    - 코어 트랜잭션 외곽의 위성 서비스들은 독립된 노드로 분리 배포되어 장애 격리 및 개별 스케일링을 수행합니다:
+      - **인증/IdP 노드 (PocketBase / Auth)**: 사용자 세션 및 RBAC 관리.
+      - **알림/메시징 노드 (Notification Worker)**: NATS JetStream 이벤트 기반 이메일, 슬랙, 카카오 알림톡 발송.
+      - **인사/조직 노드 (HRM Service)**: 임직원 인사정보, 출퇴근 근태 관리.
+      - **외부 물류 연동 노드 (Logistics Webhook)**: 택배사/외부 WMS API 연동.
+      - **BI/분석 노드 (Analytics Worker)**: Read Replica 기반의 대용량 집계 및 리포팅.
 
 ```mermaid
 flowchart TD
@@ -118,17 +123,23 @@ flowchart TD
         Ingress --> GW2["Hertz Gateway (인증/라우팅 :8080)"]
     end
     
-    subgraph ServiceMesh ["Kitex Netpoll RPC 마이크로서비스 클러스터 (Consul Discovery)"]
-        GW1 & GW2 -->|RPC :8883| OrderSvc["Order Service (3 Pods)"]
-        GW1 & GW2 -->|RPC :8882| InvSvc["Inventory Service (3 Pods)"]
-        GW1 & GW2 -->|RPC :8884| BillingSvc["Billing / Finance (2 Pods)"]
-        GW1 & GW2 -->|RPC :8885| CRMSvc["Customer CRM (1 Pod)"]
-        GW1 & GW2 -->|RPC :8886| HRMSvc["HRM Service (1 Pod)"]
+    subgraph CoreCluster ["Core Transactional Kernel 클러스터 (ACID Unit of Work)"]
+        GW1 & GW2 -->|Direct / In-Memory UOW| CoreKernel1["Core Kernel Pod 1 (Order+Inv+Billing+CRM)"]
+        GW1 & GW2 -->|Direct / In-Memory UOW| CoreKernel2["Core Kernel Pod 2 (Order+Inv+Billing+CRM)"]
+        GW1 & GW2 -->|Direct / In-Memory UOW| CoreKernel3["Core Kernel Pod 3 (Order+Inv+Billing+CRM)"]
     end
     
-    OrderSvc -->|Outbox Publish| JetStream["NATS JetStream 3-노드 Raft"]
-    JetStream -->|Fulfillment Consume| BillingSvc
-    BillingSvc --> DB[("PostgreSQL 16 HA Cluster")]
+    subgraph SatelliteCluster ["위성 마이크로서비스 레이어 (Kitex RPC / NATS Consumer)"]
+        GW1 & GW2 -->|RPC :8886| HRMSvc["HRM Service (인사/근태)"]
+        GW1 & GW2 -->|RPC :8881| AuthSvc["Auth IdP Service (PocketBase)"]
+        CoreCluster -->|Outbox Events| JetStream["NATS JetStream (비동기 브로커)"]
+        JetStream --> NotifyWorker["Notification Worker (이메일/Slack)"]
+        JetStream --> LogisticsWorker["Logistics Worker (택배사 API)"]
+        JetStream --> BIWorker["BI / Analytics Worker (데이터웨어하우스)"]
+    end
+    
+    CoreCluster --> DBMaster[("PostgreSQL 16 Master (ACID 체결)")]
+    CoreCluster -.-> DBReplica[("PostgreSQL Read Replica (조회 분산)")]
 ```
 
 ### 5.2. 구동 명령어 (노드별 독립 실행)
@@ -136,20 +147,14 @@ flowchart TD
 # 1. API Gateway 전용 노드
 ./bin/grove run --mode=microservice --modules=none --port=8080
 
-# 2. Order 서비스 전용 노드 (스케일아웃)
-./bin/grove run --mode=microservice --modules=order --port=8883
+# 2. Core Kernel 트랜잭션 노드 (Order + Inventory + Billing + Customer 통합 체결)
+./bin/grove run --mode=monolith --modules=order,inventory,billing,customer --port=8880
 
-# 3. Inventory 서비스 전용 노드
-./bin/grove run --mode=microservice --modules=inventory --port=8882
-
-# 4. Billing/Finance & 이행 컨슈머 워커 풀 전용 노드
-./bin/grove run --mode=microservice --modules=billing --port=8884
-
-# 5. Customer CRM 서비스 전용 노드
-./bin/grove run --mode=microservice --modules=customer --port=8885
-
-# 6. HRM 서비스 전용 노드
+# 3. 위성 HRM 마이크로서비스 노드
 ./bin/grove run --mode=microservice --modules=hrm --port=8886
+
+# 4. 위성 알림/외부연동 워커 노드
+./bin/grove run --mode=worker --modules=notification,logistics
 ```
 
 ---

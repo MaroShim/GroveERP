@@ -66,7 +66,7 @@ If Valkey goes offline:
 Upon receiving `SIGTERM` or `SIGINT`:
 1. Traefik / Consul marks the instance as `Draining` and ceases routing new inbound requests.
 2. Hertz Gateway waits up to 10 seconds for in-flight requests to complete cleanly (`server.Shutdown(ctx)`).
-3. Background workers (`OutboxDispatcher`, `OrderFulfillmentConsumer`) finish their active batch before closing channels.
+3. Background workers (`OutboxDispatcher`, event/notification consumers) finish their active batch before closing channels.
 4. Database connection pools and Valkey clients close idempotently via `sync.Once`.
 
 ---

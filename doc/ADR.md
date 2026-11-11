@@ -155,7 +155,7 @@ Enforce Rule 13 (High-Throughput Engineering Principle 1):
 ## ADR-007: Event Streaming & Asynchronous Order Fulfillment via NATS JetStream
 
 ### Status
-Accepted
+Superseded by ADR-016
 
 ### Context
 Performing synchronous stock deductions, invoice creation, and accounting journal entries during the user's HTTP checkout request causes cascading timeouts, fragile failure coupling, and poor checkout responsiveness.
@@ -335,3 +335,37 @@ Maintain a **Single `go.mod` at the repository root**:
 ### Consequences
 - **Positive**: Instant atomic refactoring across all services. Single dependency graph without version skew. Effortless switching between in-memory and RPC bridge modes.
 - **Negative**: Root `go.mod` includes dependencies of all services (mitigated by Go compiler's tree shaking).
+
+---
+
+## ADR-016: Modular Monolith ACID Core Kernel with Satellite Event Streaming
+
+### Status
+Accepted (Supersedes ADR-007)
+
+### Context
+In ADR-007, order creation was decoupled from inventory deduction and ledger recording via NATS JetStream asynchronous consumers to maximize ingress acceptance rate. However, production-grade ERP operations revealed that splitting the core order lifecycle (Credit Limit Check, Stock Reservation, Order Placement, Double-Entry Balanced Journaling) across asynchronous event queues produces critical business liabilities:
+1. **Phantom Stock & Overselling**: Background consumers process stock deductions with variable latency (seconds to tens of seconds during traffic bursts), allowing concurrent orders to over-reserve inventory.
+2. **Backlog Settlement Delay**: High ingress throughput creates a settlement backlog (e.g. 19.7s drain delay), delaying invoice creation and revenue recognition.
+3. **Split-Brain Compensation Fragility**: Distributed Saga compensations on consumer failure leave orphan reservations or necessitate complex distributed rollback choreography.
+
+### Decision
+Transition the core transactional business operations into a **Modular Monolith ACID Core Kernel** using a unified Unit of Work (`CreateOrderAtomic`), while scoping NATS JetStream strictly to satellite notifications and downstream integrations:
+1. **Single ACID Transaction (Unit of Work)**:
+   - Order placement, customer credit limit deduction, physical stock reservation (conditional `UPDATE ... WHERE available >= qty`), and GAAP-compliant double-entry accounting entries (`Dr. 1100 AR / Cr. 4001 Sales`) execute within a single atomic RDBMS transaction (`*sql.Tx` / `pgx.Tx`).
+   - If any step fails (insufficient stock, credit exceeded, ledger debit/credit mismatch), the transaction immediately rolls back at the database level with zero orphaned state.
+2. **Transactional Outbox for Satellites**:
+   - An event record is atomically inserted into `outbox_events` within the same transaction.
+   - The `OutboxDispatcher` reads committed events and publishes them to NATS JetStream for asynchronous distribution to **non-core satellite consumers**: Slack/Email notifications, mobile push alerts, real-time UI dashboard badge updates, and external courier webhooks.
+3. **Architectural Separation**:
+   - Core transactional invariant: Synchronous, single-database ACID guarantees.
+   - Satellite event bus: Asynchronous, at-least-once message streaming with DLQ protection.
+
+### Consequences
+- **Positive**:
+  - Zero inventory overselling and zero credit limit race conditions.
+  - Zero settlement lag: Orders, invoices, and accounting journals are immediately queryable and balanced upon HTTP 201 response.
+  - Radical simplification: Eliminates distributed Saga compensation orchestrators for core checkout.
+  - Measured benchmark throughput increased from 3,018 "accept rate" TPS to 5,050.4 true "settled rate" TPS with 0s backlog.
+- **Negative**:
+  - Core transaction requires low-latency RDBMS connection and efficient atomic queries (enforced via single-roundtrip CTEs and conditional updates).

@@ -1,6 +1,12 @@
-# Grove High-Throughput Event Settlement Architecture (`doc/EVENT_SETTLEMENT_TUNING.md`)
+# [ARCHIVED] Grove High-Throughput Event Settlement Architecture (`doc/archive/EVENT_SETTLEMENT_TUNING.md`)
 
-> **문서 버전**: v1.0 (2026-10-07)  
+> [!WARNING]
+> **본 문서는 모듈러 모놀리스 단일 ACID 커널 대전환(Phase 1~5 완료) 이전의 레거시 비동기 아키텍처 튜닝 기록이며, 현재는 완전히 폐기(DEPRECATED) 및 아카이브되었습니다.**
+> - 현재 GroveERP는 주문 접수와 비즈니스 정산(여신 검증, 재고 선점, 미수금 가산, 주문 생성)이 분리되지 않고, **단일 ACID 트랜잭션(`CreateOrderAtomic`) 안에서 3.95ms 만에 100% 즉시 완결**됩니다.
+> - 따라서 본 문서에서 다루는 "비동기 정산 지연(Backlog Drain) 및 NATS 컨슈머 병목"은 현재 시스템에서 완전히 원천 소멸되었습니다.
+> - 최신 아키텍처 및 실측 리포트는 [`notes/PERFORMANCE_AND_STABILITY_REPORT.ko.md`](../../notes/PERFORMANCE_AND_STABILITY_REPORT.ko.md) 및 [`notes/THE_TRUTH_OF_MICROSERVICES.ko.md`](../../notes/THE_TRUTH_OF_MICROSERVICES.ko.md)를 참고하십시오.
+
+> **문서 버전**: v1.0 (2026-10-07, Archived 2026-11-11)  
 > **관련 모듈**: `internal/event` (`OutboxDispatcher`, `OrderFulfillmentConsumer`), `services/inventory`, `services/billing`  
 > **관련 커밋**: `96ab28b` (Idempotent Fulfillment), `8f5d893` (Pipelining & Worker Pool)
 

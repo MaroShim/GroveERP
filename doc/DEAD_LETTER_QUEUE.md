@@ -9,12 +9,15 @@
 
 ## 1. 개요 및 설계 철학 (Overview & Philosophy)
 
-Grove는 분산 마이크로서비스 및 비동기 이벤트 스트리밍 환경에서 **메시지 무손실(Zero Message Loss)**과 **독약 메시지(Poison Pill) 격리**를 보장하기 위해 NATS JetStream 기반의 **Dead Letter Queue (DLQ) 및 지연 자동 재처리(Delayed Auto-Replay) 안전망**을 제공합니다.
+Grove는 분산 위성 서비스, 외부 연동(Webhook), 비동기 이벤트 스트리밍 환경에서 **메시지 무손실(Zero Message Loss)**과 **독약 메시지(Poison Pill) 격리**를 보장하기 위해 NATS JetStream 기반의 **Dead Letter Queue (DLQ) 및 지연 자동 재처리(Delayed Auto-Replay) 안전망**을 제공합니다.
 
-비동기 이벤트 스트림(`grove.events.>`)에서 일시적인 인프라 장애(네트워크 타임아웃, DB 커넥션 풀 고갈, 일시적 데드락)나 비즈니스 오류(잘못된 JSON 페이로드, 참조 무결성 오류)가 발생할 경우, 시스템 전체 파이프라인이 멈추지 않고 안전하게 회복할 수 있도록 3단계 복원력 파이프라인(3-Tiered Resilient Pipeline)을 가동합니다.
+> [!IMPORTANT]
+> **코어 비즈니스 트랜잭션과 DLQ의 역할 경계**:
+> - 주문 생성, 여신 통제, 실재고 선점, 회계 원장 기표와 같은 **핵심 비즈니스 로직은 RDBMS 단일 ACID 트랜잭션(`CreateOrderAtomic`) 내에서 동기식으로 완결**됩니다. 이 과정에서 발생하는 오류(잔고 부족, 재고 부족, 여신 초과 등)는 즉각적인 RDBMS 원자적 롤백(Rollback)과 명확한 HTTP 에러로 클라이언트에 반환되며, DLQ로 유입되지 않습니다.
+> - **DLQ의 실제 적용 대상**: 핵심 트랜잭션이 성공적으로 COMMIT된 이후 비동기 이벤트(`grove.events.>`)로 발행되는 **'외부 택배/PG사 웹훅 연동, 슬랙/알림톡 발송, 이메일 통보, 독립 위성 서비스 동기화' 과정에서 발생하는 네트워크 단절, 상대방 서버 장애, 일시적 서비스 거부 오류를 안전하게 격리하고 재처리하는 엔터프라이즈 안전망**으로 동작합니다.
 
 ### 핵심 설계 원칙
-1. **무중단 비차단 격리 (Non-Blocking Isolation)**: 비정상 메시지가 정상 이벤트의 처리를 막지 않도록 NATS 컨슈머 큐에서 안전하게 축출(`msg.Term()`) 후 전용 스트림(`GROVE_EVENTS_DLQ`)과 KeyValue 버킷(`grove_dlq_records`)에 격리합니다.
+1. **무중단 비차단 격리 (Non-Blocking Isolation)**: 비정상 메시지가 정상 알림/웹훅 이벤트의 처리를 막지 않도록 NATS 컨슈머 큐에서 안전하게 축출(`msg.Term()`) 후 전용 스트림(`GROVE_EVENTS_DLQ`)과 KeyValue 버킷(`grove_dlq_records`)에 격리합니다.
 2. **지능형 장애 분류 (Intelligent Error Classification)**: 에러의 원인을 분석하여 일시적(Transient) 장애와 영구적(Permanent) 장애를 자동 분류합니다.
 3. **스마트 지연 자동 재시도 (Delayed Auto-Replay)**: 일시적 오류는 기하급수적 지연 시간(1분, 2분, 4분...)을 두고 백그라운드 데몬이 자동 재전송합니다.
 4. **다중 관측 및 제어 인터페이스 (Multi-Interface Control)**: CLI(`grove events dlq`), REST API(`/api/events/dlq`), Swagger UI(`/swagger`), 웹 대시보드(`/dashboard`)를 통해 기계와 운영자 모두가 실시간으로 DLQ를 감시하고 수동 조치(Replay / Purge)를 수행할 수 있습니다.

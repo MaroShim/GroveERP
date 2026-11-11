@@ -2,13 +2,13 @@
 
 ## 1. Executive Summary & Architectural Vision
 
-Grove is a cloud-native, high-throughput hybrid microservice ERP platform built in Go. Designed around the core philosophy **"Develop as a Monolith, Deploy as Microservices"**, Grove enables engineering teams to eliminate local development friction through 0ms in-memory domain invocation while retaining the capability to scale horizontally as independent distributed microservices with zero business code modification.
+Grove is a cloud-native, high-throughput hybrid architecture ERP platform built in Go. Designed around the core philosophy **"Develop as a Modular Monolith, Deploy with Pragmatic Microservices"**, Grove eliminates artificial network latency and transactional fragility across core business operations while allowing satellite capabilities to scale horizontally as independent distributed microservices with zero business code modification.
 
 The platform integrates ByteDance's **CloudWeGo** high-performance stack (Hertz Gateway, Kitex RPC, Netpoll, Sonic JSON) with HashiCorp's battle-tested infrastructure ecosystem (Nomad, Consul, Traefik), dual-engine ACID persistence (PostgreSQL & MariaDB), multi-tier caching (Rueidis CSC L1/L2), distributed concurrency locks (Valkey), event streaming (NATS JetStream), and a zero-build server-driven UI (htmx).
 
 ```
 +---------------------------------------------------------------------------------------------------------+
-|                                           External Ingress & Traffic                                     |
+|                                           External Ingress & Traffic                                    |
 |                                     Traefik Reverse Proxy (Consul Dynamic Catalog)                      |
 |                                           Port: 80 / 443 (HTTP/HTTPS)                                   |
 +---------------------------------------------------------------------------------------------------------+
@@ -24,39 +24,33 @@ The platform integrates ByteDance's **CloudWeGo** high-performance stack (Hertz 
 +---------------------------------------------------------------------------------------------------------+
                                                        |
                              +-------------------------+-------------------------+
-                             |                                                   |
-                   [APP_MODE=monolith]                                 [APP_MODE=microservice]
-                             |                                                   |
+                             | (Direct In-Memory Tx)                             | (Kitex RPC / Events)
                              v                                                   v
-         +---------------------------------------+           +---------------------------------------+
-         | In-Memory Hybrid Bridge (0ms latency) |           | Kitex Netpoll RPC Bridge              |
-         | Direct Go Interface Dispatch          |           | Inter-Service Distributed RPC         |
-         | Zero Network & Serialization Overhead |           | Linux: shmipc-go (Zero-Copy SHM)      |
-         +---------------------------------------+           | Darwin: UDS / Loopback TCP            |
-                             |                               +---------------------------------------+
-                             |                                                   |
-                             +-------------------------+-------------------------+
-                                                       |
-                                                       v
-+---------------------------------------------------------------------------------------------------------+
-|                                      Domain Microservices Layer (services/)                             |
-|   +-------------------+  +-------------------+  +-------------------+  +-------------------+            |
-|   |  Product Service  |  | Inventory Service |  |   Order Service   |  |  Billing Service  |            |
-|   |  (Catalog & SKU)  |  | (Ledger & Stocks) |  | (Checkout/Outbox) |  | (Double-Entry AR) |            |
-|   +-------------------+  +-------------------+  +-------------------+  +-------------------+            |
-|             |                      |                      |                      |                      |
-|             +------------+---------+-----------+----------+-----------+----------+                      |
-+--------------------------|---------------------|----------------------|---------------------------------+
-                           v                     v                      v
-+------------------------------------+  +--------------------+  +-----------------------------------------+
-|   Multi-Tier Caching & Locks       |  |  Event Streaming   |  |   Dual-Engine RDBMS Persistence         |
-|   (internal/cache)                 |  |  (internal/event)  |  |   (internal/db - DIP & sqlc)            |
-|                                    |  |                    |  |                                         |
-|   - L1: Process RAM (Rueidis CSC)  |  |  - NATS JetStream  |  |   - PostgreSQL (pgx/v5)                 |
-|   - L2: Valkey Distributed Cluster |  |  - Stream:         |  |   - MariaDB (mysql driver)              |
-|   - Concurrency Locks:             |  |    GROVE_EVENTS    |  |   - goose Embedded Migrations           |
-|     lock:inventory:item:<sku>      |  |  - Outbox Worker   |  |   - Monotonic ULID Primary Keys         |
-+------------------------------------+  +--------------------+  +-----------------------------------------+
++-------------------------------------------------------------+ +-----------------------------------------+
+|             Core Transactional Kernel (Monolith)            | |      Satellite Microservices / Workers  |
+|                                                             | |                                         |
+|   +-----------------------+     +-----------------------+   | |  +-------------------+  +------------+  |
+|   |   Order Module        | <-> |   Inventory Module    |   | |  |  Auth / IdP       |  | Logistics  |  |
+|   |   (Checkout & Cart)   |     |   (Stocks & Balance)  |   | |  |  (PocketBase)     |  | (Couriers) |  |
+|   +-----------------------+     +-----------------------+   | |  +-------------------+  +------------+  |
+|               |                             |               | |  +-------------------+  +------------+  |
+|               v                             v               | |  |  Notifications   |  | BI/Reports |  |
+|   +-----------------------+     +-----------------------+   | |  |  (Email/Slack)    |  | (Replica)  |  |
+|   |   Customer Module     | <-> |   Billing Module      |   | |  +-------------------+  +------------+  |
+|   |   (Credit Limit & AR) |     |   (Double-Entry WORM) |   | +-----------------------------------------+
+|   +-----------------------+     +-----------------------+   |                          ^
++-------------------------------------------------------------+                          |
+                             |                                                           |
+                             | Single ACID Transaction (Atomic UOW)                      | (Async Push)
+                             v                                                           |
++-------------------------------------------------------------------------+              |
+|                     Dual-Engine RDBMS SSOT                              |              |
+|              (PostgreSQL 16 / LionSQL & MariaDB 11)                     |              |
+|                                                                         |              |
+|   - Orders, Order Items, Stock Balance, Customer Balance, Journal Lines |              |
+|   - Single-Roundtrip CTE / Atomic Stored Procedures                     |              |
+|   - Transactional Outbox Table -----------------------------------------+--------------+
++-------------------------------------------------------------------------+
 ```
 
 ---
@@ -85,40 +79,40 @@ type BridgeRegistry interface {
 
 ### 2.2. High-Throughput E2E Transactional Backbone (Rule 8)
 
-The platform demonstrates its transactional integrity through the core 5-step order backbone:
+The platform guarantees ACID transactional integrity across the core business operations (Order, Inventory, Customer Balance, Double-Entry Ledger) inside a single atomic Unit of Work (`CreateOrderAtomic`), while utilizing asynchronous event streaming strictly for external notifications and satellite subscribers:
 
 ```
 [Client] ---> POST /api/orders ---> [Hertz Gateway]
                                            |
     1. Resolve Product & Pricing           v
-    [Product Bridge] <---------------------+
-    (L1 Rueidis CSC Lookup - 0ms)
+    [Product Cache] <----------------------+
+    (L1 Rueidis CSC Lookup - ~100ns)
                                            |
-    2. Acquire Distributed Concurrency Lock v
-    [Valkey Lock Manager] <----------------+
-    (lock:inventory:item:<sku> - Context Timeout)
+    2. Single Atomic Unit of Work (ACID)   v
+    +----------------------------------------------------------------------+
+    | [Order Core Kernel / RDBMS Transaction]                              |
+    |                                                                      |
+    |  Step 1: Check Customer Credit Limit & Deduct Balance                |
+    |  Step 2: Check & Reserve Inventory Stock (Conditional UPDATE)        |
+    |  Step 3: Insert Order & Order Items                                  |
+    |  Step 4: Create Balanced Double-Entry Journal Lines (AR / Sales)     |
+    |  Step 5: Enqueue Notification Event to outbox_events table           |
+    |                                                                      |
+    |  * Any step failure triggers instant, zero-orphan DB ROLLBACK        |
+    +----------------------------------------------------------------------+
                                            |
-    3. Validate & Reserve Stock            v
-    [Inventory Bridge] <-------------------+
-    (Immutable reservation transaction)
-                                           |
-    4. Commit Order & Outbox Record        v
-    [Order Bridge / RDBMS] <---------------+
-    (Single Atomic BEGIN ... COMMIT Transaction)
-                                           |
-    5. Return HTTP 201 Created to Client   v
+    3. Return HTTP 201 Created to Client   v
     [Hertz Gateway] ----------------------> [Client]
                                            |
-    6. Asynchronous Background Dispatch    |
-    [Outbox Dispatcher] -------------------+ (Polls outbox_events)
+    4. Asynchronous Satellite Dispatch     |
+    [Outbox Dispatcher] -------------------+ (Background Worker)
             |
             v
     [NATS JetStream: grove.events.order.created]
             |
-            v
-    [OrderFulfillmentConsumer Worker]
-      |---> Inventory: Permanent stock ledger deduction
-      |---> Billing: Generate invoice & balanced double-entry journal (AR / Sales)
+            +---> [Notification Worker]: Push Email / Slack / Webhook
+            +---> [Real-time UI Consumer]: Push SSE / htmx badge updates
+            +---> [Analytics Consumer]: Ingest to Data Lake / Warehouse
 ```
 
 ### 2.3. Identity Provider (IdP) & RBAC Security Layer

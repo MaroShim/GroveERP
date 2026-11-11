@@ -115,14 +115,14 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
 - 만족 시 `reserved_quantity`를 증가시키고 수불부에 `type='RESERVE'` 기록.
 - 불만족 시 `AppError(ErrInsufficientStock)`을 반환하여 주문 생성 실패 처리.
 
-### 4.3. 주문 취소 및 보상 복구 (Saga Compensation Release)
-주문 취소 시 Saga 보상 트랜잭션으로 `ReleaseStock`이 호출됩니다:
+### 4.3. 주문 취소 및 재고 환출 (Atomic Stock Release)
+주문 취소 시 단일 ACID 트랜잭션 내에서 `ReleaseStock`이 호출되어 예약된 수량을 안전하게 가용 재고로 즉시 환원합니다:
 - `reserved_quantity`를 원상 복구:
   $$\text{reserved\_quantity}_{\text{new}} = \text{reserved\_quantity}_{\text{prev}} - \text{order\_qty}$$
 - 수불부에 `type='RELEASE'` 기록.
 
-### 4.4. 출하 확정 및 실물 차감 (Stock Deduction)
-NATS JetStream 이행 컨슈머가 배송 출고를 진행하면:
+### 4.4. 출하 확정 및 실물 출고 (Physical Outbound Delivery)
+물류 현장에서 피킹 및 패키징 완료 후 실제 화물 차량으로 인계 출고가 완료되면:
 - 실물 재고와 예약 재고를 동시에 차감:
   $$\text{quantity}_{\text{new}} = \text{quantity}_{\text{prev}} - \text{order\_qty}$$
   $$\text{reserved\_quantity}_{\text{new}} = \text{reserved\_quantity}_{\text{prev}} - \text{order\_qty}$$

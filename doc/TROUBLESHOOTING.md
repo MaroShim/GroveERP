@@ -76,34 +76,35 @@ make dev-logs
   - `viewer@grove.io` / `grove1234!` (Viewer role)
 * **Resolution**: If using live PocketBase container, navigate to [http://localhost:8090/_/](http://localhost:8090/_/) and verify the `users` collection contains the target account with appropriate `role` column value.
 
-### 2.6. High-Load Settlement Lag & Backlog Traffic Jam
-* **Symptom**: Orders return HTTP 200 OK rapidly, but invoices and accounting journals take tens of seconds to appear in the dashboard after traffic stops (`Backlog Drain > 10s`).
+### 2.6. Satellite Notification Lag & Outbox Dispatcher Backlog
+* **Symptom**: Orders and accounting journals are committed immediately in RDBMS, but downstream notifications (Slack alerts, emails, external webhooks) or dashboard badge updates are delayed during traffic spikes (`Outbox Backlog > 10s`).
 * **Diagnosis**:
-  1. Inspect order-to-invoice parity in PostgreSQL:
+  1. Inspect pending outbox events in PostgreSQL:
      ```bash
      docker exec grove-postgres psql -U postgres -d grove_db -c "
        SELECT 
-         (SELECT count(*) FROM orders) AS orders,
-         (SELECT count(*) FROM invoices) AS invoices,
-         (SELECT count(*) FROM outbox_events WHERE status = 'PENDING') AS outbox_pending;
+         count(*) AS outbox_pending,
+         min(created_at) AS oldest_pending_event
+       FROM outbox_events 
+       WHERE status = 'PENDING';
      "
      ```
-  2. If `outbox_pending` is high (> 200), `OutboxDispatcher` throughput is falling behind ingress.
-  3. If `outbox_pending` is 0 but `invoices < orders`, `OrderFulfillmentConsumer` worker capacity is saturated.
+  2. If `outbox_pending` is accumulating (> 500), `OutboxDispatcher` is throttled by NATS JetStream publish bandwidth or polling interval.
+  3. If `outbox_pending` is 0 but external notifications are missing, the downstream notification worker or external mail/webhook service is saturated or rate-limited.
 * **Resolution**:
   - `OutboxDispatcher`: Ensure adaptive polling and `PublishMsgAsync` pipelining are active (default batch size 200, interval 100ms).
-  - `OrderFulfillmentConsumer`: Increase worker count via `WithWorkerCount(32)` or deploy additional microservice worker instances.
+  - `Notification Workers`: Scale out satellite worker instances or increase concurrent worker pool size for third-party API dispatch.
 
-### 2.7. Poison Pill Message & NATS Redelivery Storm
-* **Symptom**: Repeated log warnings: `[OrderFulfillmentConsumer] message processing failed, will retry` blocking newer incoming orders.
-* **Diagnosis**: An unprocessable payload or failing business invariant is exhausting the NATS `max_ack_pending` window.
+### 2.7. Poison Pill Message & Satellite Webhook Redelivery Storm
+* **Symptom**: Repeated log warnings: `[NotificationWorker] delivery failed, will retry` causing NATS consumer redelivery spikes.
+* **Diagnosis**: An invalid external webhook URL or third-party API timeout is exhausting the NATS `max_ack_pending` window.
 * **Resolution**:
-  - Verify consumer bounded retry policy: `MaxDeliver(5)`, exponential backoff via `NakWithDelay`, and `Term()` on exhaustion.
-  - Inspect consumer status directly in NATS:
+  - Verify consumer bounded retry policy: `MaxDeliver(5)`, exponential backoff via `NakWithDelay`, and automatic routing to `GROVE_EVENTS_DLQ` on exhaustion.
+  - Inspect satellite consumer status directly in NATS:
     ```bash
-    docker exec grove-nats nats consumer info GROVE_EVENTS grove-order-fulfillment-worker
+    docker exec grove-nats nats consumer info GROVE_EVENTS grove-notification-worker
     ```
   - Purge or acknowledge the offending message if manual intervention is required:
     ```bash
-    docker exec grove-nats nats consumer sub GROVE_EVENTS grove-order-fulfillment-worker --ack
+    docker exec grove-nats nats consumer sub GROVE_EVENTS grove-notification-worker --ack
     ```

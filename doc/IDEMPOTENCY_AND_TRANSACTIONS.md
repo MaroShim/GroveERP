@@ -9,24 +9,24 @@
 
 ## 1. 개요 및 설계 철학 (Overview & Philosophy)
 
-Grove는 분산 마이크로서비스 환경에서 **복잡하고 무거운 2PC(Two-Phase Commit)나 분산 트랜잭션 매니저 없이**, RDBMS 단일 원자적 커밋과 이벤트 기반 사가(Choreography Saga) 패턴을 결합하여 금융/회계 수준의 엄격한 데이터 정합성을 달성합니다.
+Grove는 코어 비즈니스 트랜잭션(주문, 재고 차감, 고객 여신 한도, 복식부기 회계 원장)을 **모듈러 모놀리스 단일 RDBMS ACID 커밋(Unit of Work)**으로 완전히 일원화하여, 과거 분산 사가나 비동기 이행 환경에서 발생하던 유령 재고, 초과 여신 인출, 전표 대차 불일치를 원천 차단합니다.
 
-네트워크 지연, 서비스 재시작, NATS 메시지 재전송(At-Least-Once Delivery) 환경에서 시스템이 겪을 수 있는 **중복 결제, 중복 출고, 초과 차감(Over-deduction), 재고 선점 탈취(Reservation Theft)**를 원천 방지하기 위해 다음 **4중 방어선(4-Layer Defense-in-Depth)**을 강제합니다:
+네트워크 재시도, 중복 요청, 외부 웹훅/알림 연동 환경에서 시스템이 겪을 수 있는 **중복 결제, 중복 차감, 메시지 재전송 충돌**을 방지하기 위해 다음 **4중 멱등성 및 원자성 방어선(4-Layer Defense-in-Depth)**을 강제합니다:
 
 ```text
 [클라이언트 요청] 
        │
        ▼
-[Layer 1: HTTP API Gateway] ───────► Idempotency-Key 헤더 검증 & Valkey 분산 락
+[Layer 1: HTTP API Gateway] ───────► Idempotency-Key 헤더 검증 & Valkey 분산 선점 락
        │
        ▼
-[Layer 2: Core Domain Write] ──────► 단일 BEGIN ... COMMIT 원자적 CreateWithOutbox 트랜잭션
+[Layer 2: Core Kernel Monolith] ───► 단일 ACID 트랜잭션 (CreateOrderAtomic: 주문+재고+여신+원장+아웃박스 원자적 커밋)
        │
        ▼
-[Layer 3: Async Event Consumer] ───► At-Least-Once 메시지 스트리밍 & MsgId 중복 제거
+[Layer 3: Async Event Broker] ────► NATS JetStream At-Least-Once 스트리밍 & MsgId 중복 제거
        │
        ▼
-[Layer 4: Settlement Execution] ───► 품목 분산 락 하의 ExistsByReference 출고 이력 선검증
+[Layer 4: Satellite Systems] ─────► 외부 알림/웹훅 발송 멱등키 및 위성 서비스 중복 수신 방어
 ```
 
 ---
@@ -43,46 +43,55 @@ Grove는 분산 마이크로서비스 환경에서 **복잡하고 무거운 2PC(
    - 이미 동일한 키가 존재하면, 선행 요청이 처리 중이거나 완료되었음을 의미하므로 `409 Conflict` 또는 캐시된 이전 성공 응답을 즉시 반환.
 3. **결과 캐싱**: 처리가 정상 완료되면 해당 키에 응답 바디와 상태 코드를 기록하여 재시도 요청에 대해 무비용(0ms) 동일 응답을 보장.
 
-### 2.2 Layer 2: 단일 원자적 트랜잭션 (`CreateWithOutbox`, Rule 13.1)
+### 2.2 Layer 2: 단일 원자적 ACID 트랜잭션 (`CreateOrderAtomic`, Rule 13.1)
 
-비즈니스 엔터티(주문 등)의 생성과 비동기 전파용 Transactional Outbox 이벤트 저장은 절대로 분리된 커넥션이나 비동기 백그라운드 고루틴으로 실행하지 않습니다.
+핵심 비즈니스 엔터티(고객 여신, 재고, 주문, 회계 분개, 아웃박스 이벤트)는 절대로 분리된 네트워크 홉이나 비동기 큐로 쪼개어 처리하지 않습니다.
 
-* **지뢰밭**: 주문을 먼저 COMMIT한 뒤 별도 고루틴에서 Outbox 이벤트를 INSERT하려 하면, 프로세스 크래시 시 "주문은 DB에 들어갔는데 이벤트는 영영 발행되지 않는" 분산 불일치가 발생.
-* **해결 규격**: 단일 RDBMS 커넥션(`*sql.Tx` / `pgx.Tx`) 내에서 하나의 `BEGIN ... COMMIT` 블록으로 원자적 커밋:
+* **과거 분산 사가의 한계**: 주문을 먼저 커밋한 뒤 비동기 컨슈머에서 재고나 여신을 차감하면, 비동기 큐 지연 시간 동안 재고 초과 선점이나 한도 초과 인출이 발생할 수밖에 없습니다.
+* **단일 ACID 커널 규격**: 단일 RDBMS 커넥션(`*sql.Tx` / `pgx.Tx`) 내에서 하나의 원자적 트랜잭션 블록으로 모든 코어 엔터티를 일괄 체결:
 
 ```sql
 BEGIN;
-  -- 1. 주문 엔터티 영속화
-  INSERT INTO orders (id, customer_id, total_amount, status, created_at, created_by, updated_at, updated_by)
-  VALUES ('ord_01M4...', 'cust_01M4...', 2190000, 'PENDING', NOW(), 'system', NOW(), 'system');
+  -- 1. 고객 여신 한도 확인 및 미수금 잔액 차감
+  UPDATE customers SET current_balance = current_balance - 2190000 
+  WHERE id = 'cust_01M4...' AND current_balance >= 2190000;
 
-  -- 2. Transactional Outbox 이벤트 동시 커밋 (동일 트랜잭션)
-  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status, retry_count, created_by, updated_by)
-  VALUES ('evt_01M4...', 'order', 'ord_01M4...', 'order.created', '{"order_id":"ord_01M4..."}', 'PENDING', 0, 'system', 'system');
+  -- 2. 재고 조건부 차감 (음수 재고 방지 원자적 UPDATE)
+  UPDATE inventories SET available_quantity = available_quantity - 2,
+                         reserved_quantity = reserved_quantity + 2
+  WHERE item_id = 'item_01M4...' AND available_quantity >= 2;
+
+  -- 3. 주문 및 주문 품목 엔터티 영속화
+  INSERT INTO orders (id, customer_id, total_amount, status, created_at, created_by, updated_at, updated_by)
+  VALUES ('ord_01M4...', 'cust_01M4...', 2190000, 'CONFIRMED', NOW(), 'system', NOW(), 'system');
+
+  -- 4. 불변 복식부기 회계 전표 및 분개 라인 즉시 동시 생성 (대차평형 검증)
+  INSERT INTO journal_entries (id, reference_type, reference_id, total_amount, ...) VALUES (...);
+  INSERT INTO journal_lines (id, entry_id, account_code, entry_type, amount, ...) VALUES (...);
+
+  -- 5. 비동기 알림 및 외부 연동용 Transactional Outbox 동시 커밋
+  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status, ...)
+  VALUES ('evt_01M4...', 'order', 'ord_01M4...', 'order.created', '{"order_id":"ord_01M4..."}', 'PENDING', ...);
 COMMIT;
 ```
+어느 한 단계라도 잔액 부족이나 재고 부족 등으로 실패할 경우, DB 수준의 즉각적인 `ROLLBACK`이 실행되어 고아 데이터나 데이터 오염이 전혀 남지 않습니다.
 
 ### 2.3 Layer 3: NATS 메시지 중복 제거 (Broker Deduplication)
 
-Outbox 디스패처가 NATS JetStream으로 이벤트를 발행할 때, NATS의 내장 중복 제거 윈도우를 활용합니다:
+코어 트랜잭션이 성공적으로 커밋된 후, Outbox 디스패처가 위성 서비스(알림, 실시간 UI 푸시)로 이벤트를 브로드캐스트할 때 NATS의 중복 제거 윈도우를 활용합니다:
 
 * **헤더 바인딩**: `msg.Header.Set(nats.MsgIdHdr, ev.ID)` (단조 증가 ULID).
 * **NATS 스트림 중복 제거**:
   - `GROVE_EVENTS` 스트림은 `DuplicateWindow`(기본 2분)를 활성화.
   - 동일한 `MsgIdHdr`(예: `evt_01M4...`)가 네트워크 재시도로 다시 인입되어도 NATS 브로커가 이를 물리적으로 감지하여 중복 스트리밍을 원천 차단.
 
-### 2.4 Layer 4: 컨슈머 비즈니스 멱등성 (`ExistsByReference`, Rule 10, Rule 13)
+### 2.4 Layer 4: 위성 시스템 멱등성 및 외부 알림 중복 방지 (Rule 10)
 
-네트워크 단절이나 NATS `AckWait` 타임아웃 만료로 인해 동일한 메시지가 컨슈머에게 재전달(Redelivery)되는 상황에 완벽히 대비합니다.
+네트워크 재시도로 인해 NATS 이벤트가 위성 워커(알림 발송, 이메일, 외부 ERP 연동)에 재전달되더라도 사용자에게 중복 발송되지 않도록 방어합니다.
 
-* **재고 선점 탈취(Reservation Theft) 방지 메커니즘**:
-  - 재고 수불부(`services/inventory`)에서 출고 차감(`DeductStock`) 실행 시:
-    1. 품목별 분산 락(`lock:inventory:item:<item_id>`)을 먼저 획득하여 동시 접근 직렬화.
-    2. `inventory_transactions` 테이블에서 `transaction_type = 'OUTBOUND'`이고 `reference_id = <order_id>`인 이력이 이미 존재하는지(`ExistsByReference`) 사전 검증.
-    3. 이미 존재하는 경우: 이미 해당 주문의 예약 수량이 차감되어 출고 완료된 상태이므로, **추가 재고 차감 없이 즉시 성공(`Success: true`)을 반환**.
-    4. 존재하지 않는 경우에만: 예약 수량(`reserved_quantity`)을 실차감하고 신규 출고 이력을 기록.
-* **회계 송장 및 전표 멱등키**:
-  - `services/billing` 호출 시 `IdempotencyKey: fmt.Sprintf("inv_auto_%s", payload.OrderID)`를 전달하여, 동일 주문에 대한 송장(`invoices`) 및 복식부기 전표(`journal_entries`)가 단 1회만 생성되도록 보장.
+* **외부 발송 멱등키 바인딩**:
+  - 이메일/Slack 발송 및 외부 배송사 API 호출 시 `IdempotencyKey: fmt.Sprintf("notify_%s_%s", ev.EventType, ev.AggregateID)`를 전달.
+  - 이미 발송 완료된 이벤트는 상태 테이블(`notification_logs`)의 고유 인덱스를 통해 중복 처리를 무비용 차단.
 
 ---
 
@@ -90,11 +99,11 @@ Outbox 디스패처가 NATS JetStream으로 이벤트를 발행할 때, NATS의 
 
 | 대상 도메인 | 불변식 (Invariant) | 방어 및 검증 메커니즘 |
 | :--- | :--- | :--- |
-| **주문 접수 (Order)** | 재고 미확보 주문 생성 불가 | `ReserveStock` 성공 확인 전에는 DB 트랜잭션 진입 금지 |
-| **재고 수불 (Inventory)** | 가용 재고 음수(`Quantity < 0`) 방지 | Valkey 품목 분산 락 + SQL `WHERE quantity >= requested` |
-| **재고 출고 (Fulfillment)** | 1 주문 당 1회만 출고 차감 | `ExistsByReference(order_id)` 멱등성 검사 |
-| **회계 원장 (Billing)** | 대차평균 일치 (`DebitSum == CreditSum`) | `CreateJournalEntry` 진입 시 1원 단위 대차 불일치 즉시 거절 |
-| **아웃박스 (Outbox)** | 주문 생성과 이벤트 발행의 완전 동기화 | `CreateWithOutbox` 단일 트랜잭션 커밋 |
+| **주문 체결 (Order Core)** | 재고 미확보/여신 초과 주문 원천 불가 | `CreateOrderAtomic` 트랜잭션 내에서 조건부 UPDATE로 동시 검증 |
+| **재고 수불 (Inventory)** | 가용 재고 음수(`Quantity < 0`) 방지 | SQL `WHERE available_quantity >= requested` 조건부 원자적 차감 |
+| **고객 여신 (Customer)** | 여신 한도 초과 방지 | SQL `WHERE current_balance >= order_amount` 조건부 원자적 차감 |
+| **회계 원장 (Billing)** | 대차평균 일치 (`DebitSum == CreditSum`) | `CreateJournalEntry` 진입 시 1원 단위 대차 불일치 즉시 트랜잭션 롤백 |
+| **아웃박스 (Outbox)** | 비즈니스 변경과 알림 이벤트의 완전 일치 | 동일 ACID 트랜잭션 내 `outbox_events` 동시 커밋 |
 
 ---
 

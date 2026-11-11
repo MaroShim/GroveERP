@@ -164,7 +164,7 @@ $ ./bin/grove test --hermetic
   5. In-Memory outbox event dispatch (NATS simulation)
   6. Consumer fulfillment: stock deduction & invoice generation
   7. Double-entry balanced accounting ledger verification (WORM)
-  8. Distributed Saga compensation: cancel, stock restore & reversal
+  8. Atomic compensation: cancel, stock restore & ledger reversal
   9. Dead Letter Queue (DLQ) isolation & delayed auto-replay
  10. Multi-Warehouse safety stock & one-click restock
  11. Chart of Accounts, AR receipts, AP payments & expense approval
@@ -182,7 +182,7 @@ $ ./bin/grove test --hermetic
 2. **실제 비즈니스 불변식(Invariants)을 완벽히 검증**:
    - 모의 객체(Mock)의 단순 리턴이 아닙니다.
    - 실제로 고객의 여신 한도를 깎고, 가용 재고를 예약하고, 복식부기 차변/대변의 합계(`Debit == Credit`)가 일치하는지 수학적으로 검산합니다.
-   - 주문 취소 시 Saga 보상 트랜잭션이 작동하여 원장이 역분개되고 재고가 정확히 원복되는지 검증합니다.
+   - 주문 취소 시 원자적 역분개 트랜잭션이 작동하여 원장이 역분개되고 재고가 정확히 원복되는지 검증합니다.
 
 **실감 포인트**: 새로운 도메인(예: Phase 4 HRM, Phase 5 RBAC)을 추가할 때 "기존 주문이나 회계 원장이 깨지면 어떡하지?"라는 불안감이 완전히 사라집니다. 0.0001초 만에 전체 시스템의 대차평형과 재고 정합성이 확인되기 때문입니다.
 

@@ -9,7 +9,12 @@
 
 ## 1. 이벤트 스트리밍 아키텍처 개요 (Overview)
 
-Grove는 분산 서비스 간의 비동기 결합도 해소와 고처리량 정산을 위해 **NATS JetStream**을 기본 메시징 백본으로 사용합니다.
+Grove는 분산 위성 서비스 및 외부 시스템과의 비동기 결합도 해소, 실시간 웹 대시보드(htmx/SSE/WebSocket) 푸시 알림, 그리고 감사 추적을 위해 **NATS JetStream**을 기본 메시징 백본으로 사용합니다.
+
+> [!NOTE]
+> **모듈러 모놀리스 코어 트랜잭션 경계 원칙**:
+> - 주문 생성, 여신 검증, 재고 선점, 회계 원장 기표와 같은 **핵심 비즈니스 데이터는 RDBMS 단일 ACID 트랜잭션(`CreateOrderAtomic`) 안에서 동기식으로 즉시 완결**됩니다.
+> - 따라서 NATS 이벤트 스트리밍은 "내부 비즈니스 정산을 비동기로 미루는 용도"가 아니며, **트랜잭션 커밋 완료 후 발생하는 '외부 통보, 실시간 UI 갱신, 감사 로그, 위성 서비스 연동' 전용으로 명확히 역할이 한정**됩니다.
 
 - **브로커**: NATS Server v2.10 (포트 `:4222`, 모니터링 UI `:8222`)
 - **스토리지 엔진**: JetStream File-backed Storage (영속적 디스크 보존)
@@ -22,11 +27,11 @@ Grove는 분산 서비스 간의 비동기 결합도 해소와 고처리량 정�
 
 ```text
 [Stream: GROVE_EVENTS] (Subject Filter: grove.events.>)
-  ├── grove.events.order.created       --> OrderFulfillmentConsumer (재고 차감 & 송장 발행)
-  ├── grove.events.order.cancelled     --> Saga Compensation Worker (재고 복구 & 역분개)
-  ├── grove.events.inventory.deducted  --> Audit Trail & Notification Worker
-  ├── grove.events.inventory.low_stock --> Restock Alert Manager
-  └── grove.events.billing.invoiced    --> General Ledger Posting Worker
+  ├── grove.events.order.created       --> Real-Time UI Dashboard Push & Notification
+  ├── grove.events.order.cancelled     --> Order Cancellation Notice & Audit Trail
+  ├── grove.events.inventory.low_stock --> Restock Alert Manager & Slack/Email Webhook
+  ├── grove.events.inventory.deducted  --> External Logistics & Warehouse Inbound Sync
+  └── grove.events.payroll.approved    --> HR Notification & Bank Transfer Dispatcher
 ```
 
 ### 2.1 스트림 표준 명세 (`GROVE_EVENTS`)
@@ -88,8 +93,8 @@ NATS Push 구독의 단일 스레드 직렬 콜백 병목을 극복하기 위해
              [Worker 1]        [Worker 2]        ...             [Worker 16]
                   │                 │                                 │
                   ▼                 ▼                                 ▼
-           (Deduct Stock)    (Deduct Stock)                    (Deduct Stock)
-           (Create Invoice)  (Create Invoice)                  (Create Invoice)
+           (Push UI Event)   (Push UI Event)                   (Push UI Event)
+           (Send Webhook)    (Send Webhook)                    (Send Webhook)
            (Manual Ack)      (Manual Ack)                      (Manual Ack)
 ```
 

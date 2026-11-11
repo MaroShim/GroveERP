@@ -42,30 +42,35 @@ Grove는 대한민국 기업회계기준(K-GAAP/IFRS)과 글로벌 ERP 표준을
 
 ## 3. 핵심 회계 분개 흐름 (Accounting Workflows)
 
-### 3.1. 주문 이행 시 자동 매출 분개 (Order Fulfillment)
-고객 주문(`order.created`) 이벤트가 발행되고 NATS JetStream Consumer(`OrderFulfillmentConsumer`)가 출고를 완료하면 다음과 같은 복식부기 전표가 자동으로 전기됩니다.
+### 3.1. 주문 체결 시 원자적 자동 매출 분개 (Order Core Atomic Fulfillment)
+주문 생성(`CreateOrderAtomic`) 시 비동기 큐 지연 없이 단일 RDBMS ACID 트랜잭션(Unit of Work) 내에서 주문, 재고, 여신 한도 차감과 함께 복식부기 매출 전표가 즉시 원자적으로 전기됩니다.
 
-- **차변 (Debit)**: 외상매출금 (`1100`) `total_amount` (자산 증가)
+- **차변 (Debit)**: 외상매출금 (`1100`) `total_amount` (자산 증가 / 고객 여신 차감 연동)
 - **대변 (Credit)**: 상품매출 (`4001`) `total_amount` (수익 발생)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant OrderSvc as Order Module
-    participant JetStream as NATS JetStream
-    participant Consumer as OrderFulfillmentConsumer
-    participant InvSvc as Inventory Module
+    actor Client
+    participant Gateway as Hertz Gateway
+    participant OrderKernel as Order Core Kernel
     participant BillingSvc as Billing Module
-    participant DB as RDBMS (sqlc)
+    participant DB as RDBMS (Single ACID Tx)
+    participant Outbox as Transactional Outbox
 
-    OrderSvc->>JetStream: publish(grove.events.order.created)
-    JetStream->>Consumer: Deliver message
-    Consumer->>InvSvc: DeductStock(item_id, qty)
-    Consumer->>BillingSvc: RecordDoubleEntryJournal(order_id, amount)
-    BillingSvc->>DB: INSERT INTO journal_entries (POSTED)
-    BillingSvc->>DB: INSERT INTO journal_lines (Dr. 1100 / Cr. 4001)
-    DB-->>BillingSvc: Balance Invariant Check PASS
-    Consumer->>JetStream: Msg.Ack()
+    Client->>Gateway: POST /api/orders (Idempotency-Key)
+    Gateway->>OrderKernel: CreateOrderAtomic(ctx, req)
+    Note over OrderKernel,DB: [단일 DB 트랜잭션 시작 (BEGIN)]
+    OrderKernel->>DB: 1. Customer 여신 한도 조건부 차감
+    OrderKernel->>DB: 2. Inventory 가용재고 조건부 차감
+    OrderKernel->>DB: 3. Order & Order Items INSERT
+    OrderKernel->>BillingSvc: 4. RecordDoubleEntryJournal(order_id, amount)
+    BillingSvc->>DB: INSERT INTO journal_entries & lines (Dr. 1100 / Cr. 4001)
+    DB-->>BillingSvc: Balance Invariant Check PASS (대차평형 100% 일치)
+    OrderKernel->>Outbox: 5. INSERT INTO outbox_events (알림/위성 연동용)
+    Note over OrderKernel,DB: [단일 DB 트랜잭션 커밋 (COMMIT)]
+    OrderKernel-->>Gateway: Order CONFIRMED
+    Gateway-->>Client: HTTP 201 Created (원장 동기 반영 완료)
 ```
 
 ### 3.2. 외상매출금 입금 처리 (AR: Payment Receipt)
