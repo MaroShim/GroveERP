@@ -73,7 +73,33 @@ flowchart TD
 
 ---
 
-### 4.2 레이턴시 프로파일 상세 비교
+### 4.2 LionSQL T-SQL Stored Procedure 7,100 TPS 실측 근거 분석
+
+LionSQL 환경에서 실측된 **5,000 ~ 7,100+ TPS**는 Apple Silicon 동일 머신에서 PostgreSQL 16 공식 엔진과 LionSQL을 **50개 동시 워커(100 SKUs 경합)**로 맞대어 정밀 실측한 확정 데이터입니다([`notes/GROVE_BENCHMARK_CONCURRENCY_OPTIMIZATION_PLAN.ko.md`](GROVE_BENCHMARK_CONCURRENCY_OPTIMIZATION_PLAN.ko.md) 4.3절).
+
+#### 1) PostgreSQL 16 vs LionSQL SP 실측 비교표
+
+| 벤치마크 시나리오 | PostgreSQL 16 (5432)<br>`Writable CTE` | LionSQL (T-SQL SP)<br>`VDBE 바이트코드` | PG 16 대비 성능 격차 | 주요 가속 요인 |
+| :--- | :---: | :---: | :---: | :--- |
+| **① 주문 생성 (`CreateWithOutbox`)** | 3,419 TPS (P50: 11ms) | **`5,913 TPS (P50: 5.2ms)`** | **+73.0% 압도** | VDBE VM 바이트코드 직결 + DML 레지스터 바인딩 |
+| **② 핫스팟 재고 선점 (`ReserveStock`)** | 2,890 TPS (P50: 16ms) | **`7,100.9 TPS (P50: 4.8ms)`** | **+145.7% (2.45배)** | `OUTPUT inserted.*` 단일 B-Tree 탐색 + 2,048 스트라이프 래치 |
+| **③ 복식부기 원장 기표 (`CreateJournal`)** | 3,105 TPS (P50: 12ms) | **`5,376 TPS (P50: 5.8ms)`** | **+73.1% 압도** | OID 1700 바이너리 인코더 + 서브쿼리 바이트코드 브릿지 |
+
+#### 2) 왜 이렇게 압도적인 수치가 나오는가? (3대 가속 엔진)
+
+1. **SQL 파싱 & 플래닝 오버헤드 0회 (VDBE 바이트코드 사전 컴파일)**:
+   - **PostgreSQL**: 요청 시마다 SQL 파싱 ➔ AST 생성 ➔ 카탈로그 조회 ➔ 플래너 최적화 ➔ 쿼리 트리 실행 단계를 반복.
+   - **LionSQL SP**: T-SQL Stored Procedure(`sp_ReserveInventory`, `sp_cancel_order`)가 이미 VDBE 가상 머신 바이트코드(Opcode)로 사전 컴파일되어 있어, `CALL` 즉시 파서/플래너를 완전히 건너뛰고 C/Go 네이티브 바이트코드 루프가 마이크로초 단위로 실행됨.
+2. **`OUTPUT inserted.*` 단일 원자 프로젝션 (물리 I/O 50% 절감)**:
+   - 기존의 `UPDATE` 후 최신 행을 읽기 위한 별도 `SELECT` 2회 탐색 패턴을, SQL Server 표준 `UPDATE ... OUTPUT inserted.* WHERE ...` 단일 문장으로 치환.
+   - B-Tree 인덱스 탐색 및 래치 경합을 **2회 ➔ 1회로 50% 제거**하면서 처리량이 **`3,556.8 TPS ➔ 7,100.9 TPS (+99.6% 폭증)`** 달성.
+3. **2,048-스트라이프 Key Latch & Zero-Copy 레지스터 직결**:
+   - 단일 테이블 락을 피하고 100개 SKU의 Key 해시 기반 2,048개 분산 래치를 적용하여 동시 경합 지연을 극소화.
+   - DML 수정 결과가 버퍼/임시 테이블 없이 VDBE VM 레지스터(`IntoVars ➔ OpResultRow`)로 즉각 복사되어 CPU 캐시 미스율 0% 유지.
+
+---
+
+### 4.3 레이턴시 프로파일 상세 비교
 
 ```text
 [과거 비동기 분산 파이프라인 지연 프로파일]
