@@ -12,7 +12,14 @@ GroveERP는 초기에 대규모 트래픽 분산을 목표로 **Transactional Ou
 
 그러나 169개 Go 소스코드 전수 심층 감사(Adversarial Genesis Audit) 결과, **실제 동일한 물리 RDBMS(PostgreSQL/LionSQL/MariaDB) 인스턴스를 공유하고 있음에도 불구하고 인위적인 비동기 이벤트 스트리밍 계층을 사이에 둠으로써 심각한 정합성 결함과 비효율이 발생**하고 있음을 확인했습니다.
 
-이에 따라 단일 RDBMS의 강력한 트랜잭션 보장(ACID)을 극대화하고 내부 도메인 격리는 Go 인터페이스 계약으로 강제하는 **모듈러 모놀리스(Modular Monolith with Unit of Work)**로 아키텍처를 전격 전환하여 **Phase 1부터 Phase 5까지 전체 완결 및 검증 커밋(`73224ee`)을 완료**하였습니다.
+이에 따라 단일 RDBMS의 강력한 트랜잭션 보장(ACID)을 극대화하고 내부 도메인 격리는 Go 인터페이스 계약으로 강제하는 **모듈러 모놀리스(Modular Monolith with Unit of Work)**로 아키텍처를 전격 전환하였습니다.
+
+### 1.1 전환 추진 경과 및 마일스톤 완결 (Phases 1~5)
+- **Phase 1 (트랜잭션 인프라 구축)**: `internal/db/uow.go`에 `UnitOfWork` 및 `WithTransaction` 표준 헬퍼를 도입하여 PostgreSQL, LionSQL, MariaDB, Hermetic 인메모리 엔진 전반에 단일 트랜잭션 수명주기 체계 확립.
+- **Phase 2 (코어 3대 파이프라인 원자화)**: 주문 취소(`CancelOrderTx`), 발주 입고(`ReceiveGoodsTx`), 급여 승인(`ApprovePayrollTx`)을 단일 ACID 커밋으로 일원화.
+- **Phase 3 (기준정보 및 수불 완치)**: 창고 간 물리 재고 이동(`TransferStockTx`, 결함 `FIX-E-1` 완치) 및 실시간 B2B 거래처 여신 한도 통제(`CreateOrderAtomic`) 결합.
+- **Phase 4 (분산 레이어 배관 정리)**: `OrderFulfillmentConsumer`의 중복 처리 시도를 안전하게 바이패스하여 불필요한 백그라운드 에러 및 DLQ 격리 루프를 원천 제거하고, 외부 알림/WebSocket용 순수 이벤트 스트리밍으로 정립.
+- **Phase 5 (3단계 파이프라인 검증 및 릴리즈)**: Hermetic E2E 15단계 테스트 `631µs` 초고속 통과, `go test -v -race ./...` 100% PASS(데이터 레이스 0건), `TODO.md` 및 `CHANGELOG.md` 릴리즈 등록 커밋(`73224ee`) 완결.
 
 ---
 
@@ -220,9 +227,5 @@ LionSQL 환경에서 실측된 **5,000 ~ 7,100+ TPS**는 Apple Silicon 동일 �
      - **실측 처리량**: 206 TPS ➔ **5,050.4 TPS** (24.5배 폭증)
      - **실패율**: 3.4% 경합 실패 ➔ **0건 (100% 무결점)**
 
-3. **전환 완료 성과 및 릴리즈 (Phase 4 & Phase 5 완결)**:
-   - **Phase 4 완결 (배관 정리 & DLQ 루프 차단)**: `OrderFulfillmentConsumer`에서 빈 페이로드 및 알림 전용 이벤트의 중복 처리 시도를 안전하게 바이패스하여 불필요한 백그라운드 에러 및 DLQ 격리 루프를 원천 제거.
-   - **Phase 5 완결 (3단계 파이프라인 검증 & 릴리즈)**:
-     - **Hermetic E2E 테스트**: `631µs` 초고속 통과 (15단계 전체 사이클, 100% 대차평형 보존).
-     - **동시성 레이스 검증**: `go test -v -race ./...` 전 패키지 100% PASS 및 0 data races 달성.
-     - **릴리즈 반영**: `TODO.md` 마일스톤 `[x]` 완료 동기화, `CHANGELOG.md` 릴리즈 내역 정식 등록 및 커밋(`73224ee`) 완결.
+3. **최종 결론**:
+   - 분산 환경에 대한 맹목적인 추종을 걷어내고, **"개발은 모놀리스로 단순하고 견고하게(ACID), 배포는 필요할 때 무수정 마이크로서비스로(Hybrid Bridge)"**라는 GroveERP의 본래 설계 사상으로 회귀한 것이 최상의 성능과 데이터 안정성을 동시에 확보하는 가장 강력한 길임을 실측 데이터로 최종 입증하였습니다.
