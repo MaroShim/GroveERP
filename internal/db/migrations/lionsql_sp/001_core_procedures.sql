@@ -12,13 +12,6 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    INSERT INTO inventory_transactions (
-        id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
-    )
-    VALUES (
-        @tx_id, @item_id, @warehouse_id, 'RESERVE', @qty, 0, @updated_by, @updated_by, @updated_by
-    );
-
     UPDATE inventories
     SET reserved_quantity = reserved_quantity + @qty,
         updated_by = @updated_by,
@@ -28,6 +21,16 @@ BEGIN
            inserted.created_at, inserted.created_by, inserted.updated_at, inserted.updated_by
     WHERE item_id = @item_id
       AND (quantity - reserved_quantity) >= @qty;
+
+    IF @@ROWCOUNT > 0
+    BEGIN
+        INSERT INTO inventory_transactions (
+            id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+        )
+        VALUES (
+            @tx_id, @item_id, @warehouse_id, 'RESERVE', @qty, 0, @updated_by, @updated_by, @updated_by
+        );
+    END;
 END;
 GO
 
