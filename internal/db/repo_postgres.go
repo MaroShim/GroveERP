@@ -18,10 +18,36 @@ import (
 
 type pgRouter struct {
 	masterPool     *pgxpool.Pool
+	masterTx       pgx.Tx
 	replicaPools   []*pgxpool.Pool
 	masterQueries  *postgres.Queries
 	replicaQueries []*postgres.Queries
 	replicaIndex   uint64
+}
+
+func (r *pgRouter) masterDB() postgres.DBTX {
+	if r.masterTx != nil {
+		return r.masterTx
+	}
+	return r.masterPool
+}
+
+func (r *pgRouter) withMasterTx(ctx context.Context, fn func(qtx *postgres.Queries) error) error {
+	if r.masterTx != nil {
+		return fn(r.masterQueries)
+	}
+	tx, err := r.masterPool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	if err := fn(r.masterQueries.WithTx(tx)); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed to commit tx: %w", err)
+	}
+	return nil
 }
 
 func newPGRouter(masterPool *pgxpool.Pool, replicaPools []*pgxpool.Pool) *pgRouter {
@@ -339,7 +365,7 @@ func (r *pgInventoryRepo) ReserveWithTxReturning(ctx context.Context, itemID, wa
 		FROM upd_inv
 	`
 	var row postgres.Inventory
-	err := r.router.masterPool.QueryRow(ctx, cteSQL, itemID, qty, updatedBy, txID, warehouseID).Scan(
+	err := r.router.masterDB().QueryRow(ctx, cteSQL, itemID, qty, updatedBy, txID, warehouseID).Scan(
 		&row.ItemID, &row.WarehouseID, &row.Quantity, &row.ReservedQuantity,
 		&row.SafetyStockThreshold, &row.CreatedAt, &row.CreatedBy, &row.UpdatedAt, &row.UpdatedBy,
 	)
@@ -474,7 +500,7 @@ func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items 
 			FROM ins_order o, ins_item i, ins_outbox e
 		`
 		var oCreated, oUpdated, iCreated, iUpdated, eCreated, eUpdated pgtype.Timestamptz
-		err := r.router.masterPool.QueryRow(ctx, cteSQL,
+		err := r.router.masterDB().QueryRow(ctx, cteSQL,
 			order.ID, order.CustomerID, order.TotalAmount, order.Status, ik, order.CreatedBy, order.UpdatedBy,
 			it.ID, it.ItemID, it.Quantity, it.UnitPrice, it.CreatedBy, it.UpdatedBy,
 			outbox.ID, outbox.AggregateType, outbox.AggregateID, outbox.EventType, outbox.Payload, outbox.Status, outbox.RetryCount, outbox.CreatedBy, outbox.UpdatedBy,
@@ -495,15 +521,10 @@ func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items 
 		return nil
 	}
 
-	tx, err := r.router.masterPool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to begin tx: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
-	qtx := r.router.masterQueries.WithTx(tx)
-
-	createdOrder, err := qtx.CreateOrder(ctx, postgres.CreateOrderParams{
+	var createdOrder postgres.Order
+	err := r.router.withMasterTx(ctx, func(qtx *postgres.Queries) error {
+		var err error
+		createdOrder, err = qtx.CreateOrder(ctx, postgres.CreateOrderParams{
 		ID:             order.ID,
 		CustomerID:     order.CustomerID,
 		TotalAmount:    order.TotalAmount,
@@ -551,10 +572,11 @@ func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items 
 			return fmt.Errorf("failed to create outbox event in tx: %w", err)
 		}
 		*outbox = *toDomainOutbox(row)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("failed to commit tx: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	*order = *toDomainOrder(createdOrder)
@@ -723,7 +745,7 @@ func (r *pgOutboxRepo) MarkPublishedBatch(ctx context.Context, ids []string, upd
 		return nil
 	}
 	query := `UPDATE outbox_events SET status = 'PUBLISHED', updated_by = $1, updated_at = CURRENT_TIMESTAMP WHERE id = ANY($2)`
-	_, err := r.router.masterPool.Exec(ctx, query, updatedBy, ids)
+	_, err := r.router.masterDB().Exec(ctx, query, updatedBy, ids)
 	return err
 }
 
@@ -1001,7 +1023,7 @@ func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, 
 			FROM ins_entry e, ins_l1 l1, ins_l2 l2
 		`
 		var eCreated, eUpdated, l1Created, l1Updated, l2Created, l2Updated pgtype.Timestamptz
-		err := r.router.masterPool.QueryRow(ctx, cteSQL,
+		err := r.router.masterDB().QueryRow(ctx, cteSQL,
 			entry.ID, entry.InvoiceID, entry.Description, entry.TotalAmount, entry.CreatedBy, entry.UpdatedBy,
 			l1.ID, l1.AccountCode, l1.AccountName, l1.DebitAmount, l1.CreditAmount, l1.CreatedBy, l1.UpdatedBy,
 			l2.ID, l2.AccountCode, l2.AccountName, l2.DebitAmount, l2.CreditAmount, l2.CreatedBy, l2.UpdatedBy,
@@ -1021,15 +1043,11 @@ func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, 
 		return nil
 	}
 
-	tx, err := r.router.masterPool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
-	qtx := r.router.masterQueries.WithTx(tx)
-
-	entryRow, err := qtx.CreateJournalEntry(ctx, postgres.CreateJournalEntryParams{
+	var entryRow postgres.JournalEntry
+	outLines := make([]JournalLine, len(lines))
+	err := r.router.withMasterTx(ctx, func(qtx *postgres.Queries) error {
+		var err error
+		entryRow, err = qtx.CreateJournalEntry(ctx, postgres.CreateJournalEntryParams{
 		ID:          entry.ID,
 		InvoiceID:   entry.InvoiceID,
 		Description: entry.Description,
@@ -1041,7 +1059,6 @@ func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, 
 		return fmt.Errorf("create journal entry: %w", err)
 	}
 
-	outLines := make([]JournalLine, len(lines))
 	for i, l := range lines {
 		lineRow, err := qtx.CreateJournalLine(ctx, postgres.CreateJournalLineParams{
 			ID:             l.ID,
@@ -1057,10 +1074,11 @@ func (r *pgBillingRepo) CreateJournal(ctx context.Context, entry *JournalEntry, 
 			return fmt.Errorf("create journal line %s: %w", l.AccountCode, err)
 		}
 		outLines[i] = *toDomainJournalLine(lineRow)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit journal transaction: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	*entry = *toDomainJournalEntry(entryRow)
@@ -2424,7 +2442,8 @@ func (u *pgUOW) Execute(ctx context.Context, fn func(tx Tx) error) error {
 
 	q := postgres.New(tx)
 	txRouter := &pgRouter{
-		masterQueries: q,
+		masterTx:       tx,
+		masterQueries:  q,
 		replicaQueries: []*postgres.Queries{q},
 	}
 
