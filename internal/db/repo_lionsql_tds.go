@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/bytedance/sonic"
@@ -106,7 +107,7 @@ func NewLionSQLTDSRegistry(ctx context.Context, cfg RepositoryConfig) (Repositor
 	}
 
 	dbConn.SetMaxOpenConns(DefaultTDSMaxOpenConns)
-	dbConn.SetMaxIdleConns(DefaultTDSMaxIdleConns)
+	dbConn.SetMaxIdleConns(DefaultTDSMaxOpenConns)
 	dbConn.SetConnMaxLifetime(DefaultTDSConnMaxLife)
 
 	ctxTimeout, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -116,6 +117,20 @@ func NewLionSQLTDSRegistry(ctx context.Context, cfg RepositoryConfig) (Repositor
 		_ = dbConn.Close()
 		return nil, fmt.Errorf("lionsql tds ping failed: %w", err)
 	}
+
+	// Pre-warm idle TDS connections so initial concurrent bursts avoid TCP/TDS handshake stalls.
+	const warmupConns = 32
+	var wgWarmup sync.WaitGroup
+	for i := 0; i < warmupConns; i++ {
+		wgWarmup.Add(1)
+		go func() {
+			defer wgWarmup.Done()
+			if conn, cErr := dbConn.Conn(ctxTimeout); cErr == nil {
+				_ = conn.Close()
+			}
+		}()
+	}
+	wgWarmup.Wait()
 
 	return &tdsRegistry{db: dbConn}, nil
 }
@@ -280,21 +295,26 @@ func (r *tdsRegistry) CreateOrderAtomicTDS(ctx context.Context, req AtomicOrderT
 		payloadStr = string(b)
 	}
 
-	const sp = `EXEC sp_CreateOrderAtomic
-		@item_id=@p1, @qty=@p2, @warehouse_id=@p3, @inv_tx_id=@p4,
-		@order_id=@p5, @order_item_id=@p6, @customer_id=@p7, @unit_price=@p8,
-		@total_amount=@p9, @idempotency_key=@p10, @evt_id=@p11, @payload=@p12,
-		@invoice_id=@p13, @journal_id=@p14, @debit_line_id=@p15, @credit_line_id=@p16,
-		@operator=@p17`
-
 	var inv Inventory
 	err := retryOnTDSConflict(ctx, 5, func() error {
-		qErr := r.db.QueryRowContext(ctx, sp,
-			req.ItemID, req.Quantity, whID, req.InvTxID,
-			req.OrderID, req.OrderItemID, req.CustomerID, req.UnitPrice,
-			req.TotalAmount, req.IdempotencyKey, req.OutboxEventID, payloadStr,
-			req.InvoiceID, req.JournalID, req.DebitLineID, req.CreditLineID,
-			req.Operator,
+		qErr := r.db.QueryRowContext(ctx, "sp_CreateOrderAtomic",
+			sql.Named("item_id", req.ItemID),
+			sql.Named("qty", req.Quantity),
+			sql.Named("warehouse_id", whID),
+			sql.Named("inv_tx_id", req.InvTxID),
+			sql.Named("order_id", req.OrderID),
+			sql.Named("order_item_id", req.OrderItemID),
+			sql.Named("customer_id", req.CustomerID),
+			sql.Named("unit_price", req.UnitPrice),
+			sql.Named("total_amount", req.TotalAmount),
+			sql.Named("idempotency_key", req.IdempotencyKey),
+			sql.Named("evt_id", req.OutboxEventID),
+			sql.Named("payload", payloadStr),
+			sql.Named("invoice_id", req.InvoiceID),
+			sql.Named("journal_id", req.JournalID),
+			sql.Named("debit_line_id", req.DebitLineID),
+			sql.Named("credit_line_id", req.CreditLineID),
+			sql.Named("operator", req.Operator),
 		).Scan(
 			&inv.ItemID, &inv.WarehouseID, &inv.Quantity,
 			&inv.ReservedQuantity, &inv.SafetyStockThreshold,
@@ -391,9 +411,14 @@ func (r *tdsInventoryRepo) ReserveReturning(ctx context.Context, itemID string, 
 }
 
 func (r *tdsInventoryRepo) ReserveWithTxReturning(ctx context.Context, itemID, warehouseID string, qty int32, txID, updatedBy string) (*Inventory, error) {
-	const sp = `EXEC sp_ReserveInventory @item_id=@p1, @qty=@p2, @warehouse_id=@p3, @tx_id=@p4, @updated_by=@p5`
 	var inv Inventory
-	err := r.exec.QueryRowContext(ctx, sp, itemID, qty, warehouseID, txID, updatedBy).Scan(
+	err := r.exec.QueryRowContext(ctx, "sp_ReserveInventory",
+		sql.Named("item_id", itemID),
+		sql.Named("qty", qty),
+		sql.Named("warehouse_id", warehouseID),
+		sql.Named("tx_id", txID),
+		sql.Named("updated_by", updatedBy),
+	).Scan(
 		&inv.ItemID, &inv.WarehouseID, &inv.Quantity, &inv.ReservedQuantity,
 		&inv.SafetyStockThreshold, &inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy,
 	)
@@ -410,9 +435,12 @@ func (r *tdsInventoryRepo) Deduct(ctx context.Context, itemID string, qty int32,
 }
 
 func (r *tdsInventoryRepo) DeductReturning(ctx context.Context, itemID string, qty int32, updatedBy string) (*Inventory, error) {
-	const sp = `EXEC sp_DeductInventory @item_id=@p1, @qty=@p2, @updated_by=@p3`
 	var inv Inventory
-	err := r.exec.QueryRowContext(ctx, sp, itemID, qty, updatedBy).Scan(
+	err := r.exec.QueryRowContext(ctx, "sp_DeductInventory",
+		sql.Named("item_id", itemID),
+		sql.Named("qty", qty),
+		sql.Named("updated_by", updatedBy),
+	).Scan(
 		&inv.ItemID, &inv.WarehouseID, &inv.Quantity, &inv.ReservedQuantity,
 		&inv.SafetyStockThreshold, &inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy,
 	)
@@ -536,9 +564,12 @@ func (r *tdsCustomerRepo) Update(ctx context.Context, c *Customer) error {
 }
 
 func (r *tdsCustomerRepo) AdjustBalance(ctx context.Context, id string, deltaAmount int64, updatedBy string) (*Customer, error) {
-	const sp = `EXEC sp_AdjustCustomerBalance @customer_id=@p1, @delta=@p2, @updated_by=@p3`
 	var c Customer
-	err := r.exec.QueryRowContext(ctx, sp, id, deltaAmount, updatedBy).Scan(
+	err := r.exec.QueryRowContext(ctx, "sp_AdjustCustomerBalance",
+		sql.Named("customer_id", id),
+		sql.Named("delta", deltaAmount),
+		sql.Named("updated_by", updatedBy),
+	).Scan(
 		&c.ID, &c.CreditLimit, &c.OutstandingBalance,
 	)
 	if err != nil {
@@ -565,15 +596,22 @@ func (r *tdsOrderRepo) Create(ctx context.Context, order *Order, items []*OrderI
 }
 
 func (r *tdsOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items []*OrderItem, outbox *OutboxEvent) error {
-	const sp = `EXEC sp_CreateOrderWithOutbox @order_id=@p1, @customer_id=@p2, @total_amount=@p3, @status=@p4, @idempotency_key=@p5, @created_by=@p6, @evt_id=@p7, @aggregate_type=@p8, @event_type=@p9, @payload=@p10`
 	payloadStr := string(outbox.Payload)
 	if payloadStr == "" {
 		b, _ := sonic.Marshal(map[string]any{"order_id": order.ID})
 		payloadStr = string(b)
 	}
-	if _, err := r.exec.ExecContext(ctx, sp,
-		order.ID, order.CustomerID, order.TotalAmount, order.Status, order.IdempotencyKey, order.CreatedBy,
-		outbox.ID, outbox.AggregateType, outbox.EventType, payloadStr,
+	if _, err := r.exec.ExecContext(ctx, "sp_CreateOrderWithOutbox",
+		sql.Named("order_id", order.ID),
+		sql.Named("customer_id", order.CustomerID),
+		sql.Named("total_amount", order.TotalAmount),
+		sql.Named("status", order.Status),
+		sql.Named("idempotency_key", order.IdempotencyKey),
+		sql.Named("created_by", order.CreatedBy),
+		sql.Named("evt_id", outbox.ID),
+		sql.Named("aggregate_type", outbox.AggregateType),
+		sql.Named("event_type", outbox.EventType),
+		sql.Named("payload", payloadStr),
 	); err != nil {
 		return mapTDSError(err)
 	}
