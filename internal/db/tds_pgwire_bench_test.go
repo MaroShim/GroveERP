@@ -835,3 +835,177 @@ func TestLive3WayCompare(t *testing.T) {
 		return err
 	})
 }
+
+func TestDiagTDSBottleneck(t *testing.T) {
+	if os.Getenv("GROVE_DIAG_TDS") != "1" {
+		t.Skip("set GROVE_DIAG_TDS=1 to run TDS bottleneck isolation diagnostics")
+	}
+
+	pgDSN := "postgres://postgres:1234567890@localhost:5433/grove_db?sslmode=disable"
+	tdsDSN := "sqlserver://sa:1234567890@localhost:1433?database=grove_db&encrypt=disable"
+	ctx := context.Background()
+
+	pgReg, err := NewRepository(ctx, DriverLionSQL, pgDSN)
+	if err != nil {
+		t.Fatalf("PGWire connect: %v", err)
+	}
+	defer pgReg.Close()
+
+	tdsReg, err := NewRepository(ctx, DriverLionSQLTDS, tdsDSN)
+	if err != nil {
+		t.Fatalf("TDS connect: %v", err)
+	}
+	defer tdsReg.Close()
+
+	pgPool := pgReg.(*postgresRegistry).router.masterPool
+	tdsDB := tdsReg.(*tdsRegistry).db
+
+	runProbe := func(label string, workers int, dur time.Duration, fn func(wid, iter int) error) {
+		var okCount, errCount atomic.Int64
+		var sampleErr atomic.Value
+		latCh := make(chan time.Duration, 300000)
+		stop := make(chan struct{})
+		time.AfterFunc(dur, func() { close(stop) })
+
+		start := time.Now()
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func(wid int) {
+				defer wg.Done()
+				iter := 0
+				for {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					t0 := time.Now()
+					err := fn(wid, iter)
+					lat := time.Since(t0)
+					iter++
+					if err != nil {
+						errCount.Add(1)
+						sampleErr.CompareAndSwap(nil, err.Error())
+					} else {
+						okCount.Add(1)
+						select {
+						case latCh <- lat:
+						default:
+						}
+					}
+				}
+			}(w)
+		}
+		wg.Wait()
+		elapsed := time.Since(start)
+		close(latCh)
+
+		var lats []time.Duration
+		for l := range latCh {
+			lats = append(lats, l)
+		}
+		sort.Slice(lats, func(i, j int) bool { return lats[i] < lats[j] })
+		pct := func(p float64) time.Duration {
+			if len(lats) == 0 {
+				return 0
+			}
+			return lats[int(float64(len(lats)-1)*p)]
+		}
+		ops := okCount.Load()
+		t.Logf("%-44s | %6d ops | %3d err | %8.1f TPS | P50: %7v | P95: %7v | P99: %7v",
+			label, ops, errCount.Load(), float64(ops)/elapsed.Seconds(),
+			pct(0.50).Round(10*time.Microsecond), pct(0.95).Round(10*time.Microsecond), pct(0.99).Round(10*time.Microsecond))
+		if s := sampleErr.Load(); s != nil {
+			t.Logf("  [sample error] %v", s)
+		}
+	}
+
+	const dur = 2 * time.Second
+
+	// 1. No-op SELECT 1: 1-worker vs 50-worker
+	runProbe("[1W]  PGWire  SELECT 1 (Simple)", 1, dur, func(wid, iter int) error {
+		var n int
+		return pgPool.QueryRow(ctx, "SELECT 1").Scan(&n)
+	})
+	runProbe("[50W] PGWire  SELECT 1 (Simple)", 50, dur, func(wid, iter int) error {
+		var n int
+		return pgPool.QueryRow(ctx, "SELECT 1").Scan(&n)
+	})
+	runProbe("[1W]  TDS     SELECT 1 (SQL Batch)", 1, dur, func(wid, iter int) error {
+		var n int
+		return tdsDB.QueryRowContext(ctx, "SELECT 1").Scan(&n)
+	})
+	runProbe("[50W] TDS     SELECT 1 (SQL Batch)", 50, dur, func(wid, iter int) error {
+		var n int
+		return tdsDB.QueryRowContext(ctx, "SELECT 1").Scan(&n)
+	})
+
+	// 2. Parameterized RPC SELECT @p1: 1-worker vs 50-worker
+	runProbe("[1W]  TDS     SELECT @p1 (RPC)", 1, dur, func(wid, iter int) error {
+		var n int
+		return tdsDB.QueryRowContext(ctx, "SELECT @p1", 1).Scan(&n)
+	})
+	runProbe("[50W] TDS     SELECT @p1 (RPC)", 50, dur, func(wid, iter int) error {
+		var n int
+		return tdsDB.QueryRowContext(ctx, "SELECT @p1", 1).Scan(&n)
+	})
+
+	// 3. Native SP RPC (sp_CreateOrderWithOutbox): 1-worker vs 50-worker
+	runProbe("[1W]  TDS     sp_CreateOrderWithOutbox", 1, dur, func(wid, iter int) error {
+		oid := id.NewWithPrefix("ord_")
+		return tdsReg.Orders().CreateWithOutbox(ctx,
+			&Order{ID: oid, CustomerID: "cust_bench", TotalAmount: 10000, Status: "CONFIRMED", IdempotencyKey: oid, CreatedBy: "diag", UpdatedBy: "diag"},
+			[]*OrderItem{{ID: id.NewWithPrefix("oi_"), OrderID: oid, ItemID: "bench_item_000", Quantity: 1, UnitPrice: 10000, CreatedBy: "diag", UpdatedBy: "diag"}},
+			&OutboxEvent{ID: id.NewWithPrefix("evt_"), AggregateType: "order", AggregateID: oid, EventType: "order.created", Payload: []byte(`{"order_id":"` + oid + `"}`), Status: "PENDING", CreatedBy: "diag", UpdatedBy: "diag"},
+		)
+	})
+	runProbe("[50W] TDS     sp_CreateOrderWithOutbox", 50, dur, func(wid, iter int) error {
+		oid := id.NewWithPrefix("ord_")
+		return tdsReg.Orders().CreateWithOutbox(ctx,
+			&Order{ID: oid, CustomerID: "cust_bench", TotalAmount: 10000, Status: "CONFIRMED", IdempotencyKey: oid, CreatedBy: "diag", UpdatedBy: "diag"},
+			[]*OrderItem{{ID: id.NewWithPrefix("oi_"), OrderID: oid, ItemID: "bench_item_000", Quantity: 1, UnitPrice: 10000, CreatedBy: "diag", UpdatedBy: "diag"}},
+			&OutboxEvent{ID: id.NewWithPrefix("evt_"), AggregateType: "order", AggregateID: oid, EventType: "order.created", Payload: []byte(`{"order_id":"` + oid + `"}`), Status: "PENDING", CreatedBy: "diag", UpdatedBy: "diag"},
+		)
+	})
+
+	// 4. Reserve: 1W SP vs 50W SP vs 50W Writable CTE (same SQL as PGWire)
+	tdsInvRet := tdsReg.Inventories().(InventoryReturningRepository)
+	runProbe("[1W]  TDS     sp_ReserveInventory", 1, dur, func(wid, iter int) error {
+		itemID := fmt.Sprintf("bench_item_%03d", (wid+iter)%100)
+		_, err := tdsInvRet.ReserveWithTxReturning(ctx, itemID, "wh_default", 1, id.NewWithPrefix("tx_"), "diag")
+		return err
+	})
+	runProbe("[50W] TDS     sp_ReserveInventory", 50, dur, func(wid, iter int) error {
+		itemID := fmt.Sprintf("bench_item_%03d", (wid+iter)%100)
+		_, err := tdsInvRet.ReserveWithTxReturning(ctx, itemID, "wh_default", 1, id.NewWithPrefix("tx_"), "diag")
+		return err
+	})
+
+	const tdsCTESQL = `
+		WITH upd_inv AS (
+			UPDATE inventories
+			SET reserved_quantity = reserved_quantity + @p2,
+			    updated_by = @p3,
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE item_id = @p1
+			  AND (quantity - reserved_quantity) >= @p2
+			RETURNING item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
+		), ins_tx AS (
+			INSERT INTO inventory_transactions (
+				id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+			)
+			SELECT @p4, item_id, @p5, 'RESERVE', @p2, (quantity - reserved_quantity), @p3, @p3, @p3
+			FROM upd_inv
+		)
+		SELECT item_id, COALESCE(warehouse_id, 'wh_default') AS warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
+		FROM upd_inv`
+	runProbe("[50W] TDS     Writable CTE (same as PGWire)", 50, dur, func(wid, iter int) error {
+		itemID := fmt.Sprintf("bench_item_%03d", (wid+iter)%100)
+		var inv Inventory
+		return tdsDB.QueryRowContext(ctx, tdsCTESQL, itemID, int32(1), "diag", id.NewWithPrefix("tx_"), "wh_default").Scan(
+			&inv.ItemID, &inv.WarehouseID, &inv.Quantity, &inv.ReservedQuantity,
+			&inv.SafetyStockThreshold, &inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy,
+		)
+	})
+}
