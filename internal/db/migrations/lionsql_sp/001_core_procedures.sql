@@ -215,15 +215,8 @@ BEGIN
     INSERT INTO journal_lines (
         id, journal_entry_id, account_code, account_name, debit_amount, credit_amount, created_by, updated_by
     )
-    VALUES (
-        @debit_line_id, @journal_id, '1100', 'Accounts Receivable', @total_amount, 0, @operator, @operator
-    );
-
-    INSERT INTO journal_lines (
-        id, journal_entry_id, account_code, account_name, debit_amount, credit_amount, created_by, updated_by
-    )
-    VALUES (
-        @credit_line_id, @journal_id, '4001', 'Product Sales', 0, @total_amount, @operator, @operator
-    );
+    VALUES
+        (@debit_line_id, @journal_id, '1100', 'Accounts Receivable', @total_amount, 0, @operator, @operator),
+        (@credit_line_id, @journal_id, '4001', 'Product Sales', 0, @total_amount, @operator, @operator);
 END;
 GO

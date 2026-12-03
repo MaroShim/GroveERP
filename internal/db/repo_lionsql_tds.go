@@ -387,21 +387,31 @@ func (r *tdsInventoryRepo) ReserveReturning(ctx context.Context, itemID string, 
 
 func (r *tdsInventoryRepo) ReserveWithTxReturning(ctx context.Context, itemID, warehouseID string, qty int32, txID, updatedBy string) (*Inventory, error) {
 	var inv Inventory
-	err := r.exec.QueryRowContext(ctx, "sp_ReserveInventory",
-		sql.Named("item_id", itemID),
-		sql.Named("qty", qty),
-		sql.Named("warehouse_id", warehouseID),
-		sql.Named("tx_id", txID),
-		sql.Named("updated_by", updatedBy),
-	).Scan(
-		&inv.ItemID, &inv.WarehouseID, &inv.Quantity, &inv.ReservedQuantity,
-		&inv.SafetyStockThreshold, &inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy,
-	)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrInsufficientStock
+	attempts := 5
+	if _, isTx := r.exec.(*sql.Tx); isTx {
+		attempts = 1 // Let outer tdsUOW retry the entire transaction
+	}
+	err := retryOnTDSConflict(ctx, attempts, func() error {
+		qErr := r.exec.QueryRowContext(ctx, "sp_ReserveInventory",
+			sql.Named("item_id", itemID),
+			sql.Named("qty", qty),
+			sql.Named("warehouse_id", warehouseID),
+			sql.Named("tx_id", txID),
+			sql.Named("updated_by", updatedBy),
+		).Scan(
+			&inv.ItemID, &inv.WarehouseID, &inv.Quantity, &inv.ReservedQuantity,
+			&inv.SafetyStockThreshold, &inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy,
+		)
+		if qErr != nil {
+			if errors.Is(qErr, sql.ErrNoRows) {
+				return ErrInsufficientStock
+			}
+			return mapTDSError(qErr)
 		}
-		return nil, mapTDSError(err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
 	return &inv, nil

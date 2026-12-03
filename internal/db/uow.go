@@ -41,12 +41,12 @@ type UnitOfWorkProvider interface {
 }
 
 // retryOnConflict executes fn and retries on transient serialization/deadlock conflicts
-// using context-cancellable exponential backoff (1ms -> 2ms -> 4ms -> 8ms).
+// using context-cancellable exponential backoff (250µs -> 500µs -> 1ms -> 2ms).
 func retryOnConflict(ctx context.Context, maxAttempts int, isRetryable func(error) bool, fn func() error) error {
 	if maxAttempts < 1 {
 		maxAttempts = 1
 	}
-	backoff := time.Millisecond
+	backoff := 250 * time.Microsecond
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if err := ctx.Err(); err != nil {
