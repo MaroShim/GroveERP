@@ -93,7 +93,11 @@ CREATE OR ALTER PROCEDURE sp_CreateOrderWithOutbox (
     @evt_id VARCHAR(64),
     @aggregate_type VARCHAR(64),
     @event_type VARCHAR(64),
-    @payload NVARCHAR(MAX)
+    @payload NVARCHAR(MAX),
+    @order_item_id VARCHAR(64) = NULL,
+    @item_id VARCHAR(64) = NULL,
+    @qty INT = 0,
+    @unit_price BIGINT = 0
 )
 AS
 BEGIN
@@ -105,6 +109,16 @@ BEGIN
     VALUES (
         @order_id, @customer_id, @total_amount, @status, @idempotency_key, @created_by, @created_by
     );
+
+    IF @order_item_id IS NOT NULL AND @order_item_id <> ''
+    BEGIN
+        INSERT INTO order_items (
+            id, order_id, item_id, quantity, unit_price, created_by, updated_by
+        )
+        VALUES (
+            @order_item_id, @order_id, @item_id, @qty, @unit_price, @created_by, @created_by
+        );
+    END;
 
     INSERT INTO outbox_events (
         id, aggregate_type, aggregate_id, event_type, payload, status, retry_count, created_by, updated_by

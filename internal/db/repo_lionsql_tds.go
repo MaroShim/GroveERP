@@ -579,6 +579,30 @@ func (r *tdsOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items
 		b, _ := sonic.Marshal(map[string]any{"order_id": order.ID})
 		payloadStr = string(b)
 	}
+
+	if len(items) == 1 && items[0] != nil {
+		it := items[0]
+		if _, err := r.exec.ExecContext(ctx, "sp_CreateOrderWithOutbox",
+			sql.Named("order_id", order.ID),
+			sql.Named("customer_id", order.CustomerID),
+			sql.Named("total_amount", order.TotalAmount),
+			sql.Named("status", order.Status),
+			sql.Named("idempotency_key", order.IdempotencyKey),
+			sql.Named("created_by", order.CreatedBy),
+			sql.Named("evt_id", outbox.ID),
+			sql.Named("aggregate_type", outbox.AggregateType),
+			sql.Named("event_type", outbox.EventType),
+			sql.Named("payload", payloadStr),
+			sql.Named("order_item_id", it.ID),
+			sql.Named("item_id", it.ItemID),
+			sql.Named("qty", it.Quantity),
+			sql.Named("unit_price", it.UnitPrice),
+		); err != nil {
+			return mapTDSError(err)
+		}
+		return nil
+	}
+
 	if _, err := r.exec.ExecContext(ctx, "sp_CreateOrderWithOutbox",
 		sql.Named("order_id", order.ID),
 		sql.Named("customer_id", order.CustomerID),
@@ -590,6 +614,10 @@ func (r *tdsOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items
 		sql.Named("aggregate_type", outbox.AggregateType),
 		sql.Named("event_type", outbox.EventType),
 		sql.Named("payload", payloadStr),
+		sql.Named("order_item_id", ""),
+		sql.Named("item_id", ""),
+		sql.Named("qty", int32(0)),
+		sql.Named("unit_price", int64(0)),
 	); err != nil {
 		return mapTDSError(err)
 	}
