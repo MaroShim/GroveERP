@@ -153,6 +153,14 @@
 - [ ] 초당 10,000 ~ 50,000+ TPS 목표 동시성 부하 스트레스 테스트 실행
 - [ ] Outbox 디스패처 병목 진단 및 워커 풀 최적화
 
+### [x] 3.5 LionSQL TDS(1433) 및 T-SQL Stored Procedure 본체 통합 (구현 및 단위/레이스 검증 완료)
+> 설계 문서: [`notes/LIONSQL_TDS_INTEGRATION_PLAN.ko.md`](notes/LIONSQL_TDS_INTEGRATION_PLAN.ko.md)
+- [x] **Phase 1**: `go-mssqldb` 드라이버 추가(`CGO_ENABLED=0` 유지), `DriverLionSQLTDS` 및 `--driver=lionsql-tds` / `LIONSQL_TDS_DSN` 설정 계층 구현
+- [x] **Phase 2**: `internal/db/migrations/lionsql_sp/` 임베디드 T-SQL SP(`sp_ReserveInventory`, `sp_DeductInventory`, `sp_AdjustCustomerBalance`, `sp_CreateOrderWithOutbox`) 멱등 배포기(`internal/db/sp_bootstrap.go`) 구현
+- [x] **Phase 3**: `internal/db/repo_lionsql_tds.go` (`tdsRegistry`, `tdsUOW`, `InventoryReturningRepository`) 및 `mssql.Error` 코드 매핑 구현
+- [x] **Phase 4 (단위/레이스)**: `internal/db/repo_lionsql_tds_test.go` 작성 및 `CGO_ENABLED=0` 빌드, Hermetic(807.5µs), `go test -v -race ./...` 통과
+- [ ] **Phase 4 (실서버 E2E 벤치마크)**: 기동된 LionSQL 1433 인스턴스 대상 `grove migrate`/`seed`/`bench` 실측 비교
+
 ---
 
 ## Priority 4. v1.0.0 공식 릴리즈 & 프로덕션 패키징 (Production Packaging & Release)

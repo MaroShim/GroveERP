@@ -21,13 +21,20 @@ const (
 	DefaultMariaDBMaxOpenConns int           = 256
 	DefaultMariaDBMaxIdleConns int           = 64
 	DefaultMariaDBConnMaxLife  time.Duration = 1 * time.Hour
+
+	// LionSQL TDS (Port 1433) Connection Pool Tunings
+	DefaultTDSMaxOpenConns int           = 256
+	DefaultTDSMaxIdleConns int           = 64
+	DefaultTDSConnMaxLife  time.Duration = 1 * time.Hour
 )
 
-// RepositoryConfig configures database connection pools with optional Read Replica routing.
+// RepositoryConfig configures database connection pools with optional Read Replica routing
+// and optional LionSQL TDS Data-Plane acceleration.
 type RepositoryConfig struct {
 	Driver          string
 	MasterDSN       string
 	ReadReplicaDSNs []string
+	TDSDSN          string
 }
 
 // NewRepository creates a driver-specific RepositoryRegistry implementing the DIP interfaces.
@@ -101,7 +108,21 @@ func NewRepositoryWithConfig(ctx context.Context, cfg RepositoryConfig) (Reposit
 			}
 		}
 
-		return NewPostgresRegistryWithReplica(masterPool, replicaPools), nil
+		pgReg := NewPostgresRegistryWithReplica(masterPool, replicaPools)
+		if norm == DriverLionSQL && strings.TrimSpace(cfg.TDSDSN) != "" {
+			tdsReg, err := NewLionSQLTDSRegistry(ctx, cfg)
+			if err != nil {
+				_ = pgReg.Close()
+				return nil, err
+			}
+			if tr, ok := tdsReg.(*tdsRegistry); ok {
+				if pr, ok := pgReg.(*postgresRegistry); ok {
+					tr.pgFallback = pr
+				}
+			}
+			return tdsReg, nil
+		}
+		return pgReg, nil
 
 	} else if IsMySQLCompatible(norm) {
 		db, err := sql.Open("mysql", cfg.MasterDSN)
@@ -143,7 +164,10 @@ func NewRepositoryWithConfig(ctx context.Context, cfg RepositoryConfig) (Reposit
 
 		return NewMariaDBRegistryWithReplica(db, replicaDBs), nil
 
+	} else if IsTDSCompatible(norm) {
+		return NewLionSQLTDSRegistry(ctx, cfg)
+
 	} else {
-		return nil, fmt.Errorf("unsupported repository driver: %q (supported: postgres, mariadb, mysql, lionsql)", cfg.Driver)
+		return nil, fmt.Errorf("unsupported repository driver: %q (supported: postgres, mariadb, mysql, lionsql, lionsql-tds)", cfg.Driver)
 	}
 }

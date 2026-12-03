@@ -20,10 +20,11 @@ var postgresMigrations embed.FS
 var mariadbMigrations embed.FS
 
 const (
-	DriverPostgres = "postgres"
-	DriverMariaDB  = "mariadb"
-	DriverMySQL    = "mysql"
-	DriverLionSQL  = "lionsql"
+	DriverPostgres   = "postgres"
+	DriverMariaDB    = "mariadb"
+	DriverMySQL      = "mysql"
+	DriverLionSQL    = "lionsql"
+	DriverLionSQLTDS = "lionsql-tds"
 )
 
 // IsPostgresCompatible returns true if driver speaks PostgreSQL protocol and dialect (postgres, lionsql).
@@ -36,6 +37,12 @@ func IsPostgresCompatible(driver string) bool {
 func IsMySQLCompatible(driver string) bool {
 	norm := strings.ToLower(strings.TrimSpace(driver))
 	return norm == DriverMariaDB || norm == DriverMySQL
+}
+
+// IsTDSCompatible returns true if driver speaks TDS (T-SQL / SQL Server) protocol (lionsql-tds, tds).
+func IsTDSCompatible(driver string) bool {
+	norm := strings.ToLower(strings.TrimSpace(driver))
+	return norm == DriverLionSQLTDS || norm == "tds"
 }
 
 // MigrationConfig contains parameters to run goose database migrations.
@@ -73,7 +80,10 @@ func ResolveDriverSQLDriver(driver string) (string, error) {
 	if IsMySQLCompatible(driver) {
 		return "mysql", nil
 	}
-	return "", fmt.Errorf("unsupported database driver: %q (supported: postgres, mariadb, mysql, lionsql)", driver)
+	if IsTDSCompatible(driver) {
+		return "sqlserver", nil
+	}
+	return "", fmt.Errorf("unsupported database driver: %q (supported: postgres, mariadb, mysql, lionsql, lionsql-tds)", driver)
 }
 
 // Run executes the migration against a database connection string.

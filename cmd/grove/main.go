@@ -54,12 +54,47 @@ import (
 )
 
 const (
-	defaultPostgresDSN  = "postgres://postgres:postgrespassword@localhost:5432/grove_db?sslmode=disable"
-	defaultMariaDBDSN   = "grove:grovepassword@tcp(localhost:3306)/grove_db?parseTime=true"
-	defaultNatsURL      = "nats://localhost:4222"
-	defaultConsulURL    = "http://localhost:8500"
-	defaultServiceHost  = "host.docker.internal"
+	defaultPostgresDSN   = "postgres://postgres:postgrespassword@localhost:5432/grove_db?sslmode=disable"
+	defaultMariaDBDSN    = "grove:grovepassword@tcp(localhost:3306)/grove_db?parseTime=true"
+	defaultLionSQLTDSDSN = "sqlserver://sa:lionsql@localhost:1433?database=grove_db&encrypt=disable"
+	defaultNatsURL       = "nats://localhost:4222"
+	defaultConsulURL     = "http://localhost:8500"
+	defaultServiceHost   = "host.docker.internal"
 )
+
+// resolveDBDriverAndDSN resolves the effective database driver and DSN using the
+// precedence: CLI Flag > Environment Variable (DB_DRIVER / DB_DSN / LIONSQL_*) > Defaults.
+func resolveDBDriverAndDSN(driverFlagVal, dsnFlagVal string) (string, string, error) {
+	driver := strings.ToLower(strings.TrimSpace(driverFlagVal))
+	if envDriver := os.Getenv("DB_DRIVER"); envDriver != "" && driver == "postgres" {
+		driver = strings.ToLower(strings.TrimSpace(envDriver))
+	}
+
+	dsn := strings.TrimSpace(dsnFlagVal)
+	if dsn == "" {
+		if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
+			dsn = envDSN
+		} else if db.IsPostgresCompatible(driver) {
+			if driver == db.DriverLionSQL && os.Getenv("LIONSQL_DSN") != "" {
+				dsn = os.Getenv("LIONSQL_DSN")
+			} else {
+				dsn = defaultPostgresDSN
+			}
+		} else if db.IsTDSCompatible(driver) {
+			if envTDS := os.Getenv("LIONSQL_TDS_DSN"); envTDS != "" {
+				dsn = envTDS
+			} else {
+				dsn = defaultLionSQLTDSDSN
+			}
+		} else if db.IsMySQLCompatible(driver) {
+			dsn = defaultMariaDBDSN
+		} else {
+			return "", "", fmt.Errorf("unsupported driver %q (supported: postgres, mariadb, mysql, lionsql, lionsql-tds)", driver)
+		}
+	}
+
+	return driver, dsn, nil
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -137,7 +172,7 @@ func handleRunCli(args []string) {
 	modeFlag := runCmd.String("mode", "monolith", "Run mode: monolith | microservice")
 	serviceFlag := runCmd.String("service", "gateway", "Target service when mode=microservice (gateway | product | inventory | order | billing | customer | hrm | procurement | payroll)")
 	portFlag := runCmd.String("port", "", "Port to bind (defaults: monolith/gateway=8080, product=8881, inventory=8882, order=8883, billing=8884, customer=8885, hrm=8886, procurement=8887, payroll=8888)")
-	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql)")
+	driverFlag := runCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql | lionsql-tds)")
 	dsnFlag := runCmd.String("dsn", "", "Database connection string")
 	natsFlag := runCmd.String("nats", defaultNatsURL, "NATS JetStream URL")
 	consulFlag := runCmd.String("consul", defaultConsulURL, "Consul agent URL")
@@ -152,23 +187,10 @@ func handleRunCli(args []string) {
 	_ = runCmd.Parse(args)
 
 	mode := strings.ToLower(strings.TrimSpace(*modeFlag))
-	driver := strings.ToLower(strings.TrimSpace(*driverFlag))
-	if envDriver := os.Getenv("DB_DRIVER"); envDriver != "" && *driverFlag == "postgres" {
-		driver = strings.ToLower(strings.TrimSpace(envDriver))
-	}
-	dsn := *dsnFlag
-	if dsn == "" {
-		if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
-			dsn = envDSN
-		} else if db.IsPostgresCompatible(driver) {
-			if driver == db.DriverLionSQL && os.Getenv("LIONSQL_DSN") != "" {
-				dsn = os.Getenv("LIONSQL_DSN")
-			} else {
-				dsn = defaultPostgresDSN
-			}
-		} else {
-			dsn = defaultMariaDBDSN
-		}
+	driver, dsn, err := resolveDBDriverAndDSN(*driverFlag, *dsnFlag)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -221,6 +243,7 @@ func initRepository(ctx context.Context, driver, dsn string) (db.RepositoryRegis
 		Driver:          driver,
 		MasterDSN:       dsn,
 		ReadReplicaDSNs: replicas,
+		TDSDSN:          strings.TrimSpace(os.Getenv("LIONSQL_TDS_DSN")),
 	})
 }
 
@@ -815,37 +838,31 @@ func handleDBCli(args []string) {
 	switch args[0] {
 	case "migrate":
 		migrateCmd := flag.NewFlagSet("migrate", flag.ExitOnError)
-		driverFlag := migrateCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql)")
+		driverFlag := migrateCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql | lionsql-tds)")
 		dsnFlag := migrateCmd.String("dsn", "", "Database DSN (optional, defaults to local dev container)")
 		actionFlag := migrateCmd.String("cmd", "up", "Goose action (up, down, status, reset, redo, version)")
 		timeoutFlag := migrateCmd.Duration("timeout", 30*time.Second, "Migration timeout duration")
 
 		_ = migrateCmd.Parse(args[1:])
 
-		driver := strings.ToLower(strings.TrimSpace(*driverFlag))
-		if envDriver := os.Getenv("DB_DRIVER"); envDriver != "" && *driverFlag == "postgres" {
-			driver = strings.ToLower(strings.TrimSpace(envDriver))
-		}
-		dsn := *dsnFlag
-		if dsn == "" {
-			if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
-				dsn = envDSN
-			} else if db.IsPostgresCompatible(driver) {
-				if driver == db.DriverLionSQL && os.Getenv("LIONSQL_DSN") != "" {
-					dsn = os.Getenv("LIONSQL_DSN")
-				} else {
-					dsn = defaultPostgresDSN
-				}
-			} else if db.IsMySQLCompatible(driver) {
-				dsn = defaultMariaDBDSN
-			} else {
-				fmt.Fprintf(os.Stderr, "Error: unsupported driver %q (supported: postgres, mariadb, mysql, lionsql)\n", driver)
-				os.Exit(1)
-			}
+		driver, dsn, err := resolveDBDriverAndDSN(*driverFlag, *dsnFlag)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), *timeoutFlag)
 		defer cancel()
+
+		if db.IsTDSCompatible(driver) {
+			fmt.Println("[Grove DB] Bootstrapping LionSQL T-SQL Stored Procedures via TDS...")
+			if err := db.RunTDSProcedures(ctx, dsn); err != nil {
+				fmt.Fprintf(os.Stderr, "[Grove DB] TDS Stored Procedure bootstrap failed: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Println("[Grove DB] TDS Stored Procedures bootstrapped successfully.")
+			return
+		}
 
 		fmt.Printf("[Grove DB] Running migration for driver=%s action=%s...\n", driver, *actionFlag)
 		cfg := db.MigrationConfig{
@@ -857,6 +874,14 @@ func handleDBCli(args []string) {
 		if err := db.Run(ctx, cfg); err != nil {
 			fmt.Fprintf(os.Stderr, "[Grove DB] Migration failed: %v\n", err)
 			os.Exit(1)
+		}
+
+		if tdsDSN := strings.TrimSpace(os.Getenv("LIONSQL_TDS_DSN")); tdsDSN != "" && driver == db.DriverLionSQL {
+			fmt.Println("[Grove DB] Bootstrapping LionSQL T-SQL Stored Procedures via LIONSQL_TDS_DSN...")
+			if err := db.RunTDSProcedures(ctx, tdsDSN); err != nil {
+				fmt.Fprintf(os.Stderr, "[Grove DB] TDS Stored Procedure bootstrap failed: %v\n", err)
+				os.Exit(1)
+			}
 		}
 
 		fmt.Println("[Grove DB] Migration completed successfully.")
@@ -1176,31 +1201,15 @@ func handleBenchCli(args []string) {
 
 func handleSeedCli(args []string) {
 	seedCmd := flag.NewFlagSet("seed", flag.ExitOnError)
-	driverFlag := seedCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql)")
+	driverFlag := seedCmd.String("driver", "postgres", "Database driver (postgres | mariadb | mysql | lionsql | lionsql-tds)")
 	dsnFlag := seedCmd.String("dsn", "", "Database DSN (optional, defaults to local dev container)")
 	timeoutFlag := seedCmd.Duration("timeout", 15*time.Second, "Seeding timeout duration")
 	_ = seedCmd.Parse(args)
 
-	driver := strings.ToLower(strings.TrimSpace(*driverFlag))
-	if envDriver := os.Getenv("DB_DRIVER"); envDriver != "" && *driverFlag == "postgres" {
-		driver = strings.ToLower(strings.TrimSpace(envDriver))
-	}
-	dsn := *dsnFlag
-	if dsn == "" {
-		if envDSN := os.Getenv("DB_DSN"); envDSN != "" {
-			dsn = envDSN
-		} else if db.IsPostgresCompatible(driver) {
-			if driver == db.DriverLionSQL && os.Getenv("LIONSQL_DSN") != "" {
-				dsn = os.Getenv("LIONSQL_DSN")
-			} else {
-				dsn = defaultPostgresDSN
-			}
-		} else if db.IsMySQLCompatible(driver) {
-			dsn = defaultMariaDBDSN
-		} else {
-			fmt.Fprintf(os.Stderr, "Error: unsupported driver %q (supported: postgres, mariadb, mysql, lionsql)\n", driver)
-			os.Exit(1)
-		}
+	driver, dsn, err := resolveDBDriverAndDSN(*driverFlag, *dsnFlag)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeoutFlag)
