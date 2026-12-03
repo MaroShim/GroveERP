@@ -60,32 +60,7 @@ func isTDSRetryableConflict(err error) bool {
 // retryOnTDSConflict retries fn on transient 1205 serialization conflicts with
 // context-cancellable exponential backoff (1ms -> 2ms -> 4ms -> 8ms).
 func retryOnTDSConflict(ctx context.Context, maxAttempts int, fn func() error) error {
-	if maxAttempts < 1 {
-		maxAttempts = 1
-	}
-	backoff := time.Millisecond
-	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		lastErr = fn()
-		if lastErr == nil || !isTDSRetryableConflict(lastErr) {
-			return lastErr
-		}
-		if attempt == maxAttempts-1 {
-			break
-		}
-		timer := time.NewTimer(backoff)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
-		backoff *= 2
-	}
-	return lastErr
+	return retryOnConflict(ctx, maxAttempts, isTDSRetryableConflict, fn)
 }
 
 // tdsRegistry implements RepositoryRegistry and UnitOfWorkProvider for LionSQL TDS (Port 1433).
@@ -423,6 +398,9 @@ func (r *tdsInventoryRepo) ReserveWithTxReturning(ctx context.Context, itemID, w
 		&inv.SafetyStockThreshold, &inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy,
 	)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrInsufficientStock
+		}
 		return nil, mapTDSError(err)
 	}
 	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity

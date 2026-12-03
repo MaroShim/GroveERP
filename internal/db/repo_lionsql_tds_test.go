@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	mssql "github.com/microsoft/go-mssqldb"
 )
 
@@ -141,5 +142,17 @@ func TestRetryOnTDSConflict(t *testing.T) {
 	})
 	if !errors.Is(err, ErrInsufficientStock) || nonRetryable != 1 {
 		t.Fatalf("expected immediate stop on non-retryable error, got err=%v attempts=%d", err, nonRetryable)
+	}
+}
+
+func TestRetryOnPGConflict(t *testing.T) {
+	if !isPGRetryableConflict(&pgconn.PgError{Code: "40001"}) {
+		t.Fatal("expected SQLSTATE 40001 to be retryable")
+	}
+	if !isPGRetryableConflict(&pgconn.PgError{Code: "40P01"}) {
+		t.Fatal("expected SQLSTATE 40P01 to be retryable")
+	}
+	if isPGRetryableConflict(&pgconn.PgError{Code: "23505"}) {
+		t.Fatal("expected SQLSTATE 23505 not to be retryable")
 	}
 }

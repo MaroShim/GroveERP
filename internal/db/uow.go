@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 // Tx represents an active database transaction.
@@ -37,5 +38,36 @@ type UnitOfWork interface {
 // UnitOfWorkProvider is optionally implemented by RepositoryRegistry to expose UnitOfWork.
 type UnitOfWorkProvider interface {
 	UnitOfWork() UnitOfWork
+}
+
+// retryOnConflict executes fn and retries on transient serialization/deadlock conflicts
+// using context-cancellable exponential backoff (1ms -> 2ms -> 4ms -> 8ms).
+func retryOnConflict(ctx context.Context, maxAttempts int, isRetryable func(error) bool, fn func() error) error {
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+	backoff := time.Millisecond
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		lastErr = fn()
+		if lastErr == nil || isRetryable == nil || !isRetryable(lastErr) {
+			return lastErr
+		}
+		if attempt == maxAttempts-1 {
+			break
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		backoff *= 2
+	}
+	return lastErr
 }
 

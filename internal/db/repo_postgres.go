@@ -2426,40 +2426,55 @@ func (t *pgTx) Customers() CustomerRepository {
 	return &pgCustomerRepo{router: t.router}
 }
 
+// isPGRetryableConflict returns true if err represents a transient PostgreSQL/PGWire
+// serialization failure (SQLSTATE 40001) or deadlock (SQLSTATE 40P01).
+func isPGRetryableConflict(err error) bool {
+	if err == nil {
+		return false
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "40001" || pgErr.Code == "40P01"
+	}
+	return false
+}
+
 // pgUOW implements UnitOfWork for PostgreSQL.
 type pgUOW struct {
 	pool *pgxpool.Pool
 }
 
 func (u *pgUOW) Execute(ctx context.Context, fn func(tx Tx) error) error {
-	tx, err := u.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to begin postgres transaction: %w", err)
-	}
-	defer func() {
-		_ = tx.Rollback(ctx)
-	}()
+	return retryOnConflict(ctx, 5, isPGRetryableConflict, func() error {
+		tx, err := u.pool.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to begin postgres transaction: %w", err)
+		}
+		defer func() {
+			_ = tx.Rollback(ctx)
+		}()
 
-	q := postgres.New(tx)
-	txRouter := &pgRouter{
-		masterTx:       tx,
-		masterQueries:  q,
-		replicaQueries: []*postgres.Queries{q},
-	}
+		q := postgres.New(tx)
+		txRouter := &pgRouter{
+			masterTx:       tx,
+			masterQueries:  q,
+			replicaQueries: []*postgres.Queries{q},
+		}
 
-	txWrapper := &pgTx{
-		tx:     tx,
-		router: txRouter,
-	}
+		txWrapper := &pgTx{
+			tx:     tx,
+			router: txRouter,
+		}
 
-	if err := fn(txWrapper); err != nil {
-		return err
-	}
+		if err := fn(txWrapper); err != nil {
+			return err
+		}
 
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("failed to commit postgres transaction: %w", err)
-	}
-	return nil
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("failed to commit postgres transaction: %w", err)
+		}
+		return nil
+	})
 }
 
 // UnitOfWork returns the UnitOfWork implementation for postgresRegistry.
