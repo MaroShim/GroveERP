@@ -386,19 +386,35 @@ func (r *tdsInventoryRepo) ReserveReturning(ctx context.Context, itemID string, 
 }
 
 func (r *tdsInventoryRepo) ReserveWithTxReturning(ctx context.Context, itemID, warehouseID string, qty int32, txID, updatedBy string) (*Inventory, error) {
+	if warehouseID == "" {
+		warehouseID = "wh_default"
+	}
+	const cteSQL = `
+		WITH upd_inv AS (
+			UPDATE inventories
+			SET reserved_quantity = reserved_quantity + @p2,
+			    updated_by = @p3,
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE item_id = @p1
+			  AND (quantity - reserved_quantity) >= @p2
+			RETURNING item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
+		), ins_tx AS (
+			INSERT INTO inventory_transactions (
+				id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+			)
+			SELECT @p4, item_id, @p5, 'RESERVE', @p2, (quantity - reserved_quantity), @p3, @p3, @p3
+			FROM upd_inv
+		)
+		SELECT item_id, COALESCE(warehouse_id, 'wh_default') AS warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
+		FROM upd_inv`
+
 	var inv Inventory
 	attempts := 5
 	if _, isTx := r.exec.(*sql.Tx); isTx {
 		attempts = 1 // Let outer tdsUOW retry the entire transaction
 	}
 	err := retryOnTDSConflict(ctx, attempts, func() error {
-		qErr := r.exec.QueryRowContext(ctx, "sp_ReserveInventory",
-			sql.Named("item_id", itemID),
-			sql.Named("qty", qty),
-			sql.Named("warehouse_id", warehouseID),
-			sql.Named("tx_id", txID),
-			sql.Named("updated_by", updatedBy),
-		).Scan(
+		qErr := r.exec.QueryRowContext(ctx, cteSQL, itemID, qty, updatedBy, txID, warehouseID).Scan(
 			&inv.ItemID, &inv.WarehouseID, &inv.Quantity, &inv.ReservedQuantity,
 			&inv.SafetyStockThreshold, &inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy,
 		)
