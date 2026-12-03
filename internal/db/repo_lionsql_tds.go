@@ -43,6 +43,50 @@ func mapTDSError(err error) error {
 	return err
 }
 
+// isTDSRetryableConflict returns true if err represents a transient LionSQL/TDS
+// optimistic concurrency or deadlock error (e.g. error 1205) that can be safely retried.
+func isTDSRetryableConflict(err error) bool {
+	if err == nil {
+		return false
+	}
+	var sqlErr mssql.Error
+	if errors.As(err, &sqlErr) {
+		return sqlErr.Number == 1205
+	}
+	return false
+}
+
+// retryOnTDSConflict retries fn on transient 1205 serialization conflicts with
+// context-cancellable exponential backoff (1ms -> 2ms -> 4ms -> 8ms).
+func retryOnTDSConflict(ctx context.Context, maxAttempts int, fn func() error) error {
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+	backoff := time.Millisecond
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		lastErr = fn()
+		if lastErr == nil || !isTDSRetryableConflict(lastErr) {
+			return lastErr
+		}
+		if attempt == maxAttempts-1 {
+			break
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		backoff *= 2
+	}
+	return lastErr
+}
+
 // tdsRegistry implements RepositoryRegistry and UnitOfWorkProvider for LionSQL TDS (Port 1433).
 type tdsRegistry struct {
 	db         *sql.DB
@@ -172,28 +216,96 @@ type tdsUOW struct {
 }
 
 func (u *tdsUOW) Execute(ctx context.Context, fn func(tx Tx) error) error {
-	sqlTx, err := u.reg.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin lionsql tds tx: %w", err)
-	}
-
-	txWrapper := &tdsTx{tx: sqlTx}
-	defer func() {
-		if p := recover(); p != nil {
-			_ = sqlTx.Rollback()
-			panic(p)
+	return retryOnTDSConflict(ctx, 5, func() error {
+		sqlTx, err := u.reg.db.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("failed to begin lionsql tds tx: %w", err)
 		}
-	}()
 
-	if err := fn(txWrapper); err != nil {
-		_ = sqlTx.Rollback()
-		return err
+		txWrapper := &tdsTx{tx: sqlTx}
+		defer func() {
+			if p := recover(); p != nil {
+				_ = sqlTx.Rollback()
+				panic(p)
+			}
+		}()
+
+		if err := fn(txWrapper); err != nil {
+			_ = sqlTx.Rollback()
+			return err
+		}
+
+		if err := sqlTx.Commit(); err != nil {
+			return fmt.Errorf("failed to commit lionsql tds tx: %w", err)
+		}
+		return nil
+	})
+}
+
+// AtomicOrderTDSRequest encapsulates all parameters for single-roundtrip E2E order execution
+// via LionSQL sp_CreateOrderAtomic (stock reservation + order + outbox + invoice + double-entry journal).
+type AtomicOrderTDSRequest struct {
+	ItemID         string
+	Quantity       int32
+	WarehouseID    string
+	InvTxID        string
+	OrderID        string
+	OrderItemID    string
+	CustomerID     string
+	UnitPrice      int64
+	TotalAmount    int64
+	IdempotencyKey string
+	OutboxEventID  string
+	OutboxPayload  []byte
+	InvoiceID      string
+	JournalID      string
+	DebitLineID    string
+	CreditLineID   string
+	Operator       string
+}
+
+// CreateOrderAtomicTDS executes the full E2E order lifecycle in a single TDS RPC roundtrip
+// with automatic backoff retry on 1205 concurrent update conflicts.
+func (r *tdsRegistry) CreateOrderAtomicTDS(ctx context.Context, req AtomicOrderTDSRequest) (*Inventory, error) {
+	if req.Quantity <= 0 || req.TotalAmount <= 0 || req.UnitPrice <= 0 {
+		return nil, ErrInvalidJournal
+	}
+	whID := req.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
+	payloadStr := string(req.OutboxPayload)
+	if payloadStr == "" {
+		b, _ := sonic.Marshal(map[string]any{"order_id": req.OrderID})
+		payloadStr = string(b)
 	}
 
-	if err := sqlTx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit lionsql tds tx: %w", err)
+	const sp = `EXEC sp_CreateOrderAtomic
+		@item_id=@p1, @qty=@p2, @warehouse_id=@p3, @inv_tx_id=@p4,
+		@order_id=@p5, @order_item_id=@p6, @customer_id=@p7, @unit_price=@p8,
+		@total_amount=@p9, @idempotency_key=@p10, @evt_id=@p11, @payload=@p12,
+		@invoice_id=@p13, @journal_id=@p14, @debit_line_id=@p15, @credit_line_id=@p16,
+		@operator=@p17`
+
+	var inv Inventory
+	err := retryOnTDSConflict(ctx, 5, func() error {
+		qErr := r.db.QueryRowContext(ctx, sp,
+			req.ItemID, req.Quantity, whID, req.InvTxID,
+			req.OrderID, req.OrderItemID, req.CustomerID, req.UnitPrice,
+			req.TotalAmount, req.IdempotencyKey, req.OutboxEventID, payloadStr,
+			req.InvoiceID, req.JournalID, req.DebitLineID, req.CreditLineID,
+			req.Operator,
+		).Scan(
+			&inv.ItemID, &inv.WarehouseID, &inv.Quantity,
+			&inv.ReservedQuantity, &inv.SafetyStockThreshold,
+		)
+		return mapTDSError(qErr)
+	})
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
+	return &inv, nil
 }
 
 type tdsTx struct {

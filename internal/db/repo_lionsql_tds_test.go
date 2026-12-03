@@ -72,8 +72,8 @@ func TestSplitTSQLBatchesAndEmbeddedSPs(t *testing.T) {
 	}
 
 	batches := splitTSQLBatches(string(raw))
-	if len(batches) != 4 {
-		t.Fatalf("expected 4 T-SQL procedure batches, got %d", len(batches))
+	if len(batches) != 5 {
+		t.Fatalf("expected 5 T-SQL procedure batches, got %d", len(batches))
 	}
 
 	expectedProcs := []string{
@@ -81,6 +81,7 @@ func TestSplitTSQLBatchesAndEmbeddedSPs(t *testing.T) {
 		"sp_DeductInventory",
 		"sp_AdjustCustomerBalance",
 		"sp_CreateOrderWithOutbox",
+		"sp_CreateOrderAtomic",
 	}
 	for i, name := range expectedProcs {
 		if !strings.Contains(batches[i], name) {
@@ -107,5 +108,38 @@ func TestTDSRegistryInterfaceCompliance(t *testing.T) {
 	var invRepo any = &tdsInventoryRepo{}
 	if _, ok := invRepo.(InventoryReturningRepository); !ok {
 		t.Fatal("tdsInventoryRepo must implement InventoryReturningRepository")
+	}
+}
+
+func TestRetryOnTDSConflict(t *testing.T) {
+	if !isTDSRetryableConflict(mssql.Error{Number: 1205, Message: "concurrent update conflict"}) {
+		t.Fatal("expected mssql error 1205 to be retryable")
+	}
+	if isTDSRetryableConflict(mssql.Error{Number: 50001, Message: "insufficient stock"}) {
+		t.Fatal("expected mssql error 50001 not to be retryable")
+	}
+
+	attempts := 0
+	err := retryOnTDSConflict(t.Context(), 4, func() error {
+		attempts++
+		if attempts < 3 {
+			return mssql.Error{Number: 1205, Message: "conflict"}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("expected retryOnTDSConflict to succeed on 3rd attempt, got %v", err)
+	}
+	if attempts != 3 {
+		t.Fatalf("expected 3 attempts, got %d", attempts)
+	}
+
+	nonRetryable := 0
+	err = retryOnTDSConflict(t.Context(), 4, func() error {
+		nonRetryable++
+		return ErrInsufficientStock
+	})
+	if !errors.Is(err, ErrInsufficientStock) || nonRetryable != 1 {
+		t.Fatalf("expected immediate stop on non-retryable error, got err=%v attempts=%d", err, nonRetryable)
 	}
 }
