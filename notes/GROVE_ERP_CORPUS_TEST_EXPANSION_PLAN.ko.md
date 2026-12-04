@@ -43,13 +43,33 @@
 
 ---
 
-## 3. 전체 구현 로드맵 (5 Phases)
+## 2-B. Stage 3: 엔터프라이즈 운영 · 대외 연동 · 고가용성 확장 (Scenario 21 ~ 30)
+
+| 단계 | 영역 | 시나리오명 | 핵심 검증 불변성 (Assertion) |
+| :--- | :--- | :--- | :--- |
+| **21** | **Costing** | 표준원가(Standard Cost) 및 원가 차이 분석 | 표준원가 vs 실제원가 비교 후 가격차이(PPV)·수량차이 자동 산출 및 원가차이 계정 배부 분개 |
+| **22** | **Manufacturing** | 공정 라우팅(Routing) 및 설비 능력 계획(CRP) | 작업지시별 공정 순서·표준 공수(Cycle Time) 반영, 작업장(Work Center) 일일 가동 한도 초과 스케줄링 차단 |
+| **23** | **Project / WBS** | 프로젝트 회계(WBS) 및 진행률(POC) 매출 인식 | 프로젝트(WBS) 단위 원가/예산 집계 및 투입 원가 기준 진행률(POC) 자동 매출/미청구공사 기표 |
+| **24** | **Quality (QMS)** | 입하/공정/출하 품질검사(IQC/OQC) 및 격리 | 입고 시 `QUARANTINE` 분리(가용재고 합산 제외), 합격 시 `AVAILABLE` 전환, 불합격 시 반품/폐기 분개 연계 |
+| **25** | **Recurring Billing** | 구독·정기계약 청구 및 선수수익(Deferred) 이연 | 연간 계약 일시 수금 시 선수수익(부채) 계상 후, 매월 결산 시 1/12씩 매출 계정으로 자동 이연 인식 |
+| **26** | **Treasury** | 은행 거래내역 자동 대사(Bank Reconciliation) | 입출금 거래내역과 AR/AP 전표 자동 매칭(완전/부분/미확인), 은행 수수료 자동 기표 및 장부-잔액 0 오차 대사 |
+| **27** | **External Tax** | 전자세금계산서(ASP) 연동 및 부가세 신고 포맷 | 국세청 수정세금계산서·부가세 합계표 전자신고 포맷 생성, 외부 ASP 전송 실패 시 Outbox/DLQ 재시도 및 상태 동기화 |
+| **28** | **Privacy / Security** | 민감정보 필드 암호화·마스킹 및 파기 정책 | 개인정보보호법 대상 컬럼(계좌·식별번호) AES-GCM 암호화 저장, RBAC 권한별 마스킹 출력, 보존연한 만료 데이터 익명화 |
+| **29** | **Scale / Partition** | 대용량 원장 파티셔닝 및 100만 행 회귀 게이트 | `journal_lines`·`inventory_transactions` 기간 파티셔닝 적용 및 100만+ 행 환경에서 키셋 페이징/시산표 쿼리 지연 예산 준수 |
+| **30** | **HA / Chaos** | 장애 주입(Failover · NATS 단절) 무손실 복구 | DB Read Replica 장애 시 Master 자동 전환, NATS 단절 중 Outbox 적재 후 재연결 시 유실/중복 0건(`0 duplicate`, `0 lost`) 검증 |
+
+---
+
+## 3. 전체 구현 로드맵 (8 Phases)
 
 1. **Phase 1 (Scenario 01 ~ 05)**: O2C / P2P 실무 예외 흐름 완성 (분할 출고, 여신 차단, RMA, 3-Way Tolerance, 매입 반품)
-2. **Phase 2 (Scenario 06 ~ 10)**: 물류 이동/원가(COGS), 월마감/재무제표(R2R) 및 KR/US 세무 정합성 완성 -> **Stage 1 완결**
+2. **Phase 2 (Scenario 06 ~ 10)**: 물류 이동/원가(COGS), 월마감/재무제표(R2R) 및 KR/US 세무 정합성 완성 -> **Stage 1 (`v0.2.0`) 완결**
 3. **Phase 3 (Scenario 11 ~ 13, 18)**: 제조(BOM/MRP/Work Order/WIP), 고정자산 감가상각 및 Lot/FEFO 추적 확장
 4. **Phase 4 (Scenario 14 ~ 16)**: 다중 통화 환평가, 다법인 연결 상계 및 예산 통제 확장
-5. **Phase 5 (Scenario 17, 19, 20)**: 다단계 전자결재, 직무분리(SoD)/감사 로그 및 htmx UI/API 패리티 완성 -> **Stage 2 완결**
+5. **Phase 5 (Scenario 17, 19, 20)**: 다단계 전자결재, 직무분리(SoD)/감사 로그 및 htmx UI/API 패리티 완성 -> **Stage 2 (`v0.3.0`) 완결**
+6. **Phase 6 (Scenario 21 ~ 25)**: 표준원가 차이, 공정 라우팅(CRP), 프로젝트(WBS), 품질검사(QMS), 구독 이연수익 확장
+7. **Phase 7 (Scenario 26 ~ 27)**: 은행 자동 대사 및 국세청 전자세금계산서(ASP)/부가세 전자신고 연동
+8. **Phase 8 (Scenario 28 ~ 30)**: 개인정보 암호화/마스킹, 100만 행 파티셔닝 성능 게이트 및 HA/Chaos 무손실 검증 -> **Stage 3 (`v0.4.0`) 완결**
 
 ---
 
@@ -71,6 +91,7 @@
 | **`v0.1.0`** | 아키텍처 바닥 정비 및 단위/회귀 테스트 보강 완료 *(현재)* | Postgres 최적화 트랜잭션 코어, Dual-DB 벤치마크 검증, `ExecutionScope` · `PostingEngine` · `Governance` 바닥 뼈대 |
 | **`v0.2.0`** | **Stage 1 (Scenario 01 ~ 10)** 전수 구현 및 검증 완료 | SME 유통·물류·재무 완결 코어 (분할출고, RMA, 3-Way Tolerance, COGS 원가, 월마감, 재무제표, KR/US 세무) |
 | **`v0.3.0`** | **Stage 2 (Scenario 11 ~ 20)** 전수 구현 및 검증 완료 | 엔터프라이즈 풀 스위트 (BOM/MRP/WIP 제조, 고정자산 감가상각, 외화 환평가, 다법인 연결 상계, 예산 통제, 다단계 결재/SoD/UI) |
+| **`v0.4.0`** | **Stage 3 (Scenario 21 ~ 30)** 전수 구현 및 검증 완료 | 심화 원가·품질·프로젝트·금융대사·국세청 연동·개인정보 암호화·100만 행 파티셔닝·HA/Chaos 무손실 RC |
 | **`v1.0.0`** | 운영·배포 하드닝 및 최종 상용 검증 완료 | 프로덕션 릴리즈 (고가용성/모니터링/마이그레이션/보안 최종 게이트 통과) |
 
 ---
