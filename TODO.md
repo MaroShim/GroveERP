@@ -6,6 +6,8 @@
 > - [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md) (ERP 도메인 모듈 클린룸 확장 계획)
 > - [`notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md`](notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md) (차세대 기술 혁신 및 엔지니어링 10대 로드맵)
 > - [`notes/GROVE_DOMAIN_AND_UI_EXPANSION_PLAN.ko.md`](notes/GROVE_DOMAIN_AND_UI_EXPANSION_PLAN.ko.md) (실무 도메인 확장 및 UI/UX·모바일 PWA 전략)
+> - [`notes/GROVE_PRE_CORPUS_ARCHITECTURE_HARDENING_PLAN.ko.md`](notes/GROVE_PRE_CORPUS_ARCHITECTURE_HARDENING_PLAN.ko.md) (`v0.1.0` 아키텍처 바닥 정비 계획)
+> - [`notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md`](notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md) (20단계 엔터프라이즈 코퍼스 확충 계획: `v0.2.0` / `v0.3.0`)
 > - [`ROADMAP.md`](ROADMAP.md) (상위 전략 로드맵)
 >
 > **엔지니어링 원칙**: Radical KISS, Deletion-First, 100% Hermetic Test Pass (`grove test --hermetic` & `go test -race ./...`)
@@ -302,3 +304,22 @@
 - [x] RDBMS CQRS Read Replica 라운드로빈 라우팅 및 Master 자동 Failover (`internal/db`)
 - [x] Rueidis Client-Side Caching(CSC) L1 인메모리 로컬리티(~100ns) + `singleflight` 스탬피드 방지 + 대시보드 히트율 메트릭 연동
 - [x] OpenTelemetry + Jaeger(`:16686`) 전 계층 분산 추적 연동
+
+---
+
+## Release Baseline & Enterprise Corpus Roadmap (`v0.1.0` -> `v0.3.0`)
+
+### [x] `v0.1.0` Core Architecture Baseline (2026-12-04 완료)
+- [x] Native PostgreSQL 16 vs LionSQL PGWire/TDS 3자 벤치마크 및 5,000-SKU 80:20 현실적 혼합 벤치마크 구축 ([`doc/DB_BENCHMARK_GUIDE.ko.md`](doc/DB_BENCHMARK_GUIDE.ko.md))
+- [x] PGWire/TDS 통합 충돌 재시도(`pgRouter.retryOnConflict`), 다건 품목 `VALUES` CTE(`buildMultiItemOutboxCTE`), `AtomicOrderExecutor` 구현
+- [x] `repo_postgres.go` 도메인별 4파일 분리 및 `ExecutionScope`, `PostingEngine`, `Governance/Audit` 바닥 정비
+- [x] `bytedance/sonic v1.15.5` 업그레이드 (Go 1.27 SIMD 폴백 해소), `00012` 대용량 인덱스, ULID 키셋 페이징(`List*ByCursor`) 및 회귀 테스트 보강
+
+### [ ] `v0.2.0` Stage 1: SME 유통·물류·재무 완결 코어 (Scenario 01 ~ 10)
+- [ ] Phase 1 (Scenario 01 ~ 05): 분할 출고/백오더, 여신 차단/부분수금, 반품(RMA)+Credit Note, 3-Way Tolerance 차단, 매입 반품
+- [ ] Phase 2 (Scenario 06 ~ 10): 창고 이동/실사, 이동평균/FIFO COGS 기표, 월마감 잠금(`Period Close`), 시산표/재무제표 항등식, KR/US 세무 정합성
+
+### [ ] `v0.3.0` Stage 2: 엔터프라이즈 풀 스위트 확장 (Scenario 11 ~ 20)
+- [ ] Phase 3 (Scenario 11 ~ 13, 18): 다단계 BOM/MRP, 작업지시/WIP 원가 대체, 고정자산 감가상각, Lot/FEFO 추적
+- [ ] Phase 4 (Scenario 14 ~ 16): 다중 통화 환평가, 다법인 내부거래 상계 제거, 부서/계정별 예산 통제
+- [ ] Phase 5 (Scenario 17, 19, 20): 다단계 전자결재, 직무분리(SoD)/전수 감사 로그, htmx 업무 화면/API 패리티

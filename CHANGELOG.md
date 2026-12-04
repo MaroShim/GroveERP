@@ -5,6 +5,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Planned
+- `v0.2.0`: Stage 1 (Scenario 01 ~ 10) SME distribution, inventory costing, and R2R close core ([`notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md`](notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md))
+- `v0.3.0`: Stage 2 (Scenario 11 ~ 20) enterprise full-suite expansion (BOM/MRP/WIP, fixed assets, multi-currency/company, approval/SoD/UI)
+
+## [0.1.0] - 2026-12-04
+
+### Added
+- **DB-Layer 3-Way & Realistic Workload Benchmarks (`internal/db/tds_pgwire_bench_test.go`, `internal/db/realistic_bench_test.go`, `doc/DB_BENCHMARK_GUIDE.ko.md`)**:
+  - Added opt-in 3-way comparison (`TestLive3WayCompare`: 100 SKUs, 100% Write, 50 workers) and realistic production mix benchmark (`TestLiveRealisticERP3WayCompare`: 5,000 SKUs, 80% Read : 20% Write, 50 workers) across Native PostgreSQL 16, LionSQL PGWire (`5433`), and LionSQL TDS (`1433`).
+  - Measured Native PostgreSQL 16 baseline: `54,955.3 TPS` (5K-SKU 80:20 Reserve, 0 err), `17,003.9 TPS` (5K-SKU 80:20 E2E, 0 err), and `4,966.1 TPS` (100-SKU 4-Step E2E, 0 err).
+  - Reorganized [`doc/BENCHMARK.md`](doc/BENCHMARK.md) into Track A (DB-Layer) and Track B (HTTP API `grove bench`), with [`doc/DB_BENCHMARK_GUIDE.ko.md`](doc/DB_BENCHMARK_GUIDE.ko.md) as the DB-layer SSOT.
+- **Pre-Corpus Architecture Hardening (`internal/db/scope.go`, `internal/db/posting_engine.go`, `internal/db/governance.go`)**:
+  - Added `ExecutionScope` (`CompanyID`, `Currency`, `FiscalPeriod`, `ActorID`) context propagation with safe defaults (`comp_default`, `KRW`, current `YYYY-MM`, `system`).
+  - Added centralized `PostingEngine` enforcing `PeriodLockChecker` (`ErrPeriodClosed`), `ValidateSegregationOfDuties` (`ErrSoDViolation`), WORM `ValidateJournalEntry`, and immutable `AuditSink` emission.
+  - Added `TransitionDocumentStatus` state machine (`DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `POSTED`, `REVERSED`) and `InMemoryAuditSink`.
+- **Scale Indexes & ULID Keyset Pagination (`00012_ledger_and_scale_indexes.sql`, `internal/db/repository.go`)**:
+  - Added PostgreSQL and MariaDB `00012` migrations with scale indexes (`idx_orders_created_at`, `idx_journal_entries_created_at`, `idx_journal_lines_account_created`, `idx_invoices_status_created`).
+  - Added `sqlc` keyset cursor pagination queries (`ListOrdersByCursor`, `ListJournalEntriesByCursor`, `ListInventoryTransactionsByItemCursor`) and `OrderCursorRepository`, `JournalCursorRepository`, `InventoryTxCursorRepository` routed through CQRS read replicas.
+- **Unit & Regression Test Hardening (`internal/db/hardening_test.go`, `internal/db/atomic_regression_test.go`, `internal/db/repo_lionsql_tds_test.go`)**:
+  - Added `TestLiveAtomicOrderAndUnnestRegression` (`GROVE_LIVE_REGRESSION=1`), `TestMigrationsParityAndAuditColumnsRegression`, `TestKeysetCursorContractsAndLimitBounds`, `TestExecutionScopeDefaultsAndWithScope`, `TestDocumentTransitionsAndSoD`, `TestRetryOnConflictBehavior`, and `TestPostingEngineEnforcesLocksWORMAndAudit`.
+- **Enterprise Corpus Planning & Guardrails (`notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md`, `notes/GROVE_PRE_CORPUS_ARCHITECTURE_HARDENING_PLAN.ko.md`, `GEMINI.md`)**:
+  - Documented the 20-step enterprise corpus test expansion plan (`v0.2.0` / `v0.3.0`) and propagated performance-preserving guardrails into `GEMINI.md` and `GEMINI.ko.md`.
+
+### Changed
+- **PostgreSQL / PGWire & TDS Contention & Batch Optimization (`internal/db/repo_postgres.go`, `internal/db/repo_pg_*.go`, `internal/db/repo_lionsql_tds.go`, `001_core_procedures.sql`)**:
+  - Split monolithic `repo_postgres.go` into domain-focused files (`repo_postgres.go`, `repo_pg_catalog.go`, `repo_pg_commerce.go`, `repo_pg_enterprise.go`) with zero behavior change.
+  - Unified transient conflict retry (`SQLSTATE 40001`/`40P01`) via `pgRouter.retryOnConflict` across `pgInventoryRepo` contention methods and `pgOrderRepo.CreateWithOutbox`, eliminating PGWire `Reserve` conflict errors.
+  - Added `AtomicOrderExecutor` (`CreateOrderAtomic`) for PGWire single-CTE and LionSQL TDS `sp_CreateOrderAtomic`, plus `buildMultiItemOutboxCTE` multi-row `VALUES` 1-roundtrip CTE for multi-item orders.
+  - Tuned `sp_CreateOrderAtomic` with `BEGIN TRANSACTION` and `UPDATE inventories`-first ordering to minimize WiredTiger snapshot-isolation conflicts.
+- **Dependency Upgrade (`go.mod`, `go.sum`)**:
+  - Upgraded `github.com/bytedance/sonic` (`v1.15.0` -> `v1.15.5`) and `github.com/bytedance/sonic/loader` (`v0.5.0` -> `v0.5.3`), resolving the `encoding/json` fallback warning on Go 1.27 (`darwin/arm64`).
+
+### Earlier Pre-v0.1.0 Foundation Milestones
+
 ### Added
 - **Modular Monolith Core ACID Kernel Refactoring (ADR-0004 & Phase 1~5 Complete)**:
   - Unified core business transactions (`CancelOrderAtomic`, `ReceiveGoodsAtomic`, `ApprovePayrollAtomic`, `CreateOrderAtomic`) within a single ACID transaction boundary via `UnitOfWork` (`internal/db/uow.go`).
