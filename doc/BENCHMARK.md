@@ -311,3 +311,14 @@ curl -s -I -H "Accept-Encoding: gzip" http://localhost:8080/dashboard | grep -iE
   3. **지연시간 추가 단축**: Outbox 폴링 대신 PostgreSQL `LISTEN / NOTIFY` 트리거를 결합하면 250ms ➔ 50ms 미만으로 즉각 단축 가능.
 - **결론**: 현 단계에서는 추가적인 최적화 없이도 **안정성과 정합성이 100% 보장된 최상위급 성능 뼈대**가 완성된 상태입니다.
 
+---
+
+## 7. DB 계층 프로토콜 및 현실적 운영 혼합 벤치마크 (`DB_BENCHMARK_GUIDE.ko.md`)
+
+Native PostgreSQL 16, LionSQL PGWire(5433), LionSQL TDS(1433) 간의 **고경합 스트레스 테스트(100 SKUs, 100% Write)** 및 **현실적 ERP 운영 혼합 벤치마크(5,000 SKUs, 80% Read : 20% Write)** 상세 방법과 실측 결과는 [`doc/DB_BENCHMARK_GUIDE.ko.md`](DB_BENCHMARK_GUIDE.ko.md)에 분리 기록되어 있습니다.
+
+- **5,000 SKU / 80:20 현실적 혼합 (`TestLiveRealisticERP3WayCompare`, 전 구간 0 err)**:
+  - `Reserve` 혼합: Native PG 16 **`54,955.3 TPS`** / LionSQL PGWire **`15,104.0 TPS`** (27.5%) / LionSQL TDS **`11,741.5 TPS`** (21.4%)
+  - `E2E 주문` 혼합: Native PG 16 **`17,003.9 TPS`** / LionSQL TDS Single-SP **`6,780.2 TPS`** (39.9%) / LionSQL PGWire 4-Step **`5,031.5 TPS`** (29.6%)
+
+
