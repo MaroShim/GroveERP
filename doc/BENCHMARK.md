@@ -1,9 +1,9 @@
 # Grove Platform Performance & Latency Benchmark (`doc/BENCHMARK.md`)
 
 > **Environment**: macOS Darwin arm64 (Apple Silicon)  
-> **Infrastructure**: 7 Containers via OrbStack (PostgreSQL 16, MariaDB 11, Valkey 7, NATS 2.10, Consul 1.18, PocketBase, Jaeger 1.57)  
+> **Infrastructure**: Native Homebrew PostgreSQL 16 (`-N 512`, DB-Layer) & LionSQL (`5433`/`1433`); HTTP API (`grove bench`) via 7 Containers on OrbStack  
 > **Toolchain**: Go 1.27.1, Netpoll HTTP (Hertz), Kitex RPC, Sonic SIMD JSON, Monotonic ULID  
-> **Command**: `grove bench` or `grove dev bench`
+> **Command**: `grove bench` / `grove dev bench` (HTTP API) & `go test ./internal/db` (Native DB 3-Way)
 
 ---
 
@@ -11,8 +11,11 @@
 
 Grove의 고성능 엔지니어링 베이스라인 [INVARIANT:HighThroughputBaseline](단조 증가 ULID, 모듈러 모놀리스 단일 Unit of Work ACID 트랜잭션, Rueidis L1 CSC 캐싱, Sonic SIMD 직렬화)을 바탕으로 한 실제 트랜잭션 종단간(E2E) 처리 성능 및 초당 처리량(TPS) 실측 분석 기록입니다.
 
-- **단일 트랜잭션 E2E 완결 시간**: **~3.95 ms** (여신 검증 ➔ 실재고 선점 ➔ 미수금 반영 ➔ 주문 생성 단일 ACID 커밋 완료)
-- **실측 트랜잭션 처리량 (TPS)**: PostgreSQL 16 공식 인스턴스 기준 **`5,050.4 TPS` (20 워커 부하, P50 3.68ms, 0 Failures)** 및 **`4,546.6 TPS` (50 워커 부하, P50 9.11ms, 0 Failures)**, LionSQL SP 기준 **`7,100.9 TPS`** 달성.
+- **HTTP API 종단간 실측 (`grove bench`, OrbStack Docker PG 16)**: **`5,050.4 TPS`** (20 워커, P50 3.68ms, 0 Failures) / **`4,546.6 TPS`** (50 워커, P50 9.11ms, 0 Failures)
+- **Native PostgreSQL 16 (macOS Homebrew, 50 워커 DB-Layer)**:
+  - **100-SKU 고경합 (100% Write, `TestLive3WayCompare`)**: `Reserve` **`43,634.1 TPS`** (P50 680µs), `Order+Outbox` **`26,012.9 TPS`** (P50 810µs), `E2E 4-Step UOW` **`4,966.1 TPS`** (P50 5.94ms), 모두 `0 err`
+  - **5,000-SKU 현실적 혼합 (80% Read : 20% Write, `TestLiveRealisticERP3WayCompare`)**: `Reserve` 혼합 **`54,955.3 TPS`** (P50 540µs), `E2E` 혼합 **`17,003.9 TPS`** (P50 960µs), 모두 `0 err`
+- **LionSQL (5,000-SKU 80:20, 50 워커)**: PGWire `Reserve` 혼합 **`15,104.0 TPS`** (P50 2.2ms, 0 err) / TDS `Single-SP` E2E 혼합 **`6,780.2 TPS`** (P50 4.14ms, 0 err)
 - **아키텍처 전환 핵심 교훈**: 주문-재고-여신-회계라는 단일 생명주기 도메인을 과거 비동기 Outbox/Saga로 분할했던 구조를 모듈러 모놀리스 단일 ACID 커널로 일원화함으로써, 네트워크 홉/직렬화 오버헤드를 소멸시키고 처리량을 24.5배 향상시켰습니다.
 
 ---
@@ -313,12 +316,16 @@ curl -s -I -H "Accept-Encoding: gzip" http://localhost:8080/dashboard | grep -iE
 
 ---
 
-## 7. DB 계층 프로토콜 및 현실적 운영 혼합 벤치마크 (`DB_BENCHMARK_GUIDE.ko.md`)
+## 8. Native PostgreSQL 16 vs LionSQL DB 계층 벤치마크 (`DB_BENCHMARK_GUIDE.ko.md`)
 
-Native PostgreSQL 16, LionSQL PGWire(5433), LionSQL TDS(1433) 간의 **고경합 스트레스 테스트(100 SKUs, 100% Write)** 및 **현실적 ERP 운영 혼합 벤치마크(5,000 SKUs, 80% Read : 20% Write)** 상세 방법과 실측 결과는 [`doc/DB_BENCHMARK_GUIDE.ko.md`](DB_BENCHMARK_GUIDE.ko.md)에 분리 기록되어 있습니다.
+Docker(OrbStack) 오버헤드를 배제한 **Native Homebrew PostgreSQL 16 (`-N 512`)** 과 **LionSQL PGWire(5433) / TDS(1433)** 간의 1:1 DB 계층 비교(고경합 100-SKU 스트레스 및 현실적 5,000-SKU 80:20 혼합) 상세 내용과 재현 방법은 [`doc/DB_BENCHMARK_GUIDE.ko.md`](DB_BENCHMARK_GUIDE.ko.md)에 기록되어 있습니다.
 
-- **5,000 SKU / 80:20 현실적 혼합 (`TestLiveRealisticERP3WayCompare`, 전 구간 0 err)**:
-  - `Reserve` 혼합: Native PG 16 **`54,955.3 TPS`** / LionSQL PGWire **`15,104.0 TPS`** (27.5%) / LionSQL TDS **`11,741.5 TPS`** (21.4%)
-  - `E2E 주문` 혼합: Native PG 16 **`17,003.9 TPS`** / LionSQL TDS Single-SP **`6,780.2 TPS`** (39.9%) / LionSQL PGWire 4-Step **`5,031.5 TPS`** (29.6%)
+| 시나리오 (50 워커) | Native PG 16 | LionSQL PGWire (5433) | LionSQL TDS (1433) |
+| :--- | ---: | ---: | ---: |
+| **100-SKU `Reserve` (100% Write)** | **43,634.1 TPS** (0 err) | **4,657.8 TPS** (3 err) | **4,072.8 TPS** (5 err) |
+| **100-SKU `Order+Outbox` (100% Write)** | **26,012.9 TPS** (0 err) | **4,960.3 TPS** (0 err) | **8,353.8 TPS** (0 err) |
+| **100-SKU `E2E` (100% Write)** | **4,966.1 TPS** (0 err, 4-Step) | **1,296.5 TPS** (165 err, 4-Step) | **1,647.8 TPS** (62 err, Single-SP) |
+| **5,000-SKU `Reserve` (80:20)** | **54,955.3 TPS** (0 err) | **15,104.0 TPS** (0 err) | **11,741.5 TPS** (0 err) |
+| **5,000-SKU `E2E` (80:20)** | **17,003.9 TPS** (0 err, 4-Step) | **5,031.5 TPS** (0 err, 4-Step) | **6,780.2 TPS** (0 err, Single-SP) |
 
 
