@@ -32,6 +32,16 @@ func (r *pgRouter) masterDB() postgres.DBTX {
 	return r.masterPool
 }
 
+// retryOnConflict retries fn on transient PG/PGWire serialization (40001) or deadlock (40P01)
+// conflicts when executing outside an outer pgUOW transaction.
+func (r *pgRouter) retryOnConflict(ctx context.Context, fn func() error) error {
+	attempts := 5
+	if r.masterTx != nil {
+		attempts = 1 // Let outer pgUOW retry the entire transaction
+	}
+	return retryOnConflict(ctx, attempts, isPGRetryableConflict, fn)
+}
+
 func (r *pgRouter) withMasterTx(ctx context.Context, fn func(qtx *postgres.Queries) error) error {
 	if r.masterTx != nil {
 		return fn(r.masterQueries)
@@ -327,10 +337,15 @@ func (r *pgInventoryRepo) Reserve(ctx context.Context, itemID string, qty int32,
 }
 
 func (r *pgInventoryRepo) ReserveReturning(ctx context.Context, itemID string, qty int32, updatedBy string) (*Inventory, error) {
-	row, err := r.router.masterQueries.ReserveInventory(ctx, postgres.ReserveInventoryParams{
-		ItemID:           itemID,
-		ReservedQuantity: qty,
-		UpdatedBy:        updatedBy,
+	var row postgres.Inventory
+	err := r.router.retryOnConflict(ctx, func() error {
+		var qErr error
+		row, qErr = r.router.masterQueries.ReserveInventory(ctx, postgres.ReserveInventoryParams{
+			ItemID:           itemID,
+			ReservedQuantity: qty,
+			UpdatedBy:        updatedBy,
+		})
+		return qErr
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -365,10 +380,12 @@ func (r *pgInventoryRepo) ReserveWithTxReturning(ctx context.Context, itemID, wa
 		FROM upd_inv
 	`
 	var row postgres.Inventory
-	err := r.router.masterDB().QueryRow(ctx, cteSQL, itemID, qty, updatedBy, txID, warehouseID).Scan(
-		&row.ItemID, &row.WarehouseID, &row.Quantity, &row.ReservedQuantity,
-		&row.SafetyStockThreshold, &row.CreatedAt, &row.CreatedBy, &row.UpdatedAt, &row.UpdatedBy,
-	)
+	err := r.router.retryOnConflict(ctx, func() error {
+		return r.router.masterDB().QueryRow(ctx, cteSQL, itemID, qty, updatedBy, txID, warehouseID).Scan(
+			&row.ItemID, &row.WarehouseID, &row.Quantity, &row.ReservedQuantity,
+			&row.SafetyStockThreshold, &row.CreatedAt, &row.CreatedBy, &row.UpdatedAt, &row.UpdatedBy,
+		)
+	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrInsufficientStock
@@ -384,10 +401,15 @@ func (r *pgInventoryRepo) Deduct(ctx context.Context, itemID string, qty int32, 
 }
 
 func (r *pgInventoryRepo) DeductReturning(ctx context.Context, itemID string, qty int32, updatedBy string) (*Inventory, error) {
-	row, err := r.router.masterQueries.DeductInventory(ctx, postgres.DeductInventoryParams{
-		ItemID:    itemID,
-		Quantity:  qty,
-		UpdatedBy: updatedBy,
+	var row postgres.Inventory
+	err := r.router.retryOnConflict(ctx, func() error {
+		var qErr error
+		row, qErr = r.router.masterQueries.DeductInventory(ctx, postgres.DeductInventoryParams{
+			ItemID:    itemID,
+			Quantity:  qty,
+			UpdatedBy: updatedBy,
+		})
+		return qErr
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -399,10 +421,13 @@ func (r *pgInventoryRepo) DeductReturning(ctx context.Context, itemID string, qt
 }
 
 func (r *pgInventoryRepo) Release(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	_, err := r.router.masterQueries.ReleaseInventory(ctx, postgres.ReleaseInventoryParams{
-		ItemID:           itemID,
-		ReservedQuantity: qty,
-		UpdatedBy:        updatedBy,
+	err := r.router.retryOnConflict(ctx, func() error {
+		_, qErr := r.router.masterQueries.ReleaseInventory(ctx, postgres.ReleaseInventoryParams{
+			ItemID:           itemID,
+			ReservedQuantity: qty,
+			UpdatedBy:        updatedBy,
+		})
+		return qErr
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -414,10 +439,13 @@ func (r *pgInventoryRepo) Release(ctx context.Context, itemID string, qty int32,
 }
 
 func (r *pgInventoryRepo) Restore(ctx context.Context, itemID string, qty int32, updatedBy string) error {
-	_, err := r.router.masterQueries.RestoreInventory(ctx, postgres.RestoreInventoryParams{
-		ItemID:    itemID,
-		Quantity:  qty,
-		UpdatedBy: updatedBy,
+	err := r.router.retryOnConflict(ctx, func() error {
+		_, qErr := r.router.masterQueries.RestoreInventory(ctx, postgres.RestoreInventoryParams{
+			ItemID:    itemID,
+			Quantity:  qty,
+			UpdatedBy: updatedBy,
+		})
+		return qErr
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -432,11 +460,16 @@ func (r *pgInventoryRepo) Restock(ctx context.Context, itemID, warehouseID strin
 	if warehouseID == "" {
 		warehouseID = "wh_default"
 	}
-	row, err := r.router.masterQueries.RestockInventory(ctx, postgres.RestockInventoryParams{
-		ItemID:      itemID,
-		WarehouseID: warehouseID,
-		Quantity:    qty,
-		CreatedBy:   updatedBy,
+	var row postgres.Inventory
+	err := r.router.retryOnConflict(ctx, func() error {
+		var qErr error
+		row, qErr = r.router.masterQueries.RestockInventory(ctx, postgres.RestockInventoryParams{
+			ItemID:      itemID,
+			WarehouseID: warehouseID,
+			Quantity:    qty,
+			CreatedBy:   updatedBy,
+		})
+		return qErr
 	})
 	if err != nil {
 		return nil, err

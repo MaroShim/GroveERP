@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"io/fs"
@@ -154,5 +155,29 @@ func TestRetryOnPGConflict(t *testing.T) {
 	}
 	if isPGRetryableConflict(&pgconn.PgError{Code: "23505"}) {
 		t.Fatal("expected SQLSTATE 23505 not to be retryable")
+	}
+
+	router := &pgRouter{}
+	attempts := 0
+	if err := router.retryOnConflict(context.Background(), func() error {
+		attempts++
+		if attempts < 3 {
+			return &pgconn.PgError{Code: "40001"}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("expected pgRouter.retryOnConflict to succeed on 3rd attempt, got %v", err)
+	}
+	if attempts != 3 {
+		t.Fatalf("expected 3 attempts, got %d", attempts)
+	}
+
+	nonRetryable := 0
+	err := router.retryOnConflict(context.Background(), func() error {
+		nonRetryable++
+		return ErrInsufficientStock
+	})
+	if !errors.Is(err, ErrInsufficientStock) || nonRetryable != 1 {
+		t.Fatalf("expected immediate stop on non-retryable error, got err=%v attempts=%d", err, nonRetryable)
 	}
 }
