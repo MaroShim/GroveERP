@@ -483,88 +483,93 @@ func TestLiveE2E_PGWireVsTDS(t *testing.T) {
 	runE2E("PGWire (5433) 4-Step UOW", pgReg, workers, dur)
 	runE2E("TDS (1433) 4-Step UOW + Retry", tdsReg, workers, dur)
 
-	// Single-SP Fast-Path (sp_CreateOrderAtomic + 1205 Retry)
-	tdsDirect := tdsReg.(*tdsRegistry)
-	var spOK, spErr atomic.Int64
-	var spSampleErr atomic.Value
-	spLatCh := make(chan time.Duration, 200000)
-	stopSP := make(chan struct{})
-	time.AfterFunc(dur, func() { close(stopSP) })
+	// Single-CTE (PGWire) & Single-SP (TDS) Fast-Paths
+	runAtomicE2EBench := func(label string, exec AtomicOrderExecutor) {
+		var okCnt, errCnt atomic.Int64
+		var sampleErr atomic.Value
+		latCh := make(chan time.Duration, 200000)
+		stopCh := make(chan struct{})
+		time.AfterFunc(dur, func() { close(stopCh) })
 
-	startSP := time.Now()
-	var wgSP sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wgSP.Add(1)
-		go func(wid int) {
-			defer wgSP.Done()
-			iter := 0
-			for {
-				select {
-				case <-stopSP:
-					return
-				default:
-				}
-				itemID := fmt.Sprintf("bench_item_%03d", (wid+iter)%100)
-				oid := id.NewWithPrefix("ord_")
-				invID := id.NewWithPrefix("inv_")
-				jeID := id.NewWithPrefix("je_")
-
-				t0 := time.Now()
-				_, err := tdsDirect.CreateOrderAtomicTDS(ctx, AtomicOrderTDSRequest{
-					ItemID:         itemID,
-					Quantity:       1,
-					WarehouseID:    "wh_default",
-					InvTxID:        id.NewWithPrefix("itx_"),
-					OrderID:        oid,
-					OrderItemID:    id.NewWithPrefix("oi_"),
-					CustomerID:     "cust_bench",
-					UnitPrice:      10000,
-					TotalAmount:    10000,
-					IdempotencyKey: oid,
-					OutboxEventID:  id.NewWithPrefix("evt_"),
-					OutboxPayload:  []byte(`{"order_id":"` + oid + `"}`),
-					InvoiceID:      invID,
-					JournalID:      jeID,
-					DebitLineID:    id.NewWithPrefix("jl_"),
-					CreditLineID:   id.NewWithPrefix("jl_"),
-					Operator:       "bench",
-				})
-				lat := time.Since(t0)
-				iter++
-				if err != nil {
-					spErr.Add(1)
-					spSampleErr.CompareAndSwap(nil, err.Error())
-				} else {
-					spOK.Add(1)
+		start := time.Now()
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func(wid int) {
+				defer wg.Done()
+				iter := 0
+				for {
 					select {
-					case spLatCh <- lat:
+					case <-stopCh:
+						return
 					default:
 					}
+					itemID := fmt.Sprintf("bench_item_%03d", (wid+iter)%100)
+					oid := id.NewWithPrefix("ord_")
+					invID := id.NewWithPrefix("inv_")
+					jeID := id.NewWithPrefix("je_")
+
+					t0 := time.Now()
+					_, err := exec.CreateOrderAtomic(ctx, AtomicOrderRequest{
+						ItemID:         itemID,
+						Quantity:       1,
+						WarehouseID:    "wh_default",
+						InvTxID:        id.NewWithPrefix("itx_"),
+						OrderID:        oid,
+						OrderItemID:    id.NewWithPrefix("oi_"),
+						CustomerID:     "cust_bench",
+						UnitPrice:      10000,
+						TotalAmount:    10000,
+						IdempotencyKey: oid,
+						OutboxEventID:  id.NewWithPrefix("evt_"),
+						OutboxPayload:  []byte(`{"order_id":"` + oid + `"}`),
+						InvoiceID:      invID,
+						JournalID:      jeID,
+						DebitLineID:    id.NewWithPrefix("jl_"),
+						CreditLineID:   id.NewWithPrefix("jl_"),
+						Operator:       "bench",
+					})
+					lat := time.Since(t0)
+					iter++
+					if err != nil {
+						errCnt.Add(1)
+						sampleErr.CompareAndSwap(nil, err.Error())
+					} else {
+						okCnt.Add(1)
+						select {
+						case latCh <- lat:
+						default:
+						}
+					}
 				}
-			}
-		}(w)
-	}
-	wgSP.Wait()
-	elapsedSP := time.Since(startSP)
-	close(spLatCh)
-	var spLats []time.Duration
-	for l := range spLatCh {
-		spLats = append(spLats, l)
-	}
-	sort.Slice(spLats, func(i, j int) bool { return spLats[i] < spLats[j] })
-	pctSP := func(p float64) time.Duration {
-		if len(spLats) == 0 {
-			return 0
+			}(w)
 		}
-		return spLats[int(float64(len(spLats)-1)*p)]
+		wg.Wait()
+		elapsed := time.Since(start)
+		close(latCh)
+
+		var lats []time.Duration
+		for l := range latCh {
+			lats = append(lats, l)
+		}
+		sort.Slice(lats, func(i, j int) bool { return lats[i] < lats[j] })
+		pct := func(p float64) time.Duration {
+			if len(lats) == 0 {
+				return 0
+			}
+			return lats[int(float64(len(lats)-1)*p)]
+		}
+		okN := okCnt.Load()
+		t.Logf("%-28s | %6d E2E tx | %4d err | %7.1f TPS | P50: %7v | P95: %7v | P99: %7v",
+			label, okN, errCnt.Load(), float64(okN)/elapsed.Seconds(),
+			pct(0.50).Round(10*time.Microsecond), pct(0.95).Round(10*time.Microsecond), pct(0.99).Round(10*time.Microsecond))
+		if s := sampleErr.Load(); s != nil {
+			t.Logf("  [sample error] %v", s)
+		}
 	}
-	okN := spOK.Load()
-	t.Logf("%-28s | %6d E2E tx | %4d err | %7.1f TPS | P50: %7v | P95: %7v | P99: %7v",
-		"TDS (1433) Single-SP Atomic", okN, spErr.Load(), float64(okN)/elapsedSP.Seconds(),
-		pctSP(0.50).Round(10*time.Microsecond), pctSP(0.95).Round(10*time.Microsecond), pctSP(0.99).Round(10*time.Microsecond))
-	if s := spSampleErr.Load(); s != nil {
-		t.Logf("  [sample error] %v", s)
-	}
+
+	runAtomicE2EBench("PGWire (5433) Single-CTE", pgReg.(AtomicOrderExecutor))
+	runAtomicE2EBench("TDS (1433) Single-SP Atomic", tdsReg.(AtomicOrderExecutor))
 }
 
 func TestDiagPGWireUpdateReturning(t *testing.T) {

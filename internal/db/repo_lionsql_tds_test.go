@@ -254,7 +254,7 @@ func TestLionSQLSPCreateOrderAtomicInvariants(t *testing.T) {
 	}
 	insPos := strings.Index(spBody, "INSERT INTO journal_lines")
 	updPos := strings.Index(spBody, "UPDATE inventories")
-	if insPos < 0 || updPos < 0 || updPos < insPos {
-		t.Fatalf("expected UPDATE inventories after INSERT INTO journal_lines to minimize hot-row lock window (ins=%d, upd=%d)", insPos, updPos)
+	if insPos < 0 || updPos < 0 || updPos > insPos {
+		t.Fatalf("expected UPDATE inventories before INSERT INTO journal_lines to minimize snapshot-isolation conflict window (upd=%d, ins=%d)", updPos, insPos)
 	}
 }

@@ -157,73 +157,74 @@ BEGIN
     SET XACT_ABORT ON;
 
     BEGIN TRANSACTION;
-        -- 1. Order header, order line, and outbox event (append-only inserts first)
-        INSERT INTO orders (
-            id, customer_id, total_amount, status, idempotency_key, created_by, updated_by
-        )
-        VALUES (
-            @order_id, @customer_id, @total_amount, 'CONFIRMED', @idempotency_key, @operator, @operator
-        );
 
-        INSERT INTO order_items (
-            id, order_id, item_id, quantity, unit_price, created_by, updated_by
-        )
-        VALUES (
-            @order_item_id, @order_id, @item_id, @qty, @unit_price, @operator, @operator
-        );
-
-        INSERT INTO outbox_events (
-            id, aggregate_type, aggregate_id, event_type, payload, status, retry_count, created_by, updated_by
-        )
-        VALUES (
-            @evt_id, 'order', @order_id, 'order.created', @payload, 'PENDING', 0, @operator, @operator
-        );
-
-        -- 2. Invoice & balanced double-entry journal (Dr. 1100 AR / Cr. 4001 Sales)
-        INSERT INTO invoices (
-            id, order_id, idempotency_key, amount, status, created_by, updated_by
-        )
-        VALUES (
-            @invoice_id, @order_id, @invoice_id, @total_amount, 'ISSUED', @operator, @operator
-        );
-
-        INSERT INTO journal_entries (
-            id, invoice_id, description, total_amount, created_by, updated_by
-        )
-        VALUES (
-            @journal_id, @invoice_id, @order_id, @total_amount, @operator, @operator
-        );
-
-        INSERT INTO journal_lines (
-            id, journal_entry_id, account_code, account_name, debit_amount, credit_amount, created_by, updated_by
-        )
-        VALUES
-            (@debit_line_id, @journal_id, '1100', 'Accounts Receivable', @total_amount, 0, @operator, @operator),
-            (@credit_line_id, @journal_id, '4001', 'Product Sales', 0, @total_amount, @operator, @operator);
-
-        -- 3. Immutable inventory transaction log
-        INSERT INTO inventory_transactions (
-            id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
-        )
-        VALUES (
-            @inv_tx_id, @item_id, @warehouse_id, 'RESERVE', @qty, 0, @order_id, @operator, @operator
-        );
-
-        -- 4. High-contention conditional inventory reservation last to minimize hot-row hold window
-        UPDATE inventories
-        SET reserved_quantity = reserved_quantity + @qty,
-            updated_by = @operator,
-            updated_at = CURRENT_TIMESTAMP
-        OUTPUT inserted.item_id, inserted.warehouse_id, inserted.quantity,
-               inserted.reserved_quantity, inserted.safety_stock_threshold
-        WHERE item_id = @item_id
-          AND (quantity - reserved_quantity) >= @qty;
+    -- 1. Conditional inventory reservation FIRST to minimize snapshot-isolation conflict window
+    UPDATE inventories
+    SET reserved_quantity = reserved_quantity + @qty,
+        updated_by = @operator,
+        updated_at = CURRENT_TIMESTAMP
+    OUTPUT inserted.item_id, inserted.warehouse_id, inserted.quantity,
+           inserted.reserved_quantity, inserted.safety_stock_threshold
+    WHERE item_id = @item_id
+      AND (quantity - reserved_quantity) >= @qty;
 
     IF @@ROWCOUNT = 0
     BEGIN
         ROLLBACK TRANSACTION;
         THROW 50001, 'insufficient inventory stock', 1;
     END;
+
+    -- 2. Immutable inventory transaction log
+    INSERT INTO inventory_transactions (
+        id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+    )
+    VALUES (
+        @inv_tx_id, @item_id, @warehouse_id, 'RESERVE', @qty, 0, @order_id, @operator, @operator
+    );
+
+    -- 3. Order header, order line, and outbox event
+    INSERT INTO orders (
+        id, customer_id, total_amount, status, idempotency_key, created_by, updated_by
+    )
+    VALUES (
+        @order_id, @customer_id, @total_amount, 'CONFIRMED', @idempotency_key, @operator, @operator
+    );
+
+    INSERT INTO order_items (
+        id, order_id, item_id, quantity, unit_price, created_by, updated_by
+    )
+    VALUES (
+        @order_item_id, @order_id, @item_id, @qty, @unit_price, @operator, @operator
+    );
+
+    INSERT INTO outbox_events (
+        id, aggregate_type, aggregate_id, event_type, payload, status, retry_count, created_by, updated_by
+    )
+    VALUES (
+        @evt_id, 'order', @order_id, 'order.created', @payload, 'PENDING', 0, @operator, @operator
+    );
+
+    -- 4. Invoice & balanced double-entry journal (Dr. 1100 AR / Cr. 4001 Sales)
+    INSERT INTO invoices (
+        id, order_id, idempotency_key, amount, status, created_by, updated_by
+    )
+    VALUES (
+        @invoice_id, @order_id, @invoice_id, @total_amount, 'ISSUED', @operator, @operator
+    );
+
+    INSERT INTO journal_entries (
+        id, invoice_id, description, total_amount, created_by, updated_by
+    )
+    VALUES (
+        @journal_id, @invoice_id, @order_id, @total_amount, @operator, @operator
+    );
+
+    INSERT INTO journal_lines (
+        id, journal_entry_id, account_code, account_name, debit_amount, credit_amount, created_by, updated_by
+    )
+    VALUES
+        (@debit_line_id, @journal_id, '1100', 'Accounts Receivable', @total_amount, 0, @operator, @operator),
+        (@credit_line_id, @journal_id, '4001', 'Product Sales', 0, @total_amount, @operator, @operator);
 
     COMMIT TRANSACTION;
 END;
