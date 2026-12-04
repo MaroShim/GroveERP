@@ -59,3 +59,14 @@
 - [ ] `go build -buildvcs=false -o bin/grove ./cmd/grove && go test -race ./...` 0 data races PASS
 - [ ] 모든 회계 이벤트(역분개, COGS, 감가상각, 환평가, 연결 상계 포함)의 WORM 불변성 및 `Dr == Cr` 대차평형 0 오차
 - [ ] 각 Phase 완료 시 `doc/HERMETIC_TESTING_GUIDE.ko.md` 및 `TODO.md` 동기화
+
+---
+
+## 5. 릴리즈 태그 계획 (Release & Tagging Roadmap)
+
+| 예정 태그 | 달성 기준 (Milestone Gate) | 핵심 산출물 |
+| :--- | :--- | :--- |
+| **`v0.1.0`** | 아키텍처 바닥 정비 및 단위/회귀 테스트 보강 완료 *(현재)* | Postgres 최적화 트랜잭션 코어, Dual-DB 벤치마크 검증, `ExecutionScope` · `PostingEngine` · `Governance` 바닥 뼈대 |
+| **`v0.2.0`** | **Stage 1 (Scenario 01 ~ 10)** 전수 구현 및 검증 완료 | SME 유통·물류·재무 완결 코어 (분할출고, RMA, 3-Way Tolerance, COGS 원가, 월마감, 재무제표, KR/US 세무) |
+| **`v0.3.0`** | **Stage 2 (Scenario 11 ~ 20)** 전수 구현 및 검증 완료 | 엔터프라이즈 풀 스위트 (BOM/MRP/WIP 제조, 고정자산 감가상각, 외화 환평가, 다법인 연결 상계, 예산 통제, 다단계 결재/SoD/UI) |
+| **`v1.0.0`** | 운영·배포 하드닝 및 최종 상용 검증 완료 | 프로덕션 릴리즈 (고가용성/모니터링/마이그레이션/보안 최종 게이트 통과) |
