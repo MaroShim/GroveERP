@@ -1,0 +1,61 @@
+# GroveERP 엔터프라이즈 코퍼스 기반 20단계 테스트 확충 계획 (`GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md`)
+
+> - **최초 작성일**: 2026-12-04
+> - **대상 범위**: [`internal/hermetic/`](../internal/hermetic) 및 도메인별 통합 테스트 기반 **상용 ERP 실무 코퍼스 20단계 (Scenario 01 ~ 20)**
+> - **구성 전략**:
+>   - **Stage 1 (Scenario 01 ~ 10)**: 중소·중견기업(SME) 유통·물류·재무 완결 코어 (RFP/PoC 핵심 관문 통과 목표)
+>   - **Stage 2 (Scenario 11 ~ 20)**: 대기업·제조·다법인 엔터프라이즈 풀 스위트 확장 (제조/자산/연결결산/거버넌스/UI 일체화)
+> - **참조 코퍼스**: APQC PCF, Odoo / ERPNext / Apache OFBiz 워크플로우, *The Data Model Resource Book*, [`internal/l10n/`](../internal/l10n)
+
+---
+
+## 1. Stage 1: SME 유통 · 물류 · 재무 완결 코어 (Scenario 01 ~ 10)
+
+| 단계 | 영역 | 시나리오명 | 핵심 검증 불변성 (Assertion) |
+| :--- | :--- | :--- | :--- |
+| **01** | **O2C** | 분할 출고 및 백오더(Backorder) | 10개 주문 중 6개 1차 출고 시 `reserved_quantity` 4개 유지, 6개분 부분 송장 발행, 상태 `PARTIALLY_FULFILLED` -> 잔여 4개 출고 후 `FULFILLED` |
+| **02** | **O2C** | 부분 수금 및 여신 한도 차단(Credit Hold) | 부분 입금 반영 후 여신 한도 초과 신규 주문 시도 시 차단(`ErrCreditLimitExceeded`) 및 미수금 잔액 일치 |
+| **03** | **O2C** | 반품(RMA) 및 Credit Note 역분개 | 출고 품목 일부 반품 시 가용 재고 복원 + 마이너스 수정 송장(Credit Note) 발행 + WORM 대차일치 역분개 (`Dr == Cr`) |
+| **04** | **P2P** | 3-Way Matching Tolerance 차단 | PO(100) 대비 입고(GRN 95) 시 매입송장 100개 청구하면 허용 오차 초과로 차단(`ErrMatchToleranceExceeded`), 95개분만 승인 |
+| **05** | **P2P** | 매입 반품(Vendor Return) 및 AP 상계 | 불량 입고분 공급사 반품 시 창고 재고 차감 및 외상매입금(AP) 차감 역분개 자동 생성 |
+| **06** | **Inventory** | 창고 간 재고 이동 및 실사 감모 조정 | `wh_default` -> `wh_busan` 이동(`IN_TRANSIT` -> `RECEIVED`) 시 총재고 불변; 실사(Cycle Count) 감모 시 재고감모손실 자동 분개 |
+| **07** | **Costing** | 이동평균/FIFO 원가 및 COGS 기표 | 단가 상이한 2회 입고(1,000원, 1,200원) 후 5개 출고 시 매출원가(`Dr. COGS 5,500 / Cr. Inventory 5,500`) 정확 기표 |
+| **08** | **R2R** | 회계 기간 마감(Period Close & Lock) | `CLOSED` 마감 기간 일자로 신규 전표/송장 기표 시도 시 명시적 에러(`ErrPeriodClosed`) 반환 및 차기 기간만 허용 |
+| **09** | **R2R** | 시산표 및 재무제표 항등식 검증 | 누적 분개 기반 시산표(`총차변 == 총대변`), 손익계산서(매출 - COGS - 비용), 재무상태표(`자산 == 부채 + 자본 + 당기순이익`) 0 오차 성립 |
+| **10** | **L10N** | KR/US 세무 및 수정세금계산서 집계 | [`internal/l10n/kr`](../internal/l10n/kr) 부가세(매출/매입세액)·수정사유코드 및 [`internal/l10n/us`](../internal/l10n/us) 주별 Sales Tax 예수금 분개 일치 |
+
+---
+
+## 2. Stage 2: 대기업 · 제조 · 다법인 풀 스위트 확장 (Scenario 11 ~ 20)
+
+| 단계 | 영역 | 시나리오명 | 핵심 검증 불변성 (Assertion) |
+| :--- | :--- | :--- | :--- |
+| **11** | **Manufacturing** | 다단계 BOM 전개 및 MRP 자동 발주 | 완제품 수주 시 다단계 BOM(자재/반제품) 소요량 전개 후, 안전재고 미달 원자재에 대해 자동 구매요청(PR)/발주(PO) 생성 |
+| **12** | **Manufacturing** | 작업지시(Work Order) 및 WIP 원가 대체 | 원자재 불출(`Dr. WIP / Cr. Raw Material`) -> 공정 완료 입고(`Dr. Finished Goods / Cr. WIP`) 원가 합산 정확성 검증 |
+| **13** | **Fixed Assets** | 고정자산 취득 · 월별 감가상각 · 처분 | 자산 취득(Capitalization) -> 정액/정률 월별 감가상각 자동 분개(`Dr. Depreciation / Cr. Accum. Depr.`) -> 매각 시 처분손익 기표 |
+| **14** | **Multi-Currency** | 외화 거래 실현/미실현 환차손익 평가 | 외화(USD) 송장 발행 후 결제 시 실현 환차손익(`FX Gain/Loss`) 자동 분개 및 월말 기준환율 재평가(Revaluation) |
+| **15** | **Multi-Company** | 다법인 내부거래(Intercompany) 및 연결 상계 | 법인 A(매출) <-> 법인 B(매입) 내부거래 시 쌍방 전표 자동 생성 및 연결 결산 시 내부거래 매출/매입·채권/채무 100% 상계 제거 |
+| **16** | **Budgeting** | 부서/계정별 예산 통제 및 초과 차단 | 부서별 예산 편성 후 품의/발주 시 가용 예산 초과 차단(`ErrBudgetExceeded`), 집행 후 예산 대비 실적(Budget vs Actual) 일치 |
+| **17** | **Governance** | 다단계 전자결재(Approval Chain) 및 전결 | 금액 구간·조직도 기반 순차 결재(팀장 -> 본부장 -> CFO), 반려 시 원복, 대결/전결 규칙 및 상태 머신 무결성 검증 |
+| **18** | **Traceability** | Lot/시리얼 추적 및 FEFO 유통기한 출고 | 동일 SKU 다중 Lot 입고 시 유통기한 임박순(FEFO) 자동 할당 및 특정 Lot 리콜(Recall) 역추적(입고->출고 고객) 검증 |
+| **19** | **Compliance** | 직무분리(SoD) 및 전수 감사 로그(Audit Trail) | 기안자 == 승인자 동일인 결재 차단(`ErrSoDViolation`), 중요 마스터/전표 변경의 Who/When/Before/After 불변 감사 로그 기록 |
+| **20** | **UI / API Parity** | htmx 업무 화면 · RBAC · 멱등성 통합 검증 | 주문/발주/결산/재고 핵심 화면 htmx partial 렌더링, 역할별(RBAC) 접근 제어 및 `Idempotency-Key` 중복 요청 방어 E2E 검증 |
+
+---
+
+## 3. 전체 구현 로드맵 (5 Phases)
+
+1. **Phase 1 (Scenario 01 ~ 05)**: O2C / P2P 실무 예외 흐름 완성 (분할 출고, 여신 차단, RMA, 3-Way Tolerance, 매입 반품)
+2. **Phase 2 (Scenario 06 ~ 10)**: 물류 이동/원가(COGS), 월마감/재무제표(R2R) 및 KR/US 세무 정합성 완성 -> **Stage 1 완결**
+3. **Phase 3 (Scenario 11 ~ 13, 18)**: 제조(BOM/MRP/Work Order/WIP), 고정자산 감가상각 및 Lot/FEFO 추적 확장
+4. **Phase 4 (Scenario 14 ~ 16)**: 다중 통화 환평가, 다법인 연결 상계 및 예산 통제 확장
+5. **Phase 5 (Scenario 17, 19, 20)**: 다단계 전자결재, 직무분리(SoD)/감사 로그 및 htmx UI/API 패리티 완성 -> **Stage 2 완결**
+
+---
+
+## 4. 완료 기준 (Definition of Done)
+
+- [ ] Stage 1 (Scenario 01 ~ 10) 및 Stage 2 (Scenario 11 ~ 20) 테스트 스위트 100% PASS (`< 10 ms` Hermetic 실행 목표)
+- [ ] `go build -buildvcs=false -o bin/grove ./cmd/grove && go test -race ./...` 0 data races PASS
+- [ ] 모든 회계 이벤트(역분개, COGS, 감가상각, 환평가, 연결 상계 포함)의 WORM 불변성 및 `Dr == Cr` 대차평형 0 오차
+- [ ] 각 Phase 완료 시 `doc/HERMETIC_TESTING_GUIDE.ko.md` 및 `TODO.md` 동기화
