@@ -55,7 +55,9 @@
 
 ## 4. 완료 기준 (Definition of Done)
 
-- [ ] Stage 1 (Scenario 01 ~ 10) 및 Stage 2 (Scenario 11 ~ 20) 테스트 스위트 100% PASS (`< 10 ms` Hermetic 실행 목표)
+- [ ] **시나리오별 단위 테스트(Unit Test) 필수 작성**: 모든 신규 도메인 규칙·예외 코드(`ErrCreditLimitExceeded`, `ErrMatchToleranceExceeded`, `ErrPeriodClosed`, `ErrBudgetExceeded`, `ErrSoDViolation`, 원가/세액 경계값, 상태 머신 금지 전이)에 대해 독립 단위 테스트 완비 (정상 경로만 테스트 금지)
+- [ ] **회귀 테스트(Regression Test) 및 스키마 패리티**: 신규 DDL/쿼리마다 PostgreSQL·MariaDB `+goose Up/Down` 대칭 검증, `sqlc` 재생성 검증 및 `TestMigrationsParityAndAuditColumnsRegression` 계승
+- [ ] Stage 1 (Scenario 01 ~ 10) 및 Stage 2 (Scenario 11 ~ 20) Hermetic 스위트 100% PASS (`< 10 ms` 실행 목표)
 - [ ] `go build -buildvcs=false -o bin/grove ./cmd/grove && go test -race ./...` 0 data races PASS
 - [ ] 모든 회계 이벤트(역분개, COGS, 감가상각, 환평가, 연결 상계 포함)의 WORM 불변성 및 `Dr == Cr` 대차평형 0 오차
 - [ ] 각 Phase 완료 시 `doc/HERMETIC_TESTING_GUIDE.ko.md` 및 `TODO.md` 동기화

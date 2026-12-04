@@ -120,6 +120,7 @@ GroveERP는 Bytedance CloudWeGo 스택(Hertz, Kitex, Netpoll, Sonic)과 HashiCor
 - 월마감·감가상각·연결 상계·MRP 등 저빈도 배치 연산은 실시간 주문·재고 핫패스에서 분리합니다.
 - 기간 잠금·환율·세율·RBAC 조회는 `Rueidis L1 CSC (~100ns)`로 처리하고, 무거운 감사 JSON diff 적재 및 집계는 Outbox 비동기로 분리합니다.
 - 다건 품목·Lot·BOM은 `N+1` 루프 대신 `VALUES (...)`/`ANY($1)` 1-roundtrip 집합 쿼리를 사용하며, Phase 완료 시 `TestLiveRealisticERP3WayCompare` / `TestLive3WayCompare`로 성능 회귀를 점검합니다.
+- 모든 `v0.2.0`/`v0.3.0` 시나리오마다 예외·경계값·금지 전이를 포함한 독립 단위 테스트(Unit Test)와 PostgreSQL/MariaDB 마이그레이션 패리티·`-race` 회귀 테스트(Regression Test)를 필수 동반합니다(정상 경로만 테스트 금지).
 
 ---
 

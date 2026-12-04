@@ -114,6 +114,7 @@ Zero Node.js/Webpack build tools. Pure HTML5 + Go `html/template` + `htmx` parti
 - Keep low-frequency batch workloads (Period Close, Depreciation, Consolidation, MRP) out of the real-time order/inventory hot path.
 - Cache metadata checks (period locks, FX rates, tax rates, RBAC) in Rueidis L1 CSC (`~100ns`); offload heavy audit JSON diffs and rollups via Outbox.
 - Use set-based 1-roundtrip queries (`VALUES (...)` / `ANY($1)`) for multi-item/Lot/BOM paths instead of `N+1` loops, and re-verify throughput on Phase completion (`TestLiveRealisticERP3WayCompare` / `TestLive3WayCompare`).
+- Require isolated unit tests (error paths, boundary/negative inputs, forbidden state transitions) plus PostgreSQL/MariaDB migration parity and `-race` regression tests for every `v0.2.0`/`v0.3.0` scenario (never ship happy-path-only tests).
 
 ---
 
