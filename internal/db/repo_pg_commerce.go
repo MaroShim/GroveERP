@@ -745,3 +745,33 @@ func toDomainPostgresCustomer(c postgres.Customer) *Customer {
 		UpdatedBy:          c.UpdatedBy,
 	}
 }
+
+func (r *pgOrderRepo) ListByCursor(ctx context.Context, cursorID string, limit int32) ([]*Order, error) {
+	rows, err := r.router.readQueries().ListOrdersByCursor(ctx, postgres.ListOrdersByCursorParams{
+		Limit:    normalizeCursorLimit(limit),
+		CursorID: cursorID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*Order, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainOrder(row)
+	}
+	return res, nil
+}
+
+func (r *pgBillingRepo) ListJournalEntriesByCursor(ctx context.Context, cursorID string, limit int32) ([]*JournalEntry, error) {
+	rows, err := r.router.readQueries().ListJournalEntriesByCursor(ctx, postgres.ListJournalEntriesByCursorParams{
+		Limit:    normalizeCursorLimit(limit),
+		CursorID: cursorID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*JournalEntry, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainJournalEntry(row)
+	}
+	return res, nil
+}

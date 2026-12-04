@@ -124,6 +124,31 @@ type OrderRepository interface {
 	UpdateStatus(ctx context.Context, id string, status string, updatedBy string) error
 }
 
+// OrderCursorRepository provides O(1) ULID keyset pagination for large order tables.
+type OrderCursorRepository interface {
+	ListByCursor(ctx context.Context, cursorID string, limit int32) ([]*Order, error)
+}
+
+// JournalCursorRepository provides O(1) ULID keyset pagination for large journal ledger tables.
+type JournalCursorRepository interface {
+	ListJournalEntriesByCursor(ctx context.Context, cursorID string, limit int32) ([]*JournalEntry, error)
+}
+
+// InventoryTxCursorRepository provides O(1) ULID keyset pagination for inventory transaction logs.
+type InventoryTxCursorRepository interface {
+	ListByItemCursor(ctx context.Context, itemID, cursorID string, limit int32) ([]*InventoryTransaction, error)
+}
+
+func normalizeCursorLimit(limit int32) int32 {
+	if limit <= 0 {
+		return 50
+	}
+	if limit > 500 {
+		return 500
+	}
+	return limit
+}
+
 // OutboxRepository defines operations for the transactional outbox pattern.
 type OutboxRepository interface {
 	Create(ctx context.Context, event *OutboxEvent) error

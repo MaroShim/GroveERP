@@ -35,3 +35,9 @@ INSERT INTO journal_lines (
 SELECT * FROM journal_lines
 WHERE journal_entry_id = ?
 ORDER BY created_at ASC;
+
+-- name: ListJournalEntriesByCursor :many
+SELECT * FROM journal_entries
+WHERE (sqlc.arg(cursor_id) = '' OR id < sqlc.arg(cursor_id))
+ORDER BY id DESC
+LIMIT ?;

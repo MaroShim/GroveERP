@@ -37,3 +37,9 @@ INSERT INTO order_items (
 SELECT * FROM order_items
 WHERE order_id = ?
 ORDER BY id ASC;
+
+-- name: ListOrdersByCursor :many
+SELECT * FROM orders
+WHERE (sqlc.arg(cursor_id) = '' OR id < sqlc.arg(cursor_id))
+ORDER BY id DESC
+LIMIT ?;

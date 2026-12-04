@@ -405,6 +405,10 @@ func TestMigrationsParityAndAuditColumnsRegression(t *testing.T) {
 		"CREATE TABLE IF NOT EXISTS journal_lines",
 		"CREATE TABLE IF NOT EXISTS customers",
 		"outstanding_balance",
+		"idx_orders_created_at",
+		"idx_journal_entries_created_at",
+		"idx_journal_lines_account_created",
+		"idx_invoices_status_created",
 		"created_at",
 		"created_by",
 		"updated_at",
@@ -412,6 +416,27 @@ func TestMigrationsParityAndAuditColumnsRegression(t *testing.T) {
 	} {
 		if !strings.Contains(combinedPG, required) {
 			t.Fatalf("postgres migrations missing required schema element %q", required)
+		}
+	}
+}
+
+func TestKeysetCursorContractsAndLimitBounds(t *testing.T) {
+	var _ OrderCursorRepository = (*pgOrderRepo)(nil)
+	var _ JournalCursorRepository = (*pgBillingRepo)(nil)
+	var _ InventoryTxCursorRepository = (*pgInventoryTxRepo)(nil)
+
+	for _, tc := range []struct {
+		in, want int32
+	}{
+		{-10, 50},
+		{0, 50},
+		{1, 1},
+		{100, 100},
+		{500, 500},
+		{9999, 500},
+	} {
+		if got := normalizeCursorLimit(tc.in); got != tc.want {
+			t.Fatalf("normalizeCursorLimit(%d): expected %d, got %d", tc.in, tc.want, got)
 		}
 	}
 }

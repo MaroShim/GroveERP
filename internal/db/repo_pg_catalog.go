@@ -477,3 +477,19 @@ func toDomainWarehouse(w postgres.Warehouse) *Warehouse {
 		UpdatedBy: w.UpdatedBy,
 	}
 }
+
+func (r *pgInventoryTxRepo) ListByItemCursor(ctx context.Context, itemID, cursorID string, limit int32) ([]*InventoryTransaction, error) {
+	rows, err := r.router.readQueries().ListInventoryTransactionsByItemCursor(ctx, postgres.ListInventoryTransactionsByItemCursorParams{
+		ItemID:   itemID,
+		Limit:    normalizeCursorLimit(limit),
+		CursorID: cursorID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*InventoryTransaction, len(rows))
+	for i, row := range rows {
+		res[i] = toDomainInventoryTx(row)
+	}
+	return res, nil
+}

@@ -155,6 +155,51 @@ func (q *Queries) ListOrderItems(ctx context.Context, orderID string) ([]OrderIt
 	return items, nil
 }
 
+const listOrdersByCursor = `-- name: ListOrdersByCursor :many
+SELECT id, customer_id, total_amount, status, idempotency_key, created_at, created_by, updated_at, updated_by FROM orders
+WHERE (? = '' OR id < ?)
+ORDER BY id DESC
+LIMIT ?
+`
+
+type ListOrdersByCursorParams struct {
+	CursorID string `json:"cursor_id"`
+	Limit    int32  `json:"limit"`
+}
+
+func (q *Queries) ListOrdersByCursor(ctx context.Context, arg ListOrdersByCursorParams) ([]Order, error) {
+	rows, err := q.db.QueryContext(ctx, listOrdersByCursor, arg.CursorID, arg.CursorID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Order
+	for rows.Next() {
+		var i Order
+		if err := rows.Scan(
+			&i.ID,
+			&i.CustomerID,
+			&i.TotalAmount,
+			&i.Status,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrdersByCustomer = `-- name: ListOrdersByCustomer :many
 SELECT id, customer_id, total_amount, status, idempotency_key, created_at, created_by, updated_at, updated_by FROM orders
 WHERE customer_id = ?

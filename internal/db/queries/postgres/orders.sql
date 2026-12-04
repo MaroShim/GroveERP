@@ -40,3 +40,9 @@ RETURNING *;
 SELECT * FROM order_items
 WHERE order_id = $1
 ORDER BY id ASC;
+
+-- name: ListOrdersByCursor :many
+SELECT * FROM orders
+WHERE (sqlc.arg(cursor_id)::text = '' OR id < sqlc.arg(cursor_id)::text)
+ORDER BY id DESC
+LIMIT $1;

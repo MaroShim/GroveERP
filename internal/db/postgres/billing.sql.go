@@ -206,6 +206,47 @@ func (q *Queries) GetJournalEntry(ctx context.Context, id string) (JournalEntry,
 	return i, err
 }
 
+const listJournalEntriesByCursor = `-- name: ListJournalEntriesByCursor :many
+SELECT id, invoice_id, description, total_amount, created_at, created_by, updated_at, updated_by FROM journal_entries
+WHERE ($2::text = '' OR id < $2::text)
+ORDER BY id DESC
+LIMIT $1
+`
+
+type ListJournalEntriesByCursorParams struct {
+	Limit    int32  `json:"limit"`
+	CursorID string `json:"cursor_id"`
+}
+
+func (q *Queries) ListJournalEntriesByCursor(ctx context.Context, arg ListJournalEntriesByCursorParams) ([]JournalEntry, error) {
+	rows, err := q.db.Query(ctx, listJournalEntriesByCursor, arg.Limit, arg.CursorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []JournalEntry
+	for rows.Next() {
+		var i JournalEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.InvoiceID,
+			&i.Description,
+			&i.TotalAmount,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listJournalLinesByEntry = `-- name: ListJournalLinesByEntry :many
 SELECT id, journal_entry_id, account_code, account_name, debit_amount, credit_amount, created_at, created_by, updated_at, updated_by FROM journal_lines
 WHERE journal_entry_id = $1

@@ -110,3 +110,57 @@ func (q *Queries) ListInventoryTransactionsByItem(ctx context.Context, arg ListI
 	}
 	return items, nil
 }
+
+const listInventoryTransactionsByItemCursor = `-- name: ListInventoryTransactionsByItemCursor :many
+SELECT id, item_id, transaction_type, quantity, balance_after, reference_id, created_at, created_by, updated_at, updated_by, warehouse_id FROM inventory_transactions
+WHERE item_id = ?
+  AND (? = '' OR id < ?)
+ORDER BY id DESC
+LIMIT ?
+`
+
+type ListInventoryTransactionsByItemCursorParams struct {
+	ItemID   string `json:"item_id"`
+	CursorID string `json:"cursor_id"`
+	Limit    int32  `json:"limit"`
+}
+
+func (q *Queries) ListInventoryTransactionsByItemCursor(ctx context.Context, arg ListInventoryTransactionsByItemCursorParams) ([]InventoryTransaction, error) {
+	rows, err := q.db.QueryContext(ctx, listInventoryTransactionsByItemCursor,
+		arg.ItemID,
+		arg.CursorID,
+		arg.CursorID,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InventoryTransaction
+	for rows.Next() {
+		var i InventoryTransaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.TransactionType,
+			&i.Quantity,
+			&i.BalanceAfter,
+			&i.ReferenceID,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+			&i.WarehouseID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

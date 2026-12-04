@@ -38,3 +38,9 @@ RETURNING *;
 SELECT * FROM journal_lines
 WHERE journal_entry_id = $1
 ORDER BY created_at ASC;
+
+-- name: ListJournalEntriesByCursor :many
+SELECT * FROM journal_entries
+WHERE (sqlc.arg(cursor_id)::text = '' OR id < sqlc.arg(cursor_id)::text)
+ORDER BY id DESC
+LIMIT $1;
