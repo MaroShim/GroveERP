@@ -175,6 +175,94 @@ func (r *postgresRegistry) Close() error {
 	return nil
 }
 
+// CreateOrderAtomic executes the full E2E order lifecycle (stock reservation + inventory tx +
+// order + order item + outbox + invoice + double-entry journal) in a single-roundtrip Writable CTE.
+func (r *postgresRegistry) CreateOrderAtomic(ctx context.Context, req AtomicOrderRequest) (*Inventory, error) {
+	whID, payloadStr, err := prepareAtomicOrderRequest(req)
+	if err != nil {
+		return nil, err
+	}
+
+	const cteSQL = `
+		WITH upd_inv AS (
+			UPDATE inventories
+			SET reserved_quantity = reserved_quantity + $2,
+			    updated_by = $17,
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE item_id = $1
+			  AND (quantity - reserved_quantity) >= $2
+			RETURNING item_id, warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
+		), ins_inv_tx AS (
+			INSERT INTO inventory_transactions (
+				id, item_id, warehouse_id, transaction_type, quantity, balance_after, reference_id, created_by, updated_by
+			)
+			SELECT $4, item_id, $3, 'RESERVE', $2, (quantity - reserved_quantity), $5, $17, $17
+			FROM upd_inv
+		), ins_order AS (
+			INSERT INTO orders (
+				id, customer_id, total_amount, status, idempotency_key, created_by, updated_by
+			)
+			SELECT $5, $7, $9, 'CONFIRMED', NULLIF($10, ''), $17, $17
+			FROM upd_inv
+		), ins_item AS (
+			INSERT INTO order_items (
+				id, order_id, item_id, quantity, unit_price, created_by, updated_by
+			)
+			SELECT $6, $5, $1, $2, $8, $17, $17
+			FROM upd_inv
+		), ins_outbox AS (
+			INSERT INTO outbox_events (
+				id, aggregate_type, aggregate_id, event_type, payload, status, retry_count, created_by, updated_by
+			)
+			SELECT $11, 'order', $5, 'order.created', $12, 'PENDING', 0, $17, $17
+			FROM upd_inv
+		), ins_invoice AS (
+			INSERT INTO invoices (
+				id, order_id, idempotency_key, amount, status, created_by, updated_by
+			)
+			SELECT $13, $5, $13, $9, 'ISSUED', $17, $17
+			FROM upd_inv
+		), ins_je AS (
+			INSERT INTO journal_entries (
+				id, invoice_id, description, total_amount, created_by, updated_by
+			)
+			SELECT $14, $13, $5, $9, $17, $17
+			FROM upd_inv
+		), ins_jl AS (
+			INSERT INTO journal_lines (
+				id, journal_entry_id, account_code, account_name, debit_amount, credit_amount, created_by, updated_by
+			)
+			SELECT $15, $14, '1100', 'Accounts Receivable', $9, 0, $17, $17 FROM upd_inv
+			UNION ALL
+			SELECT $16, $14, '4001', 'Product Sales', 0, $9, $17, $17 FROM upd_inv
+		)
+		SELECT item_id, COALESCE(warehouse_id, 'wh_default') AS warehouse_id, quantity, reserved_quantity, safety_stock_threshold, created_at, created_by, updated_at, updated_by
+		FROM upd_inv
+	`
+
+	var row postgres.Inventory
+	err = r.router.retryOnConflict(ctx, func() error {
+		return r.router.masterDB().QueryRow(ctx, cteSQL,
+			req.ItemID, req.Quantity, whID, req.InvTxID,
+			req.OrderID, req.OrderItemID, req.CustomerID, req.UnitPrice, req.TotalAmount, req.IdempotencyKey,
+			req.OutboxEventID, payloadStr, req.InvoiceID, req.JournalID, req.DebitLineID, req.CreditLineID, req.Operator,
+		).Scan(
+			&row.ItemID, &row.WarehouseID, &row.Quantity, &row.ReservedQuantity,
+			&row.SafetyStockThreshold, &row.CreatedAt, &row.CreatedBy, &row.UpdatedAt, &row.UpdatedBy,
+		)
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInsufficientStock
+		}
+		if isPGUniqueViolation(err) {
+			return nil, ErrDuplicateKey
+		}
+		return nil, err
+	}
+	return toDomainInventory(row), nil
+}
+
 // --- Items ---
 
 type pgItemRepo struct {
@@ -502,6 +590,46 @@ type pgOrderRepo struct {
 	router *pgRouter
 }
 
+func buildMultiItemOutboxCTE(order *Order, ik pgtype.Text, items []*OrderItem, outbox *OutboxEvent) (string, []any) {
+	var b strings.Builder
+	args := make([]any, 0, 7+len(items)*6+9)
+	args = append(args, order.ID, order.CustomerID, order.TotalAmount, order.Status, ik, order.CreatedBy, order.UpdatedBy)
+
+	b.WriteString(`
+		WITH ins_order AS (
+			INSERT INTO orders (id, customer_id, total_amount, status, idempotency_key, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			RETURNING created_at, updated_at
+		), ins_items AS (
+			INSERT INTO order_items (id, order_id, item_id, quantity, unit_price, created_by, updated_by)
+			VALUES `)
+
+	paramIdx := 8
+	for i, it := range items {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, "($%d, $1, $%d, $%d, $%d, $%d, $%d)",
+			paramIdx, paramIdx+1, paramIdx+2, paramIdx+3, paramIdx+4, paramIdx+5)
+		args = append(args, it.ID, it.ItemID, it.Quantity, it.UnitPrice, it.CreatedBy, it.UpdatedBy)
+		paramIdx += 6
+	}
+
+	fmt.Fprintf(&b, `
+			RETURNING created_at, updated_at
+		), ins_outbox AS (
+			INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, status, retry_count, created_by, updated_by)
+			VALUES ($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)
+			RETURNING created_at, updated_at
+		)
+		SELECT o.created_at, o.updated_at, i.created_at, i.updated_at, e.created_at, e.updated_at
+		FROM ins_order o, ins_items i, ins_outbox e
+		LIMIT 1`,
+		paramIdx, paramIdx+1, paramIdx+2, paramIdx+3, paramIdx+4, paramIdx+5, paramIdx+6, paramIdx+7, paramIdx+8)
+	args = append(args, outbox.ID, outbox.AggregateType, outbox.AggregateID, outbox.EventType, outbox.Payload, outbox.Status, outbox.RetryCount, outbox.CreatedBy, outbox.UpdatedBy)
+	return b.String(), args
+}
+
 func (r *pgOrderRepo) Create(ctx context.Context, order *Order, items []*OrderItem) error {
 	return r.CreateWithOutbox(ctx, order, items, nil)
 }
@@ -512,7 +640,7 @@ func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items 
 		ik = pgtype.Text{String: order.IdempotencyKey, Valid: true}
 	}
 
-	// Fast-path: collapse Order + single OrderItem + OutboxEvent into a 1-roundtrip atomic CTE.
+	// Fast-path 1: collapse Order + single OrderItem + OutboxEvent into a 1-roundtrip atomic CTE.
 	if len(items) == 1 && outbox != nil {
 		it := items[0]
 		const cteSQL = `
@@ -533,11 +661,13 @@ func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items 
 			FROM ins_order o, ins_item i, ins_outbox e
 		`
 		var oCreated, oUpdated, iCreated, iUpdated, eCreated, eUpdated pgtype.Timestamptz
-		err := r.router.masterDB().QueryRow(ctx, cteSQL,
-			order.ID, order.CustomerID, order.TotalAmount, order.Status, ik, order.CreatedBy, order.UpdatedBy,
-			it.ID, it.ItemID, it.Quantity, it.UnitPrice, it.CreatedBy, it.UpdatedBy,
-			outbox.ID, outbox.AggregateType, outbox.AggregateID, outbox.EventType, outbox.Payload, outbox.Status, outbox.RetryCount, outbox.CreatedBy, outbox.UpdatedBy,
-		).Scan(&oCreated, &oUpdated, &iCreated, &iUpdated, &eCreated, &eUpdated)
+		err := r.router.retryOnConflict(ctx, func() error {
+			return r.router.masterDB().QueryRow(ctx, cteSQL,
+				order.ID, order.CustomerID, order.TotalAmount, order.Status, ik, order.CreatedBy, order.UpdatedBy,
+				it.ID, it.ItemID, it.Quantity, it.UnitPrice, it.CreatedBy, it.UpdatedBy,
+				outbox.ID, outbox.AggregateType, outbox.AggregateID, outbox.EventType, outbox.Payload, outbox.Status, outbox.RetryCount, outbox.CreatedBy, outbox.UpdatedBy,
+			).Scan(&oCreated, &oUpdated, &iCreated, &iUpdated, &eCreated, &eUpdated)
+		})
 		if err != nil {
 			if isPGUniqueViolation(err) {
 				return ErrDuplicateKey
@@ -549,6 +679,33 @@ func (r *pgOrderRepo) CreateWithOutbox(ctx context.Context, order *Order, items 
 		it.OrderID = order.ID
 		it.CreatedAt = iCreated.Time
 		it.UpdatedAt = iUpdated.Time
+		outbox.CreatedAt = eCreated.Time
+		outbox.UpdatedAt = eUpdated.Time
+		return nil
+	}
+
+	// Fast-path 2: collapse Order + multi-item VALUES + OutboxEvent into a 1-roundtrip atomic CTE.
+	if len(items) > 1 && outbox != nil {
+		multiCteSQL, args := buildMultiItemOutboxCTE(order, ik, items, outbox)
+		var oCreated, oUpdated, iCreated, iUpdated, eCreated, eUpdated pgtype.Timestamptz
+		err := r.router.retryOnConflict(ctx, func() error {
+			return r.router.masterDB().QueryRow(ctx, multiCteSQL, args...).Scan(
+				&oCreated, &oUpdated, &iCreated, &iUpdated, &eCreated, &eUpdated,
+			)
+		})
+		if err != nil {
+			if isPGUniqueViolation(err) {
+				return ErrDuplicateKey
+			}
+			return err
+		}
+		order.CreatedAt = oCreated.Time
+		order.UpdatedAt = oUpdated.Time
+		for _, it := range items {
+			it.OrderID = order.ID
+			it.CreatedAt = iCreated.Time
+			it.UpdatedAt = iUpdated.Time
+		}
 		outbox.CreatedAt = eCreated.Time
 		outbox.UpdatedAt = eUpdated.Time
 		return nil

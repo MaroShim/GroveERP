@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	mssql "github.com/microsoft/go-mssqldb"
 )
 
@@ -179,5 +180,81 @@ func TestRetryOnPGConflict(t *testing.T) {
 	})
 	if !errors.Is(err, ErrInsufficientStock) || nonRetryable != 1 {
 		t.Fatalf("expected immediate stop on non-retryable error, got err=%v attempts=%d", err, nonRetryable)
+	}
+}
+
+func TestAtomicOrderExecutorInterfaceCompliance(t *testing.T) {
+	var _ AtomicOrderExecutor = (*postgresRegistry)(nil)
+	var _ AtomicOrderExecutor = (*tdsRegistry)(nil)
+}
+
+func TestPrepareAtomicOrderRequest(t *testing.T) {
+	invalid := []AtomicOrderRequest{
+		{Quantity: 0, UnitPrice: 100, TotalAmount: 100},
+		{Quantity: 1, UnitPrice: 0, TotalAmount: 100},
+		{Quantity: 1, UnitPrice: 100, TotalAmount: 0},
+	}
+	for i, tc := range invalid {
+		if _, _, err := prepareAtomicOrderRequest(tc); !errors.Is(err, ErrInvalidJournal) {
+			t.Fatalf("case %d: expected ErrInvalidJournal, got %v", i, err)
+		}
+	}
+
+	whID, payload, err := prepareAtomicOrderRequest(AtomicOrderRequest{
+		OrderID:     "ord_123",
+		Quantity:    2,
+		UnitPrice:   500,
+		TotalAmount: 1000,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if whID != "wh_default" {
+		t.Fatalf("expected default warehouse wh_default, got %q", whID)
+	}
+	if payload != `{"order_id":"ord_123"}` {
+		t.Fatalf("expected default json payload, got %q", payload)
+	}
+}
+
+func TestBuildMultiItemOutboxCTE(t *testing.T) {
+	order := &Order{ID: "ord_1", CustomerID: "cust_1", TotalAmount: 14500, Status: "CONFIRMED", CreatedBy: "u1", UpdatedBy: "u1"}
+	items := []*OrderItem{
+		{ID: "oi_1", ItemID: "item_a", Quantity: 2, UnitPrice: 1000, CreatedBy: "u1", UpdatedBy: "u1"},
+		{ID: "oi_2", ItemID: "item_b", Quantity: 5, UnitPrice: 2500, CreatedBy: "u2", UpdatedBy: "u3"},
+	}
+	outbox := &OutboxEvent{ID: "evt_1", AggregateType: "order", AggregateID: "ord_1", EventType: "order.created", Payload: []byte("{}"), Status: "PENDING", CreatedBy: "u1", UpdatedBy: "u1"}
+
+	sqlText, args := buildMultiItemOutboxCTE(order, pgtype.Text{String: "idem_1", Valid: true}, items, outbox)
+	if len(args) != 7+len(items)*6+9 {
+		t.Fatalf("expected %d args, got %d", 7+len(items)*6+9, len(args))
+	}
+	for _, token := range []string{"($8, $1, $9, $10, $11, $12, $13),($14, $1, $15, $16, $17, $18, $19)", "VALUES ($20, $21, $22, $23, $24, $25, $26, $27, $28)"} {
+		if !strings.Contains(sqlText, token) {
+			t.Fatalf("expected multi-item CTE SQL to contain %q, got:\n%s", token, sqlText)
+		}
+	}
+}
+
+func TestLionSQLSPCreateOrderAtomicInvariants(t *testing.T) {
+	raw, err := fs.ReadFile(lionsqlSPFS, "migrations/lionsql_sp/001_core_procedures.sql")
+	if err != nil {
+		t.Fatalf("failed to read core procedures: %v", err)
+	}
+	sqlText := string(raw)
+	idx := strings.Index(sqlText, "CREATE OR ALTER PROCEDURE sp_CreateOrderAtomic")
+	if idx < 0 {
+		t.Fatal("sp_CreateOrderAtomic not found")
+	}
+	spBody := sqlText[idx:]
+	for _, token := range []string{"BEGIN TRANSACTION;", "COMMIT TRANSACTION;", "ROLLBACK TRANSACTION;", "THROW 50001"} {
+		if !strings.Contains(spBody, token) {
+			t.Fatalf("sp_CreateOrderAtomic missing required transaction/rollback token %q", token)
+		}
+	}
+	insPos := strings.Index(spBody, "INSERT INTO journal_lines")
+	updPos := strings.Index(spBody, "UPDATE inventories")
+	if insPos < 0 || updPos < 0 || updPos < insPos {
+		t.Fatalf("expected UPDATE inventories after INSERT INTO journal_lines to minimize hot-row lock window (ins=%d, upd=%d)", insPos, updPos)
 	}
 }

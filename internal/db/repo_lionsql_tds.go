@@ -232,46 +232,24 @@ func (u *tdsUOW) Execute(ctx context.Context, fn func(tx Tx) error) error {
 	})
 }
 
-// AtomicOrderTDSRequest encapsulates all parameters for single-roundtrip E2E order execution
-// via LionSQL sp_CreateOrderAtomic (stock reservation + order + outbox + invoice + double-entry journal).
-type AtomicOrderTDSRequest struct {
-	ItemID         string
-	Quantity       int32
-	WarehouseID    string
-	InvTxID        string
-	OrderID        string
-	OrderItemID    string
-	CustomerID     string
-	UnitPrice      int64
-	TotalAmount    int64
-	IdempotencyKey string
-	OutboxEventID  string
-	OutboxPayload  []byte
-	InvoiceID      string
-	JournalID      string
-	DebitLineID    string
-	CreditLineID   string
-	Operator       string
+// AtomicOrderTDSRequest is a backwards-compatible alias for AtomicOrderRequest.
+type AtomicOrderTDSRequest = AtomicOrderRequest
+
+// CreateOrderAtomic implements AtomicOrderExecutor via LionSQL sp_CreateOrderAtomic.
+func (r *tdsRegistry) CreateOrderAtomic(ctx context.Context, req AtomicOrderRequest) (*Inventory, error) {
+	return r.CreateOrderAtomicTDS(ctx, req)
 }
 
 // CreateOrderAtomicTDS executes the full E2E order lifecycle in a single TDS RPC roundtrip
 // with automatic backoff retry on 1205 concurrent update conflicts.
 func (r *tdsRegistry) CreateOrderAtomicTDS(ctx context.Context, req AtomicOrderTDSRequest) (*Inventory, error) {
-	if req.Quantity <= 0 || req.TotalAmount <= 0 || req.UnitPrice <= 0 {
-		return nil, ErrInvalidJournal
-	}
-	whID := req.WarehouseID
-	if whID == "" {
-		whID = "wh_default"
-	}
-	payloadStr := string(req.OutboxPayload)
-	if payloadStr == "" {
-		b, _ := sonic.Marshal(map[string]any{"order_id": req.OrderID})
-		payloadStr = string(b)
+	whID, payloadStr, err := prepareAtomicOrderRequest(req)
+	if err != nil {
+		return nil, err
 	}
 
 	var inv Inventory
-	err := retryOnTDSConflict(ctx, 5, func() error {
+	err = retryOnTDSConflict(ctx, 5, func() error {
 		qErr := r.db.QueryRowContext(ctx, "sp_CreateOrderAtomic",
 			sql.Named("item_id", req.ItemID),
 			sql.Named("qty", req.Quantity),

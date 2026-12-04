@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -38,6 +39,50 @@ type UnitOfWork interface {
 // UnitOfWorkProvider is optionally implemented by RepositoryRegistry to expose UnitOfWork.
 type UnitOfWorkProvider interface {
 	UnitOfWork() UnitOfWork
+}
+
+// AtomicOrderRequest encapsulates all parameters for single-roundtrip E2E order execution
+// (stock reservation + inventory tx + order + order item + outbox + invoice + double-entry journal).
+type AtomicOrderRequest struct {
+	ItemID         string
+	Quantity       int32
+	WarehouseID    string
+	InvTxID        string
+	OrderID        string
+	OrderItemID    string
+	CustomerID     string
+	UnitPrice      int64
+	TotalAmount    int64
+	IdempotencyKey string
+	OutboxEventID  string
+	OutboxPayload  []byte
+	InvoiceID      string
+	JournalID      string
+	DebitLineID    string
+	CreditLineID   string
+	Operator       string
+}
+
+// AtomicOrderExecutor is optionally implemented by RepositoryRegistry (PostgreSQL/PGWire CTE & LionSQL TDS SP)
+// to execute the full E2E order lifecycle in a single database roundtrip.
+type AtomicOrderExecutor interface {
+	CreateOrderAtomic(ctx context.Context, req AtomicOrderRequest) (*Inventory, error)
+}
+
+// prepareAtomicOrderRequest validates invariants and normalizes defaults for atomic E2E order execution.
+func prepareAtomicOrderRequest(req AtomicOrderRequest) (whID, payloadStr string, err error) {
+	if req.Quantity <= 0 || req.TotalAmount <= 0 || req.UnitPrice <= 0 {
+		return "", "", ErrInvalidJournal
+	}
+	whID = req.WarehouseID
+	if whID == "" {
+		whID = "wh_default"
+	}
+	payloadStr = string(req.OutboxPayload)
+	if payloadStr == "" {
+		payloadStr = fmt.Sprintf("{\"order_id\":%q}", req.OrderID)
+	}
+	return whID, payloadStr, nil
 }
 
 // retryOnConflict executes fn and retries on transient serialization/deadlock conflicts
