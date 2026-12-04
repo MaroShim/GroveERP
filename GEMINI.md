@@ -109,6 +109,12 @@ Zero Node.js/Webpack build tools. Pure HTML5 + Go `html/template` + `htmx` parti
 8. **Leak-Free Resource Hygiene & 256 Connection Pool**: Default `pgxpool` / MariaDB max connections set to `256` (`max_connections=512`), paired with multi-row batch queries (`ANY($1)`) and context-cancellable lock loops.
 9. **Native Gzip Compression**: Hertz `common/compress` with 1KB threshold (`MinLength: 1024`) and pre-compressed asset exclusion (79.6% WAN bandwidth reduction).
 
+#### Content Expansion Guardrails (`v0.2.0` / `v0.3.0`)
+- Route all new accounting postings through [`PostingEngine`](internal/db/posting_engine.go) with [`ExecutionScope`](internal/db/scope.go) and [`Governance`](internal/db/governance.go) (Period Lock, SoD, WORM balancing, Audit).
+- Keep low-frequency batch workloads (Period Close, Depreciation, Consolidation, MRP) out of the real-time order/inventory hot path.
+- Cache metadata checks (period locks, FX rates, tax rates, RBAC) in Rueidis L1 CSC (`~100ns`); offload heavy audit JSON diffs and rollups via Outbox.
+- Use set-based 1-roundtrip queries (`VALUES (...)` / `ANY($1)`) for multi-item/Lot/BOM paths instead of `N+1` loops, and re-verify throughput on Phase completion (`TestLiveRealisticERP3WayCompare` / `TestLive3WayCompare`).
+
 ---
 
 ## 3. Explicit Spec-Out Decisions (Engine Simplicity & Radical KISS)
@@ -202,5 +208,7 @@ Consult these persistent handover documents before modifying code:
 - [`notes/GROVE_V1_TARGET_STATE.ko.md`](notes/GROVE_V1_TARGET_STATE.ko.md): v1.0 target architecture and metrics.
 - [`notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md): Self-contained module specification.
 - [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md): 5-phase clean-room ERP domain module implementation plan.
+- [`notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md`](notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md): 20-step enterprise corpus test expansion (`v0.2.0`/`v0.3.0`) and performance-preserving guardrails.
+- [`doc/DB_BENCHMARK_GUIDE.ko.md`](doc/DB_BENCHMARK_GUIDE.ko.md): Native PostgreSQL 16 vs LionSQL PGWire/TDS DB-layer benchmarks and regression guide.
 - [`TODO.md`](TODO.md): Active operational engineering task backlog.
 - [`ROADMAP.md`](ROADMAP.md): Strategic release roadmap and milestone gates.

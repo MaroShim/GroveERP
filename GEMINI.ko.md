@@ -115,6 +115,12 @@ GroveERP는 Bytedance CloudWeGo 스택(Hertz, Kitex, Netpoll, Sonic)과 HashiCor
 8. **256 DB 커넥션 풀 및 리소스 누수 방지**: 기본 DB 커넥션 풀을 `256`(컨테이너 `max_connections=512`)으로 표준화하고, Outbox 일괄 쿼리(`ANY($1)`) 및 Context 취소 연동 락 대기를 강제합니다.
 9. **네이티브 HTTP 동적 Gzip 압축**: Hertz 내장 `common/compress` 기반 1KB(`MinLength: 1024`) 임계치 필터링 및 사전 압축 미디어 배제 (HTML/JSON 79.6% 대역폭 절감).
 
+#### 컨텐츠 확장 시 성능 보존 규율 (`v0.2.0` / `v0.3.0`)
+- 모든 신규 회계 기표는 [`PostingEngine`](internal/db/posting_engine.go) + [`ExecutionScope`](internal/db/scope.go) + [`Governance`](internal/db/governance.go)(기간 잠금, SoD, WORM 대차 검증, 감사 로그)를 경유합니다.
+- 월마감·감가상각·연결 상계·MRP 등 저빈도 배치 연산은 실시간 주문·재고 핫패스에서 분리합니다.
+- 기간 잠금·환율·세율·RBAC 조회는 `Rueidis L1 CSC (~100ns)`로 처리하고, 무거운 감사 JSON diff 적재 및 집계는 Outbox 비동기로 분리합니다.
+- 다건 품목·Lot·BOM은 `N+1` 루프 대신 `VALUES (...)`/`ANY($1)` 1-roundtrip 집합 쿼리를 사용하며, Phase 완료 시 `TestLiveRealisticERP3WayCompare` / `TestLive3WayCompare`로 성능 회귀를 점검합니다.
+
 ---
 
 ## 3. Explicit Spec-Out Decisions (엔진 단순성 & Radical KISS)
@@ -254,5 +260,7 @@ grove/
 - [`notes/GROVE_V1_TARGET_STATE.ko.md`](notes/GROVE_V1_TARGET_STATE.ko.md): v1.0 완성 시점 기대 결과 및 플랫폼 위상.
 - [`notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md): 자급자족 모듈 생명주기 및 경계 분리 설계.
 - [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md): 5단계 ERP 도메인 모듈 클린룸 재구현 계획.
+- [`notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md`](notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md): 20단계 엔터프라이즈 코퍼스 확충 계획(`v0.2.0`/`v0.3.0`) 및 성능 보존 가이드라인.
+- [`doc/DB_BENCHMARK_GUIDE.ko.md`](doc/DB_BENCHMARK_GUIDE.ko.md): Native PostgreSQL 16 vs LionSQL PGWire/TDS DB 계층 벤치마크 및 회귀 검증 가이드.
 - [`TODO.md`](TODO.md): 활성 엔지니어링 작업 대시보드.
 - [`ROADMAP.md`](ROADMAP.md): 상위 릴리스 및 마일스톤 게이트.
