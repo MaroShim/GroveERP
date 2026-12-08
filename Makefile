@@ -1,4 +1,4 @@
-.PHONY: help dev-up dev-down dev-status dev-logs dev-clean test tidy build migrate-pg migrate-mariadb sqlc-gen idl-gen run-monolith run-microservice
+.PHONY: help dev-up dev-down dev-status dev-logs dev-clean test test-hermetic verify tidy build migrate-pg migrate-mariadb sqlc-gen idl-gen run-monolith run-microservice
 
 COMPOSE_FILE := deploy/docker/docker-compose.yml
 
@@ -57,3 +57,6 @@ test: ## 단위 및 통합 테스트 실행
 
 test-hermetic: build ## 외부 Docker 인프라 없는 초고속 인메모리 E2E 회귀 테스트 실행
 	@./bin/grove test --hermetic
+
+verify: build test-hermetic test ## 빌드 + Hermetic E2E + 전체 레이스 테스트 일괄 검증
+	@echo "[verify] All Stage verification gates passed."
