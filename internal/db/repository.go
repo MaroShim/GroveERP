@@ -22,6 +22,7 @@ var (
 	ErrOverReturn             = errors.New("return quantity exceeds fulfilled or received quantity")
 	ErrMatchToleranceExceeded = errors.New("3-way matching tolerance exceeded: billed quantity or amount exceeds goods receipt")
 	ErrBudgetExceeded         = errors.New("budget exceeded: requested amount exceeds remaining department budget")
+	ErrCapacityExceeded       = errors.New("work center daily capacity exceeded")
 )
 
 // ValidateJournalEntry enforces the fundamental double-entry balancing laws (WORM invariants):
@@ -237,6 +238,18 @@ type ApprovalRepository interface {
 type AuditLogRepository interface {
 	AuditSink
 	ListAuditLogs(ctx context.Context, entityType, entityID string) ([]AuditRecord, error)
+}
+
+// EnterpriseOpsRepository manages Phase 6 CRP Work Centers, WBS/POC, QMS, and Subscriptions (Scenarios 22-25).
+type EnterpriseOpsRepository interface {
+	UpsertWorkCenter(ctx context.Context, wc *WorkCenter) error
+	ScheduleWorkCenter(ctx context.Context, code, scheduleDate string, mins int32, actor string) (*WorkCenter, error)
+	CreateWBSProject(ctx context.Context, p *WBSProject) error
+	RecordWBSCostAndRevenue(ctx context.Context, id string, costDelta, revDelta int64, actor string) (*WBSProject, error)
+	CreateQualityInspection(ctx context.Context, qi *QualityInspection) error
+	CompleteQualityInspection(ctx context.Context, id, status, disposition, journalID, actor string) (*QualityInspection, error)
+	CreateSubscription(ctx context.Context, sub *SubscriptionContract) error
+	RecognizeSubscriptionMonth(ctx context.Context, id, actor string) (*SubscriptionContract, int64, error)
 }
 
 // OrderCursorRepository provides O(1) ULID keyset pagination for large order tables.

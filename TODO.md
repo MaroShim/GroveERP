@@ -323,3 +323,8 @@
 - [x] Phase 3 (Scenario 11 ~ 13, 18): 다단계 BOM/MRP, 작업지시/WIP 원가 대체, 고정자산 감가상각, Lot/FEFO 추적
 - [x] Phase 4 (Scenario 14 ~ 16): 다중 통화 환평가, 다법인 내부거래 상계 제거, 부서/계정별 예산 통제
 - [x] Phase 5 (Scenario 17, 19, 20): 다단계 전자결재, 직무분리(SoD)/전수 감사 로그, htmx 업무 화면/API 패리티
+
+### [ ] `v0.4.0` Stage 3: 엔터프라이즈 운영·대외 연동·고가용성 확장 (Scenario 21 ~ 30)
+- [x] Phase 6 (Scenario 21 ~ 25): 표준원가/PPV, 공정 라우팅(CRP), 프로젝트(WBS/POC), 품질검사(QMS), 구독 이연수익
+- [ ] Phase 7 (Scenario 26 ~ 27): 은행 자동 대사, 전자세금계산서(ASP)/부가세 전자신고
+- [ ] Phase 8 (Scenario 28 ~ 30): 개인정보 암호화/마스킹, 100만 행 파티셔닝(PG/LionSQL 방언 분리), HA/Chaos 무손실 검증
