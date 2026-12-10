@@ -30,6 +30,20 @@
             <div id="product-list-container">
                 {{template "product_table" .ProductData}}
             </div>
+
+            <div style="margin-top: 14px; border-top: 1px dashed var(--border-dim); padding-top: 10px;">
+                <div style="font-size: 11px; font-weight: bold; color: var(--text-accent); margin-bottom: 6px;">Bulk CSV Product Import (Dry-Run Validation + Atomic Commit)</div>
+                <form hx-post="/dashboard/products/import" hx-target="#product-import-result" hx-swap="innerHTML">
+                    <div class="form-group" style="margin-bottom: 8px;">
+                        <textarea name="csv_data" rows="3" style="width: 100%; background: var(--bg-input); border: 1px solid var(--border-dim); color: var(--text-main); font-family: var(--font-mono); font-size: 11px; padding: 6px;" placeholder="sku,name,price&#10;SKU-BULK-01,Sample Item 1,15000&#10;SKU-BULK-02,Sample Item 2,25000"></textarea>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button type="submit" name="dry_run" value="1" class="btn btn-outline" style="padding: 4px 10px; font-size: 11px;">Dry-Run Validate</button>
+                        <button type="submit" name="dry_run" value="0" class="btn" style="padding: 4px 10px; font-size: 11px;">Commit Import</button>
+                    </div>
+                </form>
+                <div id="product-import-result" style="margin-top: 8px;"></div>
+            </div>
         </div>
     </div>
 

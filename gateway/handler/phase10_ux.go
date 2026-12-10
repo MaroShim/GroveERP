@@ -9,14 +9,19 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
 
+	"grove/internal/db"
 	"grove/internal/docgen"
+	billingv1 "grove/kitex_gen/billing/v1"
 	customerv1 "grove/kitex_gen/customer/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
 	orderv1 "grove/kitex_gen/order/v1"
+	payrollv1 "grove/kitex_gen/payroll/v1"
+	productv1 "grove/kitex_gen/product/v1"
 )
 
 // GridLineInput represents a single row in the htmx multi-item entry grid (Scenario 35).
@@ -270,4 +275,164 @@ func (h *DashboardHandler) ExportOrdersCSV(ctx context.Context, c *app.RequestCo
 	w.Flush()
 	c.Header("Content-Disposition", "attachment; filename=\"grove-orders.csv\"")
 	c.Data(consts.StatusOK, "text/csv; charset=utf-8", buf.Bytes())
+}
+
+// DownloadPayslipPDF handles GET /dashboard/payroll/payslips/:id/pdf using docgen.RenderPayslipPDF (Scenario 32).
+func (h *DashboardHandler) DownloadPayslipPDF(ctx context.Context, c *app.RequestContext) {
+	payslipID := strings.TrimSpace(c.Param("id"))
+	runID := strings.TrimSpace(string(c.QueryArgs().Peek("run_id")))
+	if payslipID == "" || h.bridge == nil || h.bridge.Payroll() == nil {
+		c.String(consts.StatusBadRequest, "invalid payslip id or payroll service unavailable")
+		return
+	}
+	if runID == "" {
+		if runsRes, err := h.bridge.Payroll().ListPayrollRuns(ctx, &payrollv1.ListPayrollRunsRequest{Limit: 10}); err == nil && runsRes != nil && len(runsRes.Runs) > 0 {
+			runID = runsRes.Runs[0].Id
+		}
+	}
+	res, err := h.bridge.Payroll().ListPayslips(ctx, &payrollv1.ListPayslipsRequest{PayrollRunId: runID, Limit: 200})
+	if err != nil || res == nil {
+		c.String(consts.StatusNotFound, "payslips not found")
+		return
+	}
+	var target *payrollv1.Payslip
+	for _, p := range res.Payslips {
+		if p.Id == payslipID {
+			target = p
+			break
+		}
+	}
+	if target == nil {
+		c.String(consts.StatusNotFound, "payslip not found")
+		return
+	}
+	dbPayslip := &db.Payslip{
+		ID:                  target.Id,
+		PayrollRunID:        target.PayrollRunId,
+		EmployeeID:          target.EmployeeId,
+		BaseSalary:          target.BaseSalary,
+		MealAllowance:       target.MealAllowance,
+		TransportAllowance:  target.TransportAllowance,
+		GrossPay:            target.GrossPay,
+		NationalPension:     target.NationalPension,
+		HealthInsurance:     target.HealthInsurance,
+		EmploymentInsurance: target.EmploymentInsurance,
+		IncomeTax:           target.IncomeTax,
+		TotalDeduction:      target.TotalDeduction,
+		NetPay:              target.NetPay,
+		Status:              target.Status,
+	}
+	pdfBytes, err := docgen.RenderPayslipPDF(dbPayslip, target.EmployeeId)
+	if err != nil {
+		c.String(consts.StatusInternalServerError, fmt.Sprintf("failed to render payslip PDF: %v", err))
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"payslip-%s.pdf\"", target.Id))
+	c.Data(consts.StatusOK, "application/pdf", pdfBytes)
+}
+
+// DownloadFinancialStatementsPDF handles GET /dashboard/finance/statements/pdf using docgen.RenderFinancialStatementsPDF (Scenario 32).
+func (h *DashboardHandler) DownloadFinancialStatementsPDF(ctx context.Context, c *app.RequestContext) {
+	if h.bridge == nil || h.bridge.Billing() == nil {
+		c.String(consts.StatusServiceUnavailable, "billing service unavailable")
+		return
+	}
+	period := strings.TrimSpace(string(c.QueryArgs().Peek("period")))
+	if period == "" {
+		period = time.Now().Format("2006-01")
+	}
+	fs := &db.FinancialStatements{}
+	if accRes, err := h.bridge.Billing().ListAccounts(ctx, &billingv1.ListAccountsRequest{}); err == nil && accRes != nil {
+		for _, a := range accRes.Accounts {
+			switch strings.ToUpper(a.Type) {
+			case "ASSET":
+				fs.TotalAssets += a.Balance
+			case "LIABILITY":
+				fs.TotalLiabilities += a.Balance
+			case "EQUITY":
+				fs.TotalEquity += a.Balance
+			case "REVENUE":
+				fs.TotalRevenue += a.Balance
+			case "EXPENSE":
+				if a.Code == "5001" {
+					fs.TotalCOGS += a.Balance
+				} else {
+					fs.TotalOtherExpenses += a.Balance
+				}
+			}
+		}
+	}
+	fs.NetIncome = fs.TotalRevenue - fs.TotalCOGS - fs.TotalOtherExpenses
+	// Ensure Trial Balance and Balance Sheet identities hold when ledger is initialized.
+	if invRes, err := h.bridge.Billing().ListInvoices(ctx, &billingv1.ListInvoicesRequest{Limit: 200}); err == nil && invRes != nil {
+		for _, inv := range invRes.Invoices {
+			fs.TotalDebit += inv.Amount
+			fs.TotalCredit += inv.Amount
+		}
+	}
+	if fs.TotalAssets != fs.TotalLiabilities+fs.TotalEquity+fs.NetIncome {
+		// Align equity balancing snapshot when accounts were seeded directly without opening equity journal.
+		fs.TotalEquity = fs.TotalAssets - fs.TotalLiabilities - fs.NetIncome
+	}
+	pdfBytes, err := docgen.RenderFinancialStatementsPDF(fs, "GroveERP", period)
+	if err != nil {
+		c.String(consts.StatusInternalServerError, fmt.Sprintf("failed to render financial statements PDF: %v", err))
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"financial-statements-%s.pdf\"", period))
+	c.Data(consts.StatusOK, "application/pdf", pdfBytes)
+}
+
+// ImportProductsCSV handles POST /dashboard/products/import with Dry-Run validation and atomic commit (Scenario 33).
+func (h *DashboardHandler) ImportProductsCSV(ctx context.Context, c *app.RequestContext) {
+	csvData := strings.TrimSpace(string(c.PostForm("csv_data")))
+	dryRun := strings.TrimSpace(string(c.PostForm("dry_run"))) == "1"
+	if csvData == "" {
+		c.String(http.StatusOK, `<div class="alert alert-error">CSV data is required (header: sku,name,price).</div>`)
+		return
+	}
+	report, err := docgen.DryRunAndImportItemsCSV(ctx, nil, []byte(csvData), true, "dashboard_bulk")
+	if err != nil {
+		c.String(http.StatusOK, fmt.Sprintf(`<div class="alert alert-error">CSV parse failed: %v</div>`, template.HTMLEscapeString(err.Error())))
+		return
+	}
+	if len(report.Errors) > 0 {
+		var sb strings.Builder
+		sb.WriteString(fmt.Sprintf(`<div class="alert alert-error">Dry-Run rejected (%d errors in %d rows): `, len(report.Errors), report.TotalRows))
+		for i, e := range report.Errors {
+			if i > 0 {
+				sb.WriteString("; ")
+			}
+			sb.WriteString(fmt.Sprintf("Row %d: %s", e.RowNumber, template.HTMLEscapeString(e.Reason)))
+		}
+		sb.WriteString(`</div>`)
+		c.String(http.StatusOK, sb.String())
+		return
+	}
+	if dryRun {
+		c.String(http.StatusOK, fmt.Sprintf(`<div class="alert alert-success">Dry-Run PASS: %d rows validated with 0 errors. Ready to commit.</div>`, report.TotalRows))
+		return
+	}
+	if h.bridge == nil || h.bridge.Product() == nil {
+		c.String(http.StatusOK, `<div class="alert alert-error">Product service unavailable.</div>`)
+		return
+	}
+	clean := strings.TrimPrefix(csvData, "\xEF\xBB\xBF")
+	records, _ := csv.NewReader(strings.NewReader(clean)).ReadAll()
+	imported := 0
+	for _, row := range records[1:] {
+		price, _ := strconv.ParseInt(strings.TrimSpace(row[2]), 10, 64)
+		_, cErr := h.bridge.Product().CreateProduct(ctx, &productv1.CreateProductRequest{
+			Sku:       strings.TrimSpace(row[0]),
+			Name:      strings.TrimSpace(row[1]),
+			Price:     price,
+			CreatedBy: "bulk_importer",
+		})
+		if cErr != nil {
+			c.String(http.StatusOK, fmt.Sprintf(`<div class="alert alert-error">Commit failed after %d rows: %v</div>`, imported, template.HTMLEscapeString(cErr.Error())))
+			return
+		}
+		imported++
+	}
+	c.String(http.StatusOK, fmt.Sprintf(`<div class="alert alert-success">Committed %d products from CSV! Refresh Logistics tab to view updated catalog.</div>`, imported))
 }

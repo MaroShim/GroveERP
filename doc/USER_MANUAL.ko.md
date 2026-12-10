@@ -107,6 +107,9 @@ GroveERP는 단일 실행 파일(`bin/grove`)로 구동되는 Go 기반 고성�
   - **Total Orders**: 처리된 총 주문 건수
   - **B2B Customers**: 활성 B2B 거래처 수
   - **Dead Letter Queue**: 처리 실패 후 격리된 메시지 수 (0건이면 정상 녹색, 1건 이상이면 위험 적색 표시)
+- **`[KPI.02] Unified Order Search & Executive KPI`**:
+  - 주문/고객 ID 검색(`q`), 상태 필터(`PENDING`, `CONFIRMED`, `CANCELLED`)로 매칭 건수, 매출 합계, 안전재고 경보 수, 미수금 총액을 실시간 집계합니다.
+  - 상단 `[Export Orders CSV]` 버튼을 누르면 전체 주문 내역을 CSV 파일(`grove-orders.csv`)로 즉시 다운로드합니다.
 - **`[ARCH.02] Cloud-Native Stack Health`**:
   - Gateway(Hertz), RPC Mesh(Kitex), Database SSOT, Distributed Lock(Valkey + Rueidis), Event Bus(NATS JetStream) 구성 요약 확인.
 
@@ -134,6 +137,9 @@ B2B 고객사를 등록하고 외상 거래 한도(Credit Limit)와 결제 조�
   - `Product Name` (필수): 품목명 (예: `Pro Laptop 16`)
   - `Price (KRW)` (필수): 기준 단가 (원)
   - **`Catalog Item`** 버튼을 눌러 품목을 등록합니다.
+- **품목 CSV 일괄 업로드 (`Bulk CSV Product Import`)**:
+  - `sku,name,price` 헤더 형식의 CSV 데이터를 붙여넣고 **`Dry-Run Validate`**를 누르면 사전 검증 결과(오류 행 번호 및 사유)를 확인합니다.
+  - 오류가 0건일 때 **`Commit Import`**를 누르면 전체 품목이 일괄 등록됩니다.
 - **실시간 재고 현황 (`[INV.04] Live Multi-Warehouse Stock & Safety Thresholds`)**:
   - 5초마다 재고 목록이 자동 갱신됩니다.
   - 가용 재고가 안전재고(Safety Threshold) 이하로 내려가면 경보 상태가 표시됩니다.
@@ -168,8 +174,9 @@ B2B 고객사를 등록하고 외상 거래 한도(Credit Limit)와 결제 조�
    - `Description / Purpose` (필수): 지출 내역 및 사유
    - **`Submit Claim`**으로 경비를 청구한 뒤, 하단 목록에서 **`Approve`** 버튼을 누르면 차/대변 균형 검증 후 원장에 확정 기표됩니다.
 
-4. **`[ACC.05] Double-Entry Accounting Ledger` (복식부기 원장)**:
+4. **`[ACC.05] Double-Entry Accounting Ledger` (복식부기 원장 및 재무제표 PDF)**:
    - 5초마다 자동 갱신되며, 모든 주문/수금/지급/경비/구매입고/급여에서 발생한 차변(Dr)/대변(Cr) 전표 내역을 실시간으로 조회합니다.
+   - 헤더 우측의 **`[Financial Statements PDF]`** 버튼을 클릭하면 시산표·손익계산서·대차대조표 요약 PDF를 다운로드할 수 있습니다.
    - GroveERP 원장은 WORM(Write-Once-Read-Many) 원칙을 따르므로 기존 전표를 직접 수정/삭제하지 않고 취소 시 역분개(Reversal) 전표가 생성됩니다.
 
 ---
@@ -210,7 +217,9 @@ B2B 고객사를 등록하고 외상 거래 한도(Credit Limit)와 결제 조�
    - `Quantity` (필수): 주문 수량
    - `Unit Price` (필수): 단가
    - **`Dispatch Order`**를 클릭하면 여신 검증 -> 재고 예약/차감 -> 주문 생성 -> Outbox/NATS 이벤트 발행 -> 원장 기표가 순차적으로 실행됩니다.
-   - 하단 주문 목록에서 **`Cancel`** 버튼을 클릭하면 Saga 보상 트랜잭션이 동작해 예약/차감된 재고를 복구하고 회계 역분개 전표를 생성합니다.
+   - 하단 주문 목록에서 **`PDF`** 버튼을 누르면 해당 주문서 PDF(`order-<id>.pdf`)를 다운로드할 수 있고, **`Cancel`** 버튼을 클릭하면 Saga 보상 트랜잭션이 동작해 예약/차감된 재고를 복구하고 회계 역분개 전표를 생성합니다.
+- **`[ORD.04] Multi-Item Quote & Order Grid Calculator (VAT 10%)`**:
+  - `+ Add Row`로 여러 품목 행을 추가하고 수량·단가를 입력하면 공급가액, 부가가치세(10%), 합계 금액이 실시간 재계산됩니다.
 
 2. **`[DLQ.06] Dead Letter Queue & Smart Auto-Replay Safety Net`**:
    - NATS JetStream 소비자 처리 중 일시적 장애로 실패한 이벤트가 `GROVE_EVENTS_DLQ`에 격리됩니다(5초 자동 갱신).
@@ -256,8 +265,8 @@ B2B 고객사를 등록하고 외상 거래 한도(Credit Limit)와 결제 조�
    - 등록된 모든 임직원의 4대보험(국민연금, 건강보험, 장기요양, 고용보험) 및 소득세/지방소득세가 계산되어 급여 실행 건(Payroll Run)이 생성됩니다.
    - 목록에서 **`Approve`** 버튼을 클릭하면 급여 비용 및 예수금/미지급금 복식부기 전표가 회계 원장에 자동 기표됩니다.
 
-3. **`[PAYROLL.03] Payslip Statutory Deduction Breakdown`**:
-   - 배치 계산된 직원별 급여명세서와 4대보험 및 소득세 공제 상세 내역을 확인합니다.
+3. **`[PAYROLL.03] Payslip Statutory Deduction Breakdown` (명세서 및 PDF 출력)**:
+   - 배치 계산된 직원별 급여명세서와 4대보험 및 소득세 공제 상세 내역을 확인하며, 각 행의 **`PDF`** 버튼을 눌러 급여명세서 PDF를 출력할 수 있습니다.
 
 ---
 

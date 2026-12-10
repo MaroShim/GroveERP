@@ -122,11 +122,14 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		h.GET("/dashboard/customers", dashHandler.GetCustomers)
 		h.POST("/dashboard/customers", dashHandler.CreateCustomer)
 
-		// Dashboard Search, Grid, and Document Export
+		// Dashboard Search, Grid, and Document Export/Import
 		h.GET("/dashboard/search-kpi", dashHandler.SearchAndKPI)
 		h.POST("/dashboard/grid/recalculate", dashHandler.GridRecalculate)
 		h.GET("/dashboard/orders/export.csv", dashHandler.ExportOrdersCSV)
 		h.GET("/dashboard/orders/:id/pdf", dashHandler.DownloadOrderPDF)
+		h.GET("/dashboard/payroll/payslips/:id/pdf", dashHandler.DownloadPayslipPDF)
+		h.GET("/dashboard/finance/statements/pdf", dashHandler.DownloadFinancialStatementsPDF)
+		h.POST("/dashboard/products/import", dashHandler.ImportProductsCSV)
 
 		// Dashboard Views (htmx LNB partial swap)
 		h.GET("/dashboard/views/overview", dashHandler.GetViewOverview)

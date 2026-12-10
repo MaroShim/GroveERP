@@ -134,7 +134,10 @@
     <div class="box-frame" style="grid-column: 1 / -1;">
         <div class="box-title">
             <span>[ACC.05] Double-Entry Accounting Ledger</span>
-            <span class="badge badge-success">Balanced Dr/Cr SSOT</span>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <a href="/dashboard/finance/statements/pdf" target="_blank" class="btn btn-outline" style="padding: 2px 8px; font-size: 11px; text-decoration: none;">[Financial Statements PDF]</a>
+                <span class="badge badge-success">Balanced Dr/Cr SSOT</span>
+            </div>
         </div>
         <div class="box-body" hx-get="/dashboard/ledger" hx-trigger="every 5s" hx-target="#ledger-table-wrapper" hx-swap="outerHTML">
             <div id="ledger-list-container">

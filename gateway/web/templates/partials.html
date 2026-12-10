@@ -932,6 +932,7 @@
                 <th>Total Deduction</th>
                 <th>Net Pay (실지급액)</th>
                 <th>Status</th>
+                <th>Print</th>
             </tr>
         </thead>
         <tbody>
@@ -946,10 +947,11 @@
                 <td style="font-family: monospace; color: var(--text-warn);">{{.TotalDeduction}} KRW</td>
                 <td style="font-family: monospace; font-weight: bold; color: var(--text-success);">{{.NetPay}} KRW</td>
                 <td><span class="badge badge-success">{{.Status}}</span></td>
+                <td><a href="/dashboard/payroll/payslips/{{.Id}}/pdf?run_id={{.PayrollRunId}}" target="_blank" class="btn btn-outline" style="padding: 2px 8px; font-size: 10px; text-decoration: none;">PDF</a></td>
             </tr>
             {{else}}
             <tr>
-                <td colspan="9" style="text-align: center; color: var(--text-dim); padding: 16px;">
+                <td colspan="10" style="text-align: center; color: var(--text-dim); padding: 16px;">
                     No payslips generated for this period yet.
                 </td>
             </tr>

@@ -205,6 +205,7 @@ grove events dlq purge          # Clean all DLQ records
 
 Comprehensive architecture specifications, standards, and playbooks are available in the `doc/` directory:
 
+- [End-User Dashboard Manual (Korean)](doc/USER_MANUAL.ko.md): Step-by-step web dashboard guide for daily ERP operations, PDF/CSV exports, and Day-1 setup.
 - [ADR (Architecture Decision Records)](doc/ADR.md): 15 structural decision records.
 - [System Architecture Specification](doc/ARCHITECTURE.md): Deep-dive topology, 5-step order backbone, and component design.
 - [Multi-call Binary Pattern](doc/MULTI_CALL_BINARY_PATTERN.md): Single binary deployment architecture vs legacy multiple binary fragmentation.

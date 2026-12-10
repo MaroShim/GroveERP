@@ -297,7 +297,7 @@
 - [x] 최종 사용자 매뉴얼([`doc/USER_MANUAL.ko.md`](doc/USER_MANUAL.ko.md)) 작성 완료
 
 ### [ ] 7.2 Phase B: 실사용 검증(Dogfooding) 및 현업형 UI/UX 다듬기 — **[단기 1순위]**
-- [ ] 웹 UI 8개 LNB 탭 실사용 전수 점검 (`v0.2.0~v0.5.0` 신규 기능 노출, 검색/필터/페이지네이션, 빈 상태 및 에러 안내)
+- [x] 웹 UI 8개 LNB 탭 실사용 전수 점검 및 `docgen`/UX 기능 연결 (`SearchAndKPI`, `GridRecalculate`, 주문/급여명세서/재무제표 PDF 출력, 주문 CSV 내보내기, 품목 CSV Dry-Run 일괄 업로드)
 - [ ] 고밀도 입력 화면(다중 행 전표 입력, 재고 실사 등)용 경량 JS(`Alpine.js` 등 `//go:embed`) 부분 도입으로 키보드 내비게이션·즉시 합계 검증 지원
 - [ ] 기초 세팅부터 월말 마감까지 브라우저 E2E 시뮬레이션 완주 및 `v0.5.0` 공개 릴리스(`README.md` 매뉴얼/데모 링크) 정비
 
