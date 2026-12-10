@@ -122,6 +122,7 @@ GroveERP는 Bytedance CloudWeGo 스택(Hertz, Kitex, Netpoll, Sonic)과 HashiCor
 - 다건 품목·Lot·BOM은 `N+1` 루프 대신 `VALUES (...)`/`ANY($1)` 1-roundtrip 집합 쿼리를 사용하며, Phase 완료 시 `TestLiveRealisticERP3WayCompare` / `TestLive3WayCompare`로 성능 회귀를 점검합니다.
 - 모든 `v0.2.0`/`v0.3.0` 시나리오마다 예외·경계값·금지 전이를 포함한 독립 단위 테스트(Unit Test)와 PostgreSQL/MariaDB 마이그레이션 패리티·`-race` 회귀 테스트(Regression Test)를 필수 동반합니다(정상 경로만 테스트 금지).
 - **`[INVARIANT:LionSQLCompatibility]` LionSQL 호환성 필수**: 모든 신규 기능, DDL 마이그레이션, SQL 쿼리 및 Writable CTE는 반드시 LionSQL(PGWire/TDS)과 100% 호환되어야 하며, `ShadowRegistry` / `TestLiveShadowParityPG16VsLionSQL` 패리티 검증(`total mismatches = 0`)을 통과해야 합니다 (다중 배열 `UNNEST` 대신 다중 행 `VALUES` 사용, `UPDATE ... RETURNING` 내 `COALESCE` 배제 등).
+- **얇은 트랜잭션 실행기 경계 (Writable CTE / T-SQL SP)**: 기간 잠금, SoD, 세금·원가·환율 계산, 대차 검증(`PostingEngine` / `Governance`) 등 도메인 판단과 비즈니스 규칙의 SSOT는 Go 서비스 레이어에 단일 유지합니다. DB 측 1-roundtrip 실행기(PG/PGWire의 단일 Writable CTE, 고경합 LionSQL TDS 핫패스용 선택적 T-SQL SP)는 이미 계산된 페이로드의 원자적 조건 검증·다중 테이블 기록·Outbox 적재만 수행하는 **얇은 트랜잭션 실행기**로 제한해 로직 이중화를 방지합니다(저경합·조회 위주 경로는 PGWire 유지).
 
 ---
 
