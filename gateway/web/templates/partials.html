@@ -118,6 +118,7 @@
                 </td>
                 <td style="color: var(--text-dim); font-size: 11px;">Outbox Committed</td>
                 <td>
+                    <a href="/dashboard/orders/{{.Id}}/pdf" target="_blank" class="btn btn-outline" style="padding: 2px 8px; font-size: 11px; text-decoration: none; margin-right: 4px;">PDF</a>
                     {{if ne .Status "CANCELLED"}}
                         <button class="btn" style="padding: 2px 8px; font-size: 11px; background-color: var(--text-danger); border-color: var(--text-danger);"
                                 hx-post="/dashboard/orders/{{.Id}}/cancel"

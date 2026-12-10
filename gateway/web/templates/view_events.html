@@ -71,5 +71,62 @@
             </div>
         </div>
     </div>
+
+    <!-- Multi-Item Order Grid Calculator (Scenario 35) -->
+    <div class="box-frame" style="grid-column: 1 / -1;">
+        <div class="box-title">
+            <span>[ORD.04] Multi-Item Quote &amp; Order Grid Calculator (VAT 10%)</span>
+            <span class="badge badge-accent">htmx OOB Recalc</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/grid/recalculate" hx-target="#grid-rows" hx-swap="outerHTML" hx-trigger="submit, change">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 10px;">
+                    <div id="grid-summary" style="display: flex; gap: 16px; font-size: 12px; color: var(--text-highlight);">
+                        <span>Supply: 0</span>
+                        <span>VAT(10%): 0</span>
+                        <span>Total: 0</span>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button type="button" class="btn btn-outline" style="padding: 4px 10px; font-size: 11px;" onclick="addGroveGridRow()">+ Add Row</button>
+                        <button type="submit" class="btn" style="padding: 4px 10px; font-size: 11px;">Recalculate</button>
+                    </div>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Item ID / SKU</th>
+                            <th>Quantity</th>
+                            <th>Unit Price (KRW)</th>
+                            <th>Line Total</th>
+                            <th>Validation</th>
+                        </tr>
+                    </thead>
+                    <tbody id="grid-rows">
+                        <tr data-row="0">
+                            <td><input name="item_id[]" value="ITEM-101" placeholder="SKU or Item ID" /></td>
+                            <td><input name="qty[]" type="number" value="1" min="1" /></td>
+                            <td><input name="unit_price[]" type="number" value="50000" min="0" /></td>
+                            <td class="line-total">50000</td>
+                            <td></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </form>
+        </div>
+    </div>
 </div>
+<script>
+function addGroveGridRow() {
+    var tbody = document.getElementById('grid-rows');
+    if (!tbody) return;
+    var idx = tbody.querySelectorAll('tr').length;
+    var tr = document.createElement('tr');
+    tr.setAttribute('data-row', String(idx));
+    tr.innerHTML = '<td><input name="item_id[]" placeholder="SKU or Item ID" /></td>' +
+        '<td><input name="qty[]" type="number" value="1" min="1" /></td>' +
+        '<td><input name="unit_price[]" type="number" value="0" min="0" /></td>' +
+        '<td class="line-total">0</td><td></td>';
+    tbody.appendChild(tr);
+}
+</script>
 {{end}}

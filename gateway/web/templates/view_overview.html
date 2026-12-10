@@ -66,5 +66,41 @@
             </div>
         </div>
     </div>
+
+    <!-- Unified Search, Status Filter & Executive KPI + CSV Export -->
+    <div class="box-frame" style="grid-column: 1 / -1;">
+        <div class="box-title">
+            <span>[KPI.02] Unified Order Search &amp; Executive KPI</span>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <a href="/dashboard/orders/export.csv" class="btn btn-outline" style="padding: 2px 8px; font-size: 11px; text-decoration: none;">[Export Orders CSV]</a>
+                <span class="badge badge-accent">Live Search</span>
+            </div>
+        </div>
+        <div class="box-body">
+            <form hx-get="/dashboard/search-kpi" hx-target="#search-kpi-result" hx-swap="innerHTML" hx-trigger="submit, change, keyup delay:300ms from:#kpi-search-q" style="margin-bottom: 12px;">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 2;">
+                        <label for="kpi-search-q">Search Order / Customer ID</label>
+                        <input type="text" id="kpi-search-q" name="q" placeholder="e.g. ord_ or cust_">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="kpi-search-status">Order Status</label>
+                        <select id="kpi-search-status" name="status">
+                            <option value="">ALL STATUSES</option>
+                            <option value="PENDING">PENDING</option>
+                            <option value="CONFIRMED">CONFIRMED</option>
+                            <option value="CANCELLED">CANCELLED</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Filter KPI</button>
+                    </div>
+                </div>
+            </form>
+            <div id="search-kpi-result" hx-get="/dashboard/search-kpi" hx-trigger="load" hx-swap="innerHTML" style="font-size: 12px; color: var(--text-dim);">
+                Loading executive KPI summary...
+            </div>
+        </div>
+    </div>
 </div>
 {{end}}

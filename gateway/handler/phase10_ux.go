@@ -3,6 +3,8 @@ package handler
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
+	"fmt"
 	"html/template"
 	"net/http"
 	"strconv"
@@ -11,8 +13,10 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
 
+	"grove/internal/docgen"
 	customerv1 "grove/kitex_gen/customer/v1"
 	inventoryv1 "grove/kitex_gen/inventory/v1"
+	orderv1 "grove/kitex_gen/order/v1"
 )
 
 // GridLineInput represents a single row in the htmx multi-item entry grid (Scenario 35).
@@ -156,18 +160,22 @@ func (h *DashboardHandler) SearchAndKPI(ctx context.Context, c *app.RequestConte
 	}
 
 	var lowStock int
-	if invRes, err := h.bridge.Inventory().ListInventory(ctx, &inventoryv1.ListInventoryRequest{Limit: 100}); err == nil && invRes != nil {
-		for _, inv := range invRes.Items {
-			if inv.AvailableQuantity <= inv.SafetyStockThreshold {
-				lowStock++
+	if h.bridge != nil && h.bridge.Inventory() != nil {
+		if invRes, err := h.bridge.Inventory().ListInventory(ctx, &inventoryv1.ListInventoryRequest{Limit: 100}); err == nil && invRes != nil {
+			for _, inv := range invRes.Items {
+				if inv.AvailableQuantity <= inv.SafetyStockThreshold {
+					lowStock++
+				}
 			}
 		}
 	}
 
 	var totalAR int64
-	if custRes, err := h.bridge.Customer().ListCustomers(ctx, &customerv1.ListCustomersRequest{Limit: 100}); err == nil && custRes != nil {
-		for _, cu := range custRes.Items {
-			totalAR += cu.OutstandingBalance
+	if h.bridge != nil && h.bridge.Customer() != nil {
+		if custRes, err := h.bridge.Customer().ListCustomers(ctx, &customerv1.ListCustomersRequest{Limit: 100}); err == nil && custRes != nil {
+			for _, cu := range custRes.Items {
+				totalAR += cu.OutstandingBalance
+			}
 		}
 	}
 
@@ -185,4 +193,81 @@ func (h *DashboardHandler) SearchAndKPI(ctx context.Context, c *app.RequestConte
 		return
 	}
 	c.Data(http.StatusOK, "text/html; charset=utf-8", out.Bytes())
+}
+
+// DownloadOrderPDF handles GET /dashboard/orders/:id/pdf using docgen.RenderTradeDocumentPDF (Scenario 31).
+func (h *DashboardHandler) DownloadOrderPDF(ctx context.Context, c *app.RequestContext) {
+	orderID := strings.TrimSpace(c.Param("id"))
+	if orderID == "" || h.bridge == nil || h.bridge.Order() == nil {
+		c.String(consts.StatusBadRequest, "invalid order id or order service unavailable")
+		return
+	}
+	res, err := h.bridge.Order().GetOrder(ctx, &orderv1.GetOrderRequest{Id: orderID})
+	if err != nil || res == nil || res.Order == nil {
+		c.String(consts.StatusNotFound, "order not found")
+		return
+	}
+	ord := res.Order
+	lines := make([]docgen.TradeDocLine, 0, len(ord.Items))
+	var supply int64
+	for _, it := range ord.Items {
+		amt := int64(it.Quantity) * it.UnitPrice
+		supply += amt
+		lines = append(lines, docgen.TradeDocLine{
+			ItemName:  it.ItemId,
+			Quantity:  it.Quantity,
+			UnitPrice: it.UnitPrice,
+			Amount:    amt,
+		})
+	}
+	if len(lines) == 0 {
+		lines = append(lines, docgen.TradeDocLine{
+			ItemName:  "Order Summary",
+			Quantity:  1,
+			UnitPrice: ord.TotalAmount,
+			Amount:    ord.TotalAmount,
+		})
+		supply = ord.TotalAmount
+	}
+	tax := supply / 10
+	pdfBytes, err := docgen.RenderTradeDocumentPDF(docgen.TradeDocument{
+		DocType:      "ORDER",
+		DocNumber:    ord.Id,
+		IssueDate:    ord.CreatedAt,
+		SupplierName: "GroveERP",
+		SupplierBNO:  "000-00-00000",
+		BuyerName:    ord.CustomerId,
+		BuyerBNO:     "-",
+		StampLabel:   "OFFICIAL",
+		Lines:        lines,
+		SupplyAmount: supply,
+		TaxAmount:    tax,
+		TotalAmount:  supply + tax,
+	})
+	if err != nil {
+		c.String(consts.StatusInternalServerError, fmt.Sprintf("failed to render PDF: %v", err))
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"order-%s.pdf\"", ord.Id))
+	c.Data(consts.StatusOK, "application/pdf", pdfBytes)
+}
+
+// ExportOrdersCSV handles GET /dashboard/orders/export.csv to download orders as CSV (Scenario 34).
+func (h *DashboardHandler) ExportOrdersCSV(ctx context.Context, c *app.RequestContext) {
+	orders := h.fetchOrders(ctx)
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"id", "customer_id", "status", "total_amount", "created_at"})
+	for _, o := range orders {
+		_ = w.Write([]string{
+			o.Id,
+			o.CustomerId,
+			o.Status,
+			strconv.FormatInt(o.TotalAmount, 10),
+			o.CreatedAt,
+		})
+	}
+	w.Flush()
+	c.Header("Content-Disposition", "attachment; filename=\"grove-orders.csv\"")
+	c.Data(consts.StatusOK, "text/csv; charset=utf-8", buf.Bytes())
 }
