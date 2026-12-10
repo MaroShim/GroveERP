@@ -225,6 +225,38 @@ func handleRunCli(args []string) {
 	}
 }
 
+const defaultShadowLionSQLDSN = "postgres://postgres:1234567890@localhost:5433/grove_db?sslmode=disable"
+
+func resolveShadowConfig(primaryDriver string) (*db.RepositoryConfig, db.ShadowMode) {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("GROVE_SHADOW_ENABLED")), "false") {
+		return nil, db.ShadowModeSync
+	}
+	shadowDSN := strings.TrimSpace(os.Getenv("GROVE_SHADOW_DSN"))
+	if strings.EqualFold(shadowDSN, "off") || strings.EqualFold(shadowDSN, "none") {
+		return nil, db.ShadowModeSync
+	}
+	shadowDriver := strings.TrimSpace(os.Getenv("GROVE_SHADOW_DRIVER"))
+	if shadowDriver == "" {
+		shadowDriver = db.DriverLionSQL
+	}
+	if shadowDSN == "" {
+		// Default to local LionSQL PGWire when running Postgres primary.
+		if strings.EqualFold(strings.TrimSpace(primaryDriver), db.DriverPostgres) {
+			shadowDSN = defaultShadowLionSQLDSN
+		} else {
+			return nil, db.ShadowModeSync
+		}
+	}
+	mode := db.ShadowModeSync
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("GROVE_SHADOW_MODE")), "async") {
+		mode = db.ShadowModeAsync
+	}
+	return &db.RepositoryConfig{
+		Driver:    shadowDriver,
+		MasterDSN: shadowDSN,
+	}, mode
+}
+
 func initRepository(ctx context.Context, driver, dsn string) (db.RepositoryRegistry, error) {
 	replicaDSNsStr := os.Getenv("READ_REPLICA_DSNS")
 	if replicaDSNsStr == "" {
@@ -239,12 +271,17 @@ func initRepository(ctx context.Context, driver, dsn string) (db.RepositoryRegis
 			}
 		}
 	}
-	return db.NewRepositoryWithConfig(ctx, db.RepositoryConfig{
+	primaryCfg := db.RepositoryConfig{
 		Driver:          driver,
 		MasterDSN:       dsn,
 		ReadReplicaDSNs: replicas,
 		TDSDSN:          strings.TrimSpace(os.Getenv("LIONSQL_TDS_DSN")),
-	})
+	}
+	shadowCfg, shadowMode := resolveShadowConfig(driver)
+	if shadowCfg == nil {
+		return db.NewRepositoryWithConfig(ctx, primaryCfg)
+	}
+	return db.NewRepositoryWithShadow(ctx, primaryCfg, shadowCfg, db.WithShadowMode(shadowMode))
 }
 
 func runMonolith(ctx context.Context, driver, dsn, natsURL, port, consulURL, serviceHost string, enableConsul bool) {
