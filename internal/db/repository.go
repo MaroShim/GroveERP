@@ -176,6 +176,32 @@ type ReportingRepository interface {
 	GetTrialBalance(ctx context.Context) ([]*TrialBalanceRow, error)
 }
 
+// ManufacturingRepository manages multi-level BOMs and Work Orders (Scenarios 11 & 12).
+type ManufacturingRepository interface {
+	CreateBOM(ctx context.Context, bom *BOMHeader, lines []*BOMLine) error
+	GetActiveBOMByProduct(ctx context.Context, productItemID string) (*BOMHeader, error)
+	CreateWorkOrder(ctx context.Context, wo *WorkOrder) error
+	GetWorkOrder(ctx context.Context, id string) (*WorkOrder, error)
+	AddWorkOrderWIP(ctx context.Context, woID string, costDelta int64, actor string) (*WorkOrder, error)
+	CompleteWorkOrder(ctx context.Context, woID string, completedQty int32, actor string) (*WorkOrder, error)
+}
+
+// FixedAssetRepository manages fixed asset capitalization, depreciation, and disposal (Scenario 13).
+type FixedAssetRepository interface {
+	CreateFixedAsset(ctx context.Context, asset *FixedAsset) error
+	GetFixedAsset(ctx context.Context, id string) (*FixedAsset, error)
+	ApplyDepreciation(ctx context.Context, id string, deprAmount int64, actor string) (*FixedAsset, error)
+	DisposeFixedAsset(ctx context.Context, id string, actor string) (*FixedAsset, error)
+}
+
+// LotTraceabilityRepository manages FEFO lot allocation and recall trace queries (Scenario 18).
+type LotTraceabilityRepository interface {
+	CreateLot(ctx context.Context, lot *InventoryLot) error
+	AllocateLotsFEFO(ctx context.Context, itemID, orderID, customerID string, qty int32, actor string) ([]*LotAllocation, error)
+	TraceLotRecall(ctx context.Context, itemID, lotNumber string) ([]*LotAllocation, error)
+	ListLotsByItem(ctx context.Context, itemID string) ([]*InventoryLot, error)
+}
+
 // OrderCursorRepository provides O(1) ULID keyset pagination for large order tables.
 type OrderCursorRepository interface {
 	ListByCursor(ctx context.Context, cursorID string, limit int32) ([]*Order, error)
