@@ -258,73 +258,64 @@ func (h *DashboardHandler) getLang(c *app.RequestContext) string {
 }
 
 func (h *DashboardHandler) collectFullViewData(ctx context.Context, tab string, lang string) DashboardFullViewData {
-	status := h.collectStatus(ctx)
-	products := h.fetchProducts(ctx)
-	orders := h.fetchOrders(ctx)
-	inventory := h.fetchInventory(ctx)
-	ledger := h.fetchLedger(ctx)
-	customers := h.fetchCustomers(ctx)
-	dlqRecords, dlqCount := h.fetchDLQRecords(ctx)
-	accounts, claims := h.fetchFinance(ctx)
-	departments, employees, attendances := h.fetchHRM(ctx)
-	vendors, poOrders := h.fetchProcurement(ctx)
-	structures, runs, payslips := h.fetchPayroll(ctx)
-	notifs := h.notify.ListRecent(20)
-	user := middleware.GetCurrentUser(ctx)
+	return h.collectTabViewData(ctx, tab, lang, true)
+}
 
+func (h *DashboardHandler) collectTabViewData(ctx context.Context, tab string, lang string, includeAll bool) DashboardFullViewData {
 	if lang == "" {
 		lang = "ko"
 	}
-
-	return DashboardFullViewData{
+	data := DashboardFullViewData{
 		Mode:      strings.ToUpper(h.bridge.Mode()),
 		ActiveTab: tab,
 		Lang:      lang,
-		Status:    status,
-		ProductData: ProductTableViewData{
-			Products: products,
-		},
-		OrderData: OrderTableViewData{
-			Orders: orders,
-		},
-		InventoryData: InventoryTableViewData{
-			Items: inventory,
-		},
-		LedgerData: LedgerTableViewData{
-			Entries: ledger,
-		},
-		CustomerData: CustomerTableViewData{
-			Customers: customers,
-		},
-		DLQData: DLQTableViewData{
-			Records: dlqRecords,
-		},
-		DLQBadge: DLQBadgeViewData{
-			Count: dlqCount,
-		},
-		FinanceData: FinanceTableViewData{
-			Accounts: accounts,
-			Claims:   claims,
-		},
-		HRMData: HRMTableViewData{
-			Departments: departments,
-			Employees:   employees,
-			Attendances: attendances,
-		},
-		ProcurementData: ProcurementTableViewData{
-			Vendors: vendors,
-			Orders:  poOrders,
-		},
-		PayrollData: PayrollTableViewData{
-			Structures: structures,
-			Runs:       runs,
-			Payslips:   payslips,
-		},
-		NotificationData: NotificationTableViewData{
-			Notifications: notifs,
-		},
-		User: user,
+		Status:    h.collectStatus(ctx),
+		User:      middleware.GetCurrentUser(ctx),
 	}
+
+	if includeAll || tab == "overview" || tab == "" {
+		data.ProductData = ProductTableViewData{Products: h.fetchProducts(ctx)}
+		data.OrderData = OrderTableViewData{Orders: h.fetchOrders(ctx)}
+		data.InventoryData = InventoryTableViewData{Items: h.fetchInventory(ctx)}
+		data.LedgerData = LedgerTableViewData{Entries: h.fetchLedger(ctx)}
+	}
+	if includeAll || tab == "crm" {
+		data.CustomerData = CustomerTableViewData{Customers: h.fetchCustomers(ctx)}
+	}
+	if includeAll || tab == "logistics" {
+		if len(data.ProductData.Products) == 0 {
+			data.ProductData = ProductTableViewData{Products: h.fetchProducts(ctx)}
+		}
+		if len(data.InventoryData.Items) == 0 {
+			data.InventoryData = InventoryTableViewData{Items: h.fetchInventory(ctx)}
+		}
+	}
+	if includeAll || tab == "finance" {
+		if len(data.LedgerData.Entries) == 0 {
+			data.LedgerData = LedgerTableViewData{Entries: h.fetchLedger(ctx)}
+		}
+		accounts, claims := h.fetchFinance(ctx)
+		data.FinanceData = FinanceTableViewData{Accounts: accounts, Claims: claims}
+	}
+	if includeAll || tab == "hrm" {
+		departments, employees, attendances := h.fetchHRM(ctx)
+		data.HRMData = HRMTableViewData{Departments: departments, Employees: employees, Attendances: attendances}
+	}
+	if includeAll || tab == "events" {
+		dlqRecords, dlqCount := h.fetchDLQRecords(ctx)
+		data.DLQData = DLQTableViewData{Records: dlqRecords}
+		data.DLQBadge = DLQBadgeViewData{Count: dlqCount}
+		data.NotificationData = NotificationTableViewData{Notifications: h.notify.ListRecent(20)}
+	}
+	if includeAll || tab == "procurement" {
+		vendors, poOrders := h.fetchProcurement(ctx)
+		data.ProcurementData = ProcurementTableViewData{Vendors: vendors, Orders: poOrders}
+	}
+	if includeAll || tab == "payroll" {
+		structures, runs, payslips := h.fetchPayroll(ctx)
+		data.PayrollData = PayrollTableViewData{Structures: structures, Runs: runs, Payslips: payslips}
+	}
+	return data
 }
 
 // Index renders the full HTML dashboard shell and initial panels.
@@ -1090,42 +1081,42 @@ func (h *DashboardHandler) fetchFinance(ctx context.Context) ([]*billingv1.Accou
 // View Endpoints for htmx LNB partial swap
 
 func (h *DashboardHandler) GetViewOverview(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "overview", h.getLang(c))
+	data := h.collectTabViewData(ctx, "overview", h.getLang(c), false)
 	_ = web.Render(c, h.templates, "view_overview", data)
 }
 
 func (h *DashboardHandler) GetViewCRM(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "crm", h.getLang(c))
+	data := h.collectTabViewData(ctx, "crm", h.getLang(c), false)
 	_ = web.Render(c, h.templates, "view_crm", data)
 }
 
 func (h *DashboardHandler) GetViewLogistics(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "logistics", h.getLang(c))
+	data := h.collectTabViewData(ctx, "logistics", h.getLang(c), false)
 	_ = web.Render(c, h.templates, "view_logistics", data)
 }
 
 func (h *DashboardHandler) GetViewFinance(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "finance", h.getLang(c))
+	data := h.collectTabViewData(ctx, "finance", h.getLang(c), false)
 	_ = web.Render(c, h.templates, "view_finance", data)
 }
 
 func (h *DashboardHandler) GetViewHRM(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "hrm", h.getLang(c))
+	data := h.collectTabViewData(ctx, "hrm", h.getLang(c), false)
 	_ = web.Render(c, h.templates, "view_hrm", data)
 }
 
 func (h *DashboardHandler) GetViewEvents(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "events", h.getLang(c))
+	data := h.collectTabViewData(ctx, "events", h.getLang(c), false)
 	_ = web.Render(c, h.templates, "view_events", data)
 }
 
 func (h *DashboardHandler) GetViewProcurement(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "procurement", h.getLang(c))
+	data := h.collectTabViewData(ctx, "procurement", h.getLang(c), false)
 	_ = web.Render(c, h.templates, "view_procurement", data)
 }
 
 func (h *DashboardHandler) GetViewPayroll(ctx context.Context, c *app.RequestContext) {
-	data := h.collectFullViewData(ctx, "payroll", h.getLang(c))
+	data := h.collectTabViewData(ctx, "payroll", h.getLang(c), false)
 	_ = web.Render(c, h.templates, "view_payroll", data)
 }
 

@@ -32,6 +32,7 @@
             --btn-accent-bg: #007acc;
             --btn-accent-fg: #ffffff;
             --shadow-color: rgba(0, 0, 0, 0.7);
+            --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
             --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }
 
@@ -59,6 +60,7 @@
             --btn-accent-bg: #007acc;
             --btn-accent-fg: #ffffff;
             --shadow-color: rgba(0, 0, 0, 0.1);
+            --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
             --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }
 
@@ -72,11 +74,17 @@
             position: relative;
             background-color: var(--bg-canvas);
             color: var(--text-main);
-            font-family: var(--font-mono);
+            font-family: var(--font-sans);
+            font-variant-numeric: tabular-nums;
             font-size: 13px;
             line-height: 1.5;
             padding: 16px;
             min-height: 100vh;
+        }
+
+        code, pre, .mono, .num, td.num, .badge {
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
         }
 
         /* Ambient Pale Green Misty Forest (Grove) Background */
@@ -221,7 +229,8 @@
             background-color: var(--bg-input);
             border: 1px solid var(--border-dim);
             color: var(--text-main);
-            font-family: var(--font-mono);
+            font-family: var(--font-sans);
+            font-variant-numeric: tabular-nums;
             font-size: 12px;
             padding: 6px 8px;
             outline: none;
@@ -235,7 +244,7 @@
             background-color: var(--btn-bg);
             color: var(--btn-fg);
             border: 1px solid var(--btn-border);
-            font-family: var(--font-mono);
+            font-family: var(--font-sans);
             font-size: 12px;
             font-weight: 600;
             padding: 6px 14px;
