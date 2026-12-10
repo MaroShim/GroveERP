@@ -8,6 +8,7 @@
 > - [`notes/GROVE_DOMAIN_AND_UI_EXPANSION_PLAN.ko.md`](notes/GROVE_DOMAIN_AND_UI_EXPANSION_PLAN.ko.md) (실무 도메인 확장 및 UI/UX·모바일 PWA 전략)
 > - [`notes/GROVE_PRE_CORPUS_ARCHITECTURE_HARDENING_PLAN.ko.md`](notes/GROVE_PRE_CORPUS_ARCHITECTURE_HARDENING_PLAN.ko.md) (`v0.1.0` 아키텍처 바닥 정비 계획)
 > - [`notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md`](notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md) (20단계 엔터프라이즈 코퍼스 확충 계획: `v0.2.0` / `v0.3.0`)
+> - [`notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md`](notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md) (원점 재평가 및 전략적 개선 계획: Phase A~D)
 > - [`ROADMAP.md`](ROADMAP.md) (상위 전략 로드맵)
 >
 > **엔지니어링 원칙**: Radical KISS, Deletion-First, 100% Hermetic Test Pass (`grove test --hermetic` & `go test -race ./...`)
