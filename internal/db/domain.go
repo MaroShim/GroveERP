@@ -76,15 +76,16 @@ type Order struct {
 
 // OrderItem represents a line item in an order.
 type OrderItem struct {
-	ID        string    `json:"id"`
-	OrderID   string    `json:"order_id"`
-	ItemID    string    `json:"item_id"`
-	Quantity  int32     `json:"quantity"`
-	UnitPrice int64     `json:"unit_price"`
-	CreatedAt time.Time `json:"created_at"`
-	CreatedBy string    `json:"created_by"`
-	UpdatedAt time.Time `json:"updated_at"`
-	UpdatedBy string    `json:"updated_by"`
+	ID                string    `json:"id"`
+	OrderID           string    `json:"order_id"`
+	ItemID            string    `json:"item_id"`
+	Quantity          int32     `json:"quantity"`
+	FulfilledQuantity int32     `json:"fulfilled_quantity"`
+	UnitPrice         int64     `json:"unit_price"`
+	CreatedAt         time.Time `json:"created_at"`
+	CreatedBy         string    `json:"created_by"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	UpdatedBy         string    `json:"updated_by"`
 }
 
 // OutboxEvent represents a transactional outbox record for NATS JetStream delivery.
@@ -127,13 +128,53 @@ type InventoryTransaction struct {
 	UpdatedBy       string    `json:"updated_by"`
 }
 
-// Invoice represents a billing invoice record.
+// Invoice represents a billing invoice or credit note record.
 type Invoice struct {
+	ID              string    `json:"id"`
+	OrderID         string    `json:"order_id"`
+	IdempotencyKey  string    `json:"idempotency_key"`
+	Amount          int64     `json:"amount"`
+	PaidAmount      int64     `json:"paid_amount"`
+	InvoiceType     string    `json:"invoice_type"` // "STANDARD", "CREDIT_NOTE"
+	ParentInvoiceID string    `json:"parent_invoice_id,omitempty"`
+	Status          string    `json:"status"`
+	CreatedAt       time.Time `json:"created_at"`
+	CreatedBy       string    `json:"created_by"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	UpdatedBy       string    `json:"updated_by"`
+}
+
+// ReturnAuthorization represents an O2C RMA return and credit note link.
+type ReturnAuthorization struct {
 	ID             string    `json:"id"`
 	OrderID        string    `json:"order_id"`
-	IdempotencyKey string    `json:"idempotency_key"`
-	Amount         int64     `json:"amount"`
+	InvoiceID      string    `json:"invoice_id"`
+	CreditNoteID   string    `json:"credit_note_id"`
+	ItemID         string    `json:"item_id"`
+	Quantity       int32     `json:"quantity"`
+	RefundAmount   int64     `json:"refund_amount"`
+	Reason         string    `json:"reason"`
 	Status         string    `json:"status"`
+	JournalEntryID string    `json:"journal_entry_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	CreatedBy      string    `json:"created_by"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	UpdatedBy      string    `json:"updated_by"`
+}
+
+// VendorReturn represents a P2P vendor return and AP offset reversal.
+type VendorReturn struct {
+	ID             string    `json:"id"`
+	POID           string    `json:"po_id"`
+	GRID           string    `json:"gr_id"`
+	VendorID       string    `json:"vendor_id"`
+	ItemID         string    `json:"item_id"`
+	WarehouseID    string    `json:"warehouse_id"`
+	Quantity       int32     `json:"quantity"`
+	ReturnAmount   int64     `json:"return_amount"`
+	Reason         string    `json:"reason"`
+	Status         string    `json:"status"`
+	JournalEntryID string    `json:"journal_entry_id"`
 	CreatedAt      time.Time `json:"created_at"`
 	CreatedBy      string    `json:"created_by"`
 	UpdatedAt      time.Time `json:"updated_at"`

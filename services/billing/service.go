@@ -20,9 +20,10 @@ var (
 // Service implements BillingService for Kitex and gRPC.
 type Service struct {
 	billingv1.UnimplementedBillingServiceServer
-	repo         db.BillingRepository
-	financeRepo  db.FinanceRepository
-	customerRepo db.CustomerRepository
+	repo          db.BillingRepository
+	financeRepo   db.FinanceRepository
+	customerRepo  db.CustomerRepository
+	postingEngine *db.PostingEngine
 	mu           sync.RWMutex
 	invoices     map[string]*billingv1.Invoice
 	byIK         map[string]string            // IdempotencyKey -> invoice_id (fallback)
@@ -54,6 +55,13 @@ func WithFinanceRepo(repo db.FinanceRepository) ServiceOption {
 func WithCustomerRepo(repo db.CustomerRepository) ServiceOption {
 	return func(s *Service) {
 		s.customerRepo = repo
+	}
+}
+
+// WithPostingEngine binds a centralized PostingEngine for Period Lock, SoD, and Audit enforcement.
+func WithPostingEngine(pe *db.PostingEngine) ServiceOption {
+	return func(s *Service) {
+		s.postingEngine = pe
 	}
 }
 
@@ -568,6 +576,15 @@ func (s *Service) RecordPaymentReceipt(ctx context.Context, req *billingv1.Recor
 	rcptID := id.NewWithPrefix("rcpt_")
 	jeID := id.NewWithPrefix("je_")
 
+	// 0. Apply partial/full payment against Invoice if InvoiceId is specified
+	if req.InvoiceId != "" {
+		if ext, ok := s.repo.(db.InvoiceExtensionRepository); ok {
+			if _, err := ext.ApplyInvoicePayment(ctx, req.InvoiceId, req.Amount, op); err != nil {
+				return nil, fmt.Errorf("apply invoice payment: %w", err)
+			}
+		}
+	}
+
 	// 1. Double-Entry Journal Entry
 	// Debit: 1001 보통예금 (자산 증가)
 	// Credit: 1100 외상매출금 (자산 감소 / 매출채권 회수)
@@ -605,14 +622,8 @@ func (s *Service) RecordPaymentReceipt(ctx context.Context, req *billingv1.Recor
 		return nil, fmt.Errorf("journal balancing invariant failed: %w", err)
 	}
 
-	if s.repo != nil {
-		if err := s.repo.CreateJournal(ctx, journalEntry, journalLines); err != nil {
-			return nil, fmt.Errorf("failed to record receipt journal: %w", err)
-		}
-	} else {
-		s.mu.Lock()
-		s.journals[journalEntry.ID] = journalEntry
-		s.mu.Unlock()
+	if err := s.postJournal(ctx, journalEntry, journalLines, op); err != nil {
+		return nil, fmt.Errorf("failed to record receipt journal: %w", err)
 	}
 
 	// 2. Adjust COA balances if financeRepo present
@@ -654,6 +665,129 @@ func (s *Service) RecordPaymentReceipt(ctx context.Context, req *billingv1.Recor
 		Receipt:        toProtoReceiptFromDB(dbRcpt),
 		JournalEntryId: jeID,
 	}, nil
+}
+
+// postJournal routes journal persistence through PostingEngine when configured, falling back to repo/in-memory.
+func (s *Service) postJournal(ctx context.Context, entry *db.JournalEntry, lines []*db.JournalLine, actor string) error {
+	if s.postingEngine != nil {
+		return s.postingEngine.Post(ctx, db.PostingRequest{
+			ActorID: actor,
+			Entry:   entry,
+			Lines:   lines,
+		})
+	}
+	if err := db.ValidateJournalEntry(entry, lines); err != nil {
+		return err
+	}
+	if s.repo != nil {
+		return s.repo.CreateJournal(ctx, entry, lines)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	entry.CreatedAt = now
+	entry.UpdatedAt = now
+	copiedLines := make([]db.JournalLine, len(lines))
+	for i, l := range lines {
+		lCopy := *l
+		lCopy.CreatedAt = now
+		lCopy.UpdatedAt = now
+		copiedLines[i] = lCopy
+	}
+	entry.Lines = copiedLines
+	s.journals[entry.ID] = entry
+	return nil
+}
+
+// IssueCreditNote issues a negative Credit Note invoice, posts a WORM reversal journal (Dr. Sales / Cr. AR),
+// and reduces the customer's outstanding balance (Scenario 03: RMA & Credit Note).
+func (s *Service) IssueCreditNote(ctx context.Context, orderID, parentInvoiceID, customerID string, refundAmount int64, reason, operator string) (*db.Invoice, *db.JournalEntry, error) {
+	if orderID == "" || refundAmount <= 0 {
+		return nil, nil, errors.New("order_id and positive refund_amount are required")
+	}
+	if operator == "" {
+		operator = "billing_svc"
+	}
+
+	cnID := id.NewWithPrefix("cn_")
+	cn := &db.Invoice{
+		ID:              cnID,
+		OrderID:         orderID,
+		IdempotencyKey:  fmt.Sprintf("cn_%s_%s", orderID, cnID),
+		Amount:          -refundAmount,
+		PaidAmount:      0,
+		InvoiceType:     "CREDIT_NOTE",
+		ParentInvoiceID: parentInvoiceID,
+		Status:          "ISSUED",
+		CreatedBy:       operator,
+		UpdatedBy:       operator,
+	}
+	if s.repo != nil {
+		if err := s.repo.CreateInvoice(ctx, cn); err != nil {
+			return nil, nil, fmt.Errorf("create credit note: %w", err)
+		}
+	} else {
+		s.mu.Lock()
+		now := time.Now()
+		cn.CreatedAt = now
+		cn.UpdatedAt = now
+		s.invoices[cn.ID] = &billingv1.Invoice{
+			Id:        cn.ID,
+			OrderId:   cn.OrderID,
+			Amount:    cn.Amount,
+			Status:    cn.Status,
+			CreatedAt: now.Format(time.RFC3339),
+		}
+		s.mu.Unlock()
+	}
+
+	jeID := id.NewWithPrefix("je_")
+	desc := fmt.Sprintf("Credit Note %s for order %s", cnID, orderID)
+	if reason != "" {
+		desc += ": " + reason
+	}
+	entry := &db.JournalEntry{
+		ID:          jeID,
+		InvoiceID:   cnID,
+		Description: desc,
+		TotalAmount: refundAmount,
+		CreatedBy:   operator,
+		UpdatedBy:   operator,
+	}
+	lines := []*db.JournalLine{
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "4001",
+			AccountName:    "상품매출 (Sales Revenue Reversal)",
+			DebitAmount:    refundAmount,
+			CreditAmount:   0,
+			CreatedBy:      operator,
+			UpdatedBy:      operator,
+		},
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "1100",
+			AccountName:    "외상매출금 (Accounts Receivable)",
+			DebitAmount:    0,
+			CreditAmount:   refundAmount,
+			CreatedBy:      operator,
+			UpdatedBy:      operator,
+		},
+	}
+	if err := s.postJournal(ctx, entry, lines, operator); err != nil {
+		return nil, nil, fmt.Errorf("post credit note journal: %w", err)
+	}
+
+	if s.financeRepo != nil {
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, "4001", -refundAmount, operator)
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, "1100", -refundAmount, operator)
+	}
+	if s.customerRepo != nil && customerID != "" {
+		_, _ = s.customerRepo.AdjustBalance(ctx, customerID, -refundAmount, operator)
+	}
+	return cn, entry, nil
 }
 
 func (s *Service) RecordVendorPayment(ctx context.Context, req *billingv1.RecordVendorPaymentRequest) (*billingv1.RecordVendorPaymentResponse, error) {

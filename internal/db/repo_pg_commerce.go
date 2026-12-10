@@ -397,34 +397,53 @@ type pgBillingRepo struct {
 }
 
 func (r *pgBillingRepo) CreateInvoice(ctx context.Context, invoice *Invoice) error {
-	row, err := r.router.masterQueries.CreateInvoice(ctx, postgres.CreateInvoiceParams{
-		ID:             invoice.ID,
-		OrderID:        invoice.OrderID,
-		IdempotencyKey: invoice.IdempotencyKey,
-		Amount:         invoice.Amount,
-		Status:         invoice.Status,
-		CreatedBy:      invoice.CreatedBy,
-		UpdatedBy:      invoice.UpdatedBy,
-	})
+	invType := invoice.InvoiceType
+	if invType == "" {
+		invType = "STANDARD"
+	}
+	var createdAt, updatedAt pgtype.Timestamptz
+	err := r.router.masterPool.QueryRow(ctx,
+		`INSERT INTO invoices (id, order_id, idempotency_key, amount, paid_amount, invoice_type, parent_invoice_id, status, created_by, updated_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		 RETURNING id, order_id, idempotency_key, amount, paid_amount, invoice_type, parent_invoice_id, status, created_at, created_by, updated_at, updated_by`,
+		invoice.ID, invoice.OrderID, invoice.IdempotencyKey, invoice.Amount, invoice.PaidAmount,
+		invType, invoice.ParentInvoiceID, invoice.Status, invoice.CreatedBy, invoice.UpdatedBy,
+	).Scan(
+		&invoice.ID, &invoice.OrderID, &invoice.IdempotencyKey, &invoice.Amount, &invoice.PaidAmount,
+		&invoice.InvoiceType, &invoice.ParentInvoiceID, &invoice.Status,
+		&createdAt, &invoice.CreatedBy, &updatedAt, &invoice.UpdatedBy,
+	)
 	if err != nil {
 		if isPGUniqueViolation(err) {
 			return ErrDuplicateKey
 		}
 		return err
 	}
-	*invoice = *toDomainInvoice(row)
+	invoice.CreatedAt = createdAt.Time
+	invoice.UpdatedAt = updatedAt.Time
 	return nil
 }
 
 func (r *pgBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoice, error) {
-	row, err := r.router.readQueries().GetInvoice(ctx, id)
+	inv := &Invoice{}
+	var createdAt, updatedAt pgtype.Timestamptz
+	err := r.router.readPool().QueryRow(ctx,
+		`SELECT id, order_id, idempotency_key, amount, paid_amount, invoice_type, parent_invoice_id, status, created_at, created_by, updated_at, updated_by
+		 FROM invoices WHERE id = $1`, id,
+	).Scan(
+		&inv.ID, &inv.OrderID, &inv.IdempotencyKey, &inv.Amount, &inv.PaidAmount,
+		&inv.InvoiceType, &inv.ParentInvoiceID, &inv.Status,
+		&createdAt, &inv.CreatedBy, &updatedAt, &inv.UpdatedBy,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
-	return toDomainInvoice(row), nil
+	inv.CreatedAt = createdAt.Time
+	inv.UpdatedAt = updatedAt.Time
+	return inv, nil
 }
 
 func (r *pgBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error) {
@@ -774,4 +793,126 @@ func (r *pgBillingRepo) ListJournalEntriesByCursor(ctx context.Context, cursorID
 		res[i] = toDomainJournalEntry(row)
 	}
 	return res, nil
+}
+
+func (r *pgOrderRepo) FulfillOrderItem(ctx context.Context, orderID, itemID string, fulfillQty int32, updatedBy string) (*OrderItem, string, error) {
+	if fulfillQty <= 0 {
+		return nil, "", ErrInvalidFulfillmentQty
+	}
+	if updatedBy == "" {
+		updatedBy = "system"
+	}
+	item := &OrderItem{}
+	var createdAt, updatedAt pgtype.Timestamptz
+	err := r.router.masterPool.QueryRow(ctx,
+		`UPDATE order_items
+		 SET fulfilled_quantity = fulfilled_quantity + $3, updated_at = CURRENT_TIMESTAMP, updated_by = $4
+		 WHERE order_id = $1 AND item_id = $2 AND fulfilled_quantity + $3 <= quantity
+		 RETURNING id, order_id, item_id, quantity, fulfilled_quantity, unit_price, created_at, created_by, updated_at, updated_by`,
+		orderID, itemID, fulfillQty, updatedBy,
+	).Scan(&item.ID, &item.OrderID, &item.ItemID, &item.Quantity, &item.FulfilledQuantity, &item.UnitPrice,
+		&createdAt, &item.CreatedBy, &updatedAt, &item.UpdatedBy)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			var cnt int
+			_ = r.router.masterPool.QueryRow(ctx, `SELECT COUNT(*) FROM order_items WHERE order_id = $1 AND item_id = $2`, orderID, itemID).Scan(&cnt)
+			if cnt == 0 {
+				return nil, "", ErrNotFound
+			}
+			return nil, "", ErrOverFulfillment
+		}
+		return nil, "", err
+	}
+	item.CreatedAt = createdAt.Time
+	item.UpdatedAt = updatedAt.Time
+
+	var remaining int
+	if err := r.router.masterPool.QueryRow(ctx, `SELECT COUNT(*) FROM order_items WHERE order_id = $1 AND fulfilled_quantity < quantity`, orderID).Scan(&remaining); err != nil {
+		return nil, "", err
+	}
+	newStatus := "PARTIALLY_FULFILLED"
+	if remaining == 0 {
+		newStatus = "FULFILLED"
+	}
+	if _, err := r.router.masterPool.Exec(ctx, `UPDATE orders SET status = $2, updated_at = CURRENT_TIMESTAMP, updated_by = $3 WHERE id = $1`, orderID, newStatus, updatedBy); err != nil {
+		return nil, "", err
+	}
+	return item, newStatus, nil
+}
+
+func (r *pgOrderRepo) CreateReturnAuthorization(ctx context.Context, rma *ReturnAuthorization) error {
+	var createdAt, updatedAt pgtype.Timestamptz
+	err := r.router.masterPool.QueryRow(ctx,
+		`INSERT INTO return_authorizations (id, order_id, invoice_id, credit_note_id, item_id, quantity, refund_amount, reason, status, journal_entry_id, created_by, updated_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		 RETURNING created_at, updated_at`,
+		rma.ID, rma.OrderID, rma.InvoiceID, rma.CreditNoteID, rma.ItemID, rma.Quantity, rma.RefundAmount, rma.Reason, rma.Status, rma.JournalEntryID, rma.CreatedBy, rma.UpdatedBy,
+	).Scan(&createdAt, &updatedAt)
+	if err != nil {
+		return err
+	}
+	rma.CreatedAt = createdAt.Time
+	rma.UpdatedAt = updatedAt.Time
+	return nil
+}
+
+func (r *pgOrderRepo) ListReturnAuthorizations(ctx context.Context, orderID string) ([]*ReturnAuthorization, error) {
+	rows, err := r.router.readPool().Query(ctx,
+		`SELECT id, order_id, invoice_id, credit_note_id, item_id, quantity, refund_amount, reason, status, journal_entry_id, created_at, created_by, updated_at, updated_by
+		 FROM return_authorizations WHERE order_id = $1 ORDER BY created_at ASC`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var res []*ReturnAuthorization
+	for rows.Next() {
+		rma := &ReturnAuthorization{}
+		var createdAt, updatedAt pgtype.Timestamptz
+		if err := rows.Scan(&rma.ID, &rma.OrderID, &rma.InvoiceID, &rma.CreditNoteID, &rma.ItemID,
+			&rma.Quantity, &rma.RefundAmount, &rma.Reason, &rma.Status, &rma.JournalEntryID,
+			&createdAt, &rma.CreatedBy, &updatedAt, &rma.UpdatedBy); err != nil {
+			return nil, err
+		}
+		rma.CreatedAt = createdAt.Time
+		rma.UpdatedAt = updatedAt.Time
+		res = append(res, rma)
+	}
+	return res, rows.Err()
+}
+
+func (r *pgBillingRepo) ApplyInvoicePayment(ctx context.Context, invoiceID string, amount int64, updatedBy string) (*Invoice, error) {
+	if amount <= 0 {
+		return nil, errors.New("payment amount must be positive")
+	}
+	if updatedBy == "" {
+		updatedBy = "system"
+	}
+	inv := &Invoice{}
+	var createdAt, updatedAt pgtype.Timestamptz
+	err := r.router.masterPool.QueryRow(ctx,
+		`UPDATE invoices
+		 SET paid_amount = paid_amount + $2,
+		     status = CASE WHEN paid_amount + $2 >= amount THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
+		     updated_at = CURRENT_TIMESTAMP,
+		     updated_by = $3
+		 WHERE id = $1 AND paid_amount + $2 <= amount
+		 RETURNING id, order_id, idempotency_key, amount, paid_amount, invoice_type, parent_invoice_id, status, created_at, created_by, updated_at, updated_by`,
+		invoiceID, amount, updatedBy,
+	).Scan(&inv.ID, &inv.OrderID, &inv.IdempotencyKey, &inv.Amount, &inv.PaidAmount,
+		&inv.InvoiceType, &inv.ParentInvoiceID, &inv.Status,
+		&createdAt, &inv.CreatedBy, &updatedAt, &inv.UpdatedBy)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			var cnt int
+			_ = r.router.masterPool.QueryRow(ctx, `SELECT COUNT(*) FROM invoices WHERE id = $1`, invoiceID).Scan(&cnt)
+			if cnt == 0 {
+				return nil, ErrNotFound
+			}
+			return nil, ErrOverPayment
+		}
+		return nil, err
+	}
+	inv.CreatedAt = createdAt.Time
+	inv.UpdatedAt = updatedAt.Time
+	return inv, nil
 }

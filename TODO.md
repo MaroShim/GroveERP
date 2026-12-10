@@ -316,7 +316,7 @@
 - [x] `bytedance/sonic v1.15.5` 업그레이드 (Go 1.27 SIMD 폴백 해소), `00012` 대용량 인덱스, ULID 키셋 페이징(`List*ByCursor`) 및 회귀 테스트 보강
 
 ### [ ] `v0.2.0` Stage 1: SME 유통·물류·재무 완결 코어 (Scenario 01 ~ 10)
-- [ ] Phase 1 (Scenario 01 ~ 05): 분할 출고/백오더, 여신 차단/부분수금, 반품(RMA)+Credit Note, 3-Way Tolerance 차단, 매입 반품
+- [x] Phase 1 (Scenario 01 ~ 05): 분할 출고/백오더, 여신 차단/부분수금, 반품(RMA)+Credit Note, 3-Way Tolerance 차단, 매입 반품
 - [ ] Phase 2 (Scenario 06 ~ 10): 창고 이동/실사, 이동평균/FIFO COGS 기표, 월마감 잠금(`Period Close`), 시산표/재무제표 항등식, KR/US 세무 정합성
 
 ### [ ] `v0.3.0` Stage 2: 엔터프라이즈 풀 스위트 확장 (Scenario 11 ~ 20)

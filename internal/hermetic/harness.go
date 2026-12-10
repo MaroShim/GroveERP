@@ -72,12 +72,18 @@ func NewHarness() (*Harness, error) {
 		billing.WithFinanceRepo(mem.Finance()),
 		billing.WithCustomerRepo(mem.Customers()),
 	)
-	orderSvc := order.NewService(mem.Orders(), mem.Outbox())
+	orderSvc := order.NewService(mem.Orders(), mem.Outbox(),
+		order.WithInventory(invSvc),
+		order.WithBilling(billSvc),
+		order.WithCreditNoteIssuer(billSvc),
+	)
 	custSvc := customer.NewService(mem.Customers())
 	hrmSvc := hrm.NewService(mem.HRM())
 	procSvc := procurement.NewService(mem.Procurement(),
 		procurement.WithInventory(invSvc),
 		procurement.WithBilling(billSvc),
+		procurement.WithBillingRepo(mem.Billing()),
+		procurement.WithFinanceRepo(mem.Finance()),
 	)
 	paySvc := payroll.NewService(mem.Payroll(),
 		payroll.WithBillingRepo(mem.Billing()),

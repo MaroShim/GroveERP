@@ -586,6 +586,89 @@ func toDomainMariaOrderItem(oi mariadb.OrderItem) *OrderItem {
 	}
 }
 
+func (r *mariadbOrderRepo) FulfillOrderItem(ctx context.Context, orderID, itemID string, fulfillQty int32, updatedBy string) (*OrderItem, string, error) {
+	if fulfillQty <= 0 {
+		return nil, "", ErrInvalidFulfillmentQty
+	}
+	if updatedBy == "" {
+		updatedBy = "system"
+	}
+	res, err := r.router.masterDB.ExecContext(ctx,
+		`UPDATE order_items SET fulfilled_quantity = fulfilled_quantity + ?, updated_at = CURRENT_TIMESTAMP, updated_by = ?
+		 WHERE order_id = ? AND item_id = ? AND fulfilled_quantity + ? <= quantity`,
+		fulfillQty, updatedBy, orderID, itemID, fulfillQty,
+	)
+	if err != nil {
+		return nil, "", err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		var cnt int
+		_ = r.router.masterDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM order_items WHERE order_id = ? AND item_id = ?`, orderID, itemID).Scan(&cnt)
+		if cnt == 0 {
+			return nil, "", ErrNotFound
+		}
+		return nil, "", ErrOverFulfillment
+	}
+	item := &OrderItem{}
+	err = r.router.masterDB.QueryRowContext(ctx,
+		`SELECT id, order_id, item_id, quantity, fulfilled_quantity, unit_price, created_at, created_by, updated_at, updated_by
+		 FROM order_items WHERE order_id = ? AND item_id = ?`, orderID, itemID,
+	).Scan(&item.ID, &item.OrderID, &item.ItemID, &item.Quantity, &item.FulfilledQuantity, &item.UnitPrice,
+		&item.CreatedAt, &item.CreatedBy, &item.UpdatedAt, &item.UpdatedBy)
+	if err != nil {
+		return nil, "", err
+	}
+	var remaining int
+	if err := r.router.masterDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM order_items WHERE order_id = ? AND fulfilled_quantity < quantity`, orderID).Scan(&remaining); err != nil {
+		return nil, "", err
+	}
+	newStatus := "PARTIALLY_FULFILLED"
+	if remaining == 0 {
+		newStatus = "FULFILLED"
+	}
+	if _, err := r.router.masterDB.ExecContext(ctx, `UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP, updated_by = ? WHERE id = ?`, newStatus, updatedBy, orderID); err != nil {
+		return nil, "", err
+	}
+	return item, newStatus, nil
+}
+
+func (r *mariadbOrderRepo) CreateReturnAuthorization(ctx context.Context, rma *ReturnAuthorization) error {
+	now := time.Now()
+	_, err := r.router.masterDB.ExecContext(ctx,
+		`INSERT INTO return_authorizations (id, order_id, invoice_id, credit_note_id, item_id, quantity, refund_amount, reason, status, journal_entry_id, created_at, created_by, updated_at, updated_by)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		rma.ID, rma.OrderID, rma.InvoiceID, rma.CreditNoteID, rma.ItemID, rma.Quantity, rma.RefundAmount, rma.Reason, rma.Status, rma.JournalEntryID, now, rma.CreatedBy, now, rma.UpdatedBy,
+	)
+	if err != nil {
+		return err
+	}
+	rma.CreatedAt = now
+	rma.UpdatedAt = now
+	return nil
+}
+
+func (r *mariadbOrderRepo) ListReturnAuthorizations(ctx context.Context, orderID string) ([]*ReturnAuthorization, error) {
+	rows, err := r.router.readDB().QueryContext(ctx,
+		`SELECT id, order_id, invoice_id, credit_note_id, item_id, quantity, refund_amount, reason, status, journal_entry_id, created_at, created_by, updated_at, updated_by
+		 FROM return_authorizations WHERE order_id = ? ORDER BY created_at ASC`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var res []*ReturnAuthorization
+	for rows.Next() {
+		rma := &ReturnAuthorization{}
+		if err := rows.Scan(&rma.ID, &rma.OrderID, &rma.InvoiceID, &rma.CreditNoteID, &rma.ItemID,
+			&rma.Quantity, &rma.RefundAmount, &rma.Reason, &rma.Status, &rma.JournalEntryID,
+			&rma.CreatedAt, &rma.CreatedBy, &rma.UpdatedAt, &rma.UpdatedBy); err != nil {
+			return nil, err
+		}
+		res = append(res, rma)
+	}
+	return res, rows.Err()
+}
+
 // --- Outbox ---
 
 type mariadbOutboxRepo struct {
@@ -990,6 +1073,47 @@ func (r *mariadbBillingRepo) GetJournal(ctx context.Context, id string) (*Journa
 	}
 
 	return entry, nil
+}
+
+func (r *mariadbBillingRepo) ApplyInvoicePayment(ctx context.Context, invoiceID string, amount int64, updatedBy string) (*Invoice, error) {
+	if amount <= 0 {
+		return nil, errors.New("payment amount must be positive")
+	}
+	if updatedBy == "" {
+		updatedBy = "system"
+	}
+	res, err := r.router.masterDB.ExecContext(ctx,
+		`UPDATE invoices
+		 SET paid_amount = paid_amount + ?,
+		     status = CASE WHEN paid_amount + ? >= amount THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
+		     updated_at = CURRENT_TIMESTAMP,
+		     updated_by = ?
+		 WHERE id = ? AND paid_amount + ? <= amount`,
+		amount, amount, updatedBy, invoiceID, amount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		var cnt int
+		_ = r.router.masterDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM invoices WHERE id = ?`, invoiceID).Scan(&cnt)
+		if cnt == 0 {
+			return nil, ErrNotFound
+		}
+		return nil, ErrOverPayment
+	}
+	inv := &Invoice{}
+	err = r.router.masterDB.QueryRowContext(ctx,
+		`SELECT id, order_id, idempotency_key, amount, paid_amount, invoice_type, parent_invoice_id, status, created_at, created_by, updated_at, updated_by
+		 FROM invoices WHERE id = ?`, invoiceID,
+	).Scan(&inv.ID, &inv.OrderID, &inv.IdempotencyKey, &inv.Amount, &inv.PaidAmount,
+		&inv.InvoiceType, &inv.ParentInvoiceID, &inv.Status,
+		&inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy)
+	if err != nil {
+		return nil, err
+	}
+	return inv, nil
 }
 
 // --- Customers ---
@@ -2008,6 +2132,88 @@ func toDomainMariaGoodsReceipt(gr mariadb.GoodsReceipt) *GoodsReceipt {
 		ReceivedAt:     gr.ReceivedAt,
 		ReceivedBy:     gr.ReceivedBy,
 	}
+}
+
+func (r *mariadbProcurementRepo) ReceivePOItem(ctx context.Context, poID, itemID string, qty int32, updatedBy string) (*PurchaseOrderItem, string, error) {
+	if qty <= 0 {
+		return nil, "", ErrInvalidFulfillmentQty
+	}
+	if updatedBy == "" {
+		updatedBy = "system"
+	}
+	res, err := r.router.masterDB.ExecContext(ctx,
+		`UPDATE purchase_order_items SET received_quantity = received_quantity + ?
+		 WHERE po_id = ? AND item_id = ? AND received_quantity + ? <= quantity`,
+		qty, poID, itemID, qty,
+	)
+	if err != nil {
+		return nil, "", err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		var cnt int
+		_ = r.router.masterDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM purchase_order_items WHERE po_id = ? AND item_id = ?`, poID, itemID).Scan(&cnt)
+		if cnt == 0 {
+			return nil, "", ErrNotFound
+		}
+		return nil, "", ErrOverFulfillment
+	}
+	item := &PurchaseOrderItem{}
+	err = r.router.masterDB.QueryRowContext(ctx,
+		`SELECT id, po_id, item_id, quantity, received_quantity, unit_price, subtotal, created_at, created_by
+		 FROM purchase_order_items WHERE po_id = ? AND item_id = ?`, poID, itemID,
+	).Scan(&item.ID, &item.POID, &item.ItemID, &item.Quantity, &item.ReceivedQuantity, &item.UnitPrice, &item.Subtotal, &item.CreatedAt, &item.CreatedBy)
+	if err != nil {
+		return nil, "", err
+	}
+	var remaining int
+	if err := r.router.masterDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM purchase_order_items WHERE po_id = ? AND received_quantity < quantity`, poID).Scan(&remaining); err != nil {
+		return nil, "", err
+	}
+	newStatus := "PARTIALLY_RECEIVED"
+	if remaining == 0 {
+		newStatus = "RECEIVED"
+	}
+	if _, err := r.router.masterDB.ExecContext(ctx, `UPDATE purchase_orders SET status = ?, updated_at = CURRENT_TIMESTAMP, updated_by = ? WHERE id = ?`, newStatus, updatedBy, poID); err != nil {
+		return nil, "", err
+	}
+	return item, newStatus, nil
+}
+
+func (r *mariadbProcurementRepo) CreateVendorReturn(ctx context.Context, vr *VendorReturn) error {
+	now := time.Now()
+	_, err := r.router.masterDB.ExecContext(ctx,
+		`INSERT INTO vendor_returns (id, po_id, gr_id, vendor_id, item_id, warehouse_id, quantity, return_amount, reason, status, journal_entry_id, created_at, created_by, updated_at, updated_by)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		vr.ID, vr.POID, vr.GRID, vr.VendorID, vr.ItemID, vr.WarehouseID, vr.Quantity, vr.ReturnAmount, vr.Reason, vr.Status, vr.JournalEntryID, now, vr.CreatedBy, now, vr.UpdatedBy,
+	)
+	if err != nil {
+		return err
+	}
+	vr.CreatedAt = now
+	vr.UpdatedAt = now
+	return nil
+}
+
+func (r *mariadbProcurementRepo) ListVendorReturns(ctx context.Context, poID string) ([]*VendorReturn, error) {
+	rows, err := r.router.readDB().QueryContext(ctx,
+		`SELECT id, po_id, gr_id, vendor_id, item_id, warehouse_id, quantity, return_amount, reason, status, journal_entry_id, created_at, created_by, updated_at, updated_by
+		 FROM vendor_returns WHERE po_id = ? ORDER BY created_at ASC`, poID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var res []*VendorReturn
+	for rows.Next() {
+		vr := &VendorReturn{}
+		if err := rows.Scan(&vr.ID, &vr.POID, &vr.GRID, &vr.VendorID, &vr.ItemID, &vr.WarehouseID,
+			&vr.Quantity, &vr.ReturnAmount, &vr.Reason, &vr.Status, &vr.JournalEntryID,
+			&vr.CreatedAt, &vr.CreatedBy, &vr.UpdatedAt, &vr.UpdatedBy); err != nil {
+			return nil, err
+		}
+		res = append(res, vr)
+	}
+	return res, rows.Err()
 }
 
 // --- Payroll ---

@@ -44,13 +44,37 @@ func WithBilling(b billingv1.BillingService) Option {
 	}
 }
 
+// WithBillingRepo injects BillingRepository for direct AP / VendorReturn journal posting.
+func WithBillingRepo(br db.BillingRepository) Option {
+	return func(s *Service) {
+		s.billingRepo = br
+	}
+}
+
+// WithFinanceRepo injects FinanceRepository for COA balance updates.
+func WithFinanceRepo(fr db.FinanceRepository) Option {
+	return func(s *Service) {
+		s.financeRepo = fr
+	}
+}
+
+// WithPostingEngine injects PostingEngine for Period Lock, SoD, WORM, and Audit enforcement.
+func WithPostingEngine(pe *db.PostingEngine) Option {
+	return func(s *Service) {
+		s.postingEngine = pe
+	}
+}
+
 // Service implements ProcurementService for Kitex RPC and monolith dispatch.
 type Service struct {
 	procurementv1.UnimplementedProcurementServiceServer
-	repo      db.ProcurementRepository
-	inventory inventoryv1.InventoryService
-	billing   billingv1.BillingService
-	cache     cache.Cache
+	repo          db.ProcurementRepository
+	inventory     inventoryv1.InventoryService
+	billing       billingv1.BillingService
+	billingRepo   db.BillingRepository
+	financeRepo   db.FinanceRepository
+	postingEngine *db.PostingEngine
+	cache         cache.Cache
 }
 
 // NewService creates a new Procurement domain service backed by db.ProcurementRepository.
@@ -361,6 +385,291 @@ func (s *Service) ReceiveGoods(ctx context.Context, req *procurementv1.ReceiveGo
 		Receipt: toProtoGoodsReceipt(gr),
 		Order:   toProtoPurchaseOrder(po),
 	}, nil
+}
+
+// ReceiveGoodsPartial records a partial (or full) GRN for a single PO item,
+// increments warehouse stock, and transitions PO status between PARTIALLY_RECEIVED and RECEIVED (Scenario 04).
+func (s *Service) ReceiveGoodsPartial(ctx context.Context, poID, itemID, warehouseID string, qty int32, operator string) (*db.GoodsReceipt, string, error) {
+	if poID == "" || itemID == "" {
+		return nil, "", errors.New("po_id and item_id are required")
+	}
+	if qty <= 0 {
+		return nil, "", db.ErrInvalidFulfillmentQty
+	}
+	if operator == "" {
+		operator = "system"
+	}
+	if warehouseID == "" {
+		warehouseID = "wh_default"
+	}
+
+	extRepo, ok := s.repo.(db.ProcurementExtensionRepository)
+	if !ok {
+		return nil, "", errors.New("procurement repository does not support partial receiving")
+	}
+
+	po, err := s.repo.GetPurchaseOrder(ctx, poID)
+	if err != nil {
+		return nil, "", fmt.Errorf("purchase order not found: %w", err)
+	}
+	if po.Status != "APPROVED" && po.Status != "PARTIALLY_RECEIVED" {
+		return nil, "", fmt.Errorf("only APPROVED or PARTIALLY_RECEIVED purchase orders can be received; status is %s", po.Status)
+	}
+
+	_, newStatus, err := extRepo.ReceivePOItem(ctx, poID, itemID, qty, operator)
+	if err != nil {
+		return nil, "", err
+	}
+
+	if s.inventory != nil {
+		if _, err := s.inventory.Restock(ctx, &inventoryv1.RestockRequest{
+			ItemId:      itemID,
+			Quantity:    qty,
+			WarehouseId: warehouseID,
+			Operator:    operator,
+		}); err != nil {
+			return nil, "", fmt.Errorf("failed to restock inventory item %s: %w", itemID, err)
+		}
+	}
+
+	gr := &db.GoodsReceipt{
+		ID:          id.NewWithPrefix("gr_"),
+		POID:        po.ID,
+		WarehouseID: warehouseID,
+		Quantity:    qty,
+		Status:      "RECEIVED",
+		ReceivedBy:  operator,
+	}
+	if err := s.repo.CreateGoodsReceipt(ctx, gr); err != nil {
+		return nil, "", fmt.Errorf("failed to create goods receipt: %w", err)
+	}
+	return gr, newStatus, nil
+}
+
+// MatchVendorInvoice performs 3-Way Matching (PO vs GRN vs Vendor Invoice) with a configurable
+// tolerance percentage (0.0 = strict exact/under match). Rejects over-billing with ErrMatchToleranceExceeded
+// and books a balanced AP journal (Dr. Inventory 1200 / Cr. Accounts Payable 2100) on approval (Scenario 04).
+func (s *Service) MatchVendorInvoice(ctx context.Context, poID string, billedQty int32, billedAmount int64, tolerancePct float64, operator string) (*db.JournalEntry, error) {
+	if poID == "" || billedQty <= 0 || billedAmount <= 0 {
+		return nil, errors.New("po_id, positive billed_qty, and positive billed_amount are required")
+	}
+	if tolerancePct < 0 {
+		return nil, errors.New("tolerance_pct must be non-negative")
+	}
+	if operator == "" {
+		operator = "system"
+	}
+
+	po, err := s.repo.GetPurchaseOrder(ctx, poID)
+	if err != nil {
+		return nil, fmt.Errorf("purchase order not found: %w", err)
+	}
+
+	var receivedQty int32
+	var receivedAmount int64
+	for _, it := range po.Items {
+		receivedQty += it.ReceivedQuantity
+		receivedAmount += int64(it.ReceivedQuantity) * it.UnitPrice
+	}
+	if receivedQty <= 0 {
+		return nil, db.ErrMatchToleranceExceeded
+	}
+
+	maxAllowedQty := float64(receivedQty) * (1.0 + tolerancePct/100.0)
+	maxAllowedAmt := float64(receivedAmount) * (1.0 + tolerancePct/100.0)
+	if float64(billedQty) > maxAllowedQty || float64(billedAmount) > maxAllowedAmt {
+		return nil, db.ErrMatchToleranceExceeded
+	}
+
+	jeID := id.NewWithPrefix("je_")
+	entry := &db.JournalEntry{
+		ID:          jeID,
+		Description: fmt.Sprintf("3-Way Matched AP Invoice for PO %s (qty=%d)", po.PONumber, billedQty),
+		TotalAmount: billedAmount,
+		CreatedBy:   operator,
+		UpdatedBy:   operator,
+	}
+	lines := []*db.JournalLine{
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "1200",
+			AccountName:    "재고자산 (Inventory)",
+			DebitAmount:    billedAmount,
+			CreditAmount:   0,
+			CreatedBy:      operator,
+			UpdatedBy:      operator,
+		},
+		{
+			ID:             id.NewWithPrefix("jl_"),
+			JournalEntryID: jeID,
+			AccountCode:    "2100",
+			AccountName:    "외상매입금 (Accounts Payable)",
+			DebitAmount:    0,
+			CreditAmount:   billedAmount,
+			CreatedBy:      operator,
+			UpdatedBy:      operator,
+		},
+	}
+
+	if err := s.postProcurementJournal(ctx, entry, lines, operator); err != nil {
+		return nil, fmt.Errorf("post 3-way matched AP journal: %w", err)
+	}
+	if s.financeRepo != nil {
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, "1200", billedAmount, operator)
+		_, _ = s.financeRepo.AdjustAccountBalance(ctx, "2100", billedAmount, operator)
+	}
+	return entry, nil
+}
+
+// CreateVendorReturn returns defective received goods to the vendor, deducts warehouse stock,
+// and posts a WORM AP offset reversal journal (Dr. AP 2100 / Cr. Inventory 1200) (Scenario 05).
+func (s *Service) CreateVendorReturn(ctx context.Context, poID, grID, itemID, warehouseID string, returnQty int32, reason, operator string) (*db.VendorReturn, error) {
+	if poID == "" || itemID == "" {
+		return nil, errors.New("po_id and item_id are required")
+	}
+	if returnQty <= 0 {
+		return nil, db.ErrInvalidReturnQty
+	}
+	if operator == "" {
+		operator = "system"
+	}
+	if warehouseID == "" {
+		warehouseID = "wh_default"
+	}
+
+	extRepo, ok := s.repo.(db.ProcurementExtensionRepository)
+	if !ok {
+		return nil, errors.New("procurement repository does not support vendor returns")
+	}
+
+	po, err := s.repo.GetPurchaseOrder(ctx, poID)
+	if err != nil {
+		return nil, fmt.Errorf("purchase order not found: %w", err)
+	}
+
+	var target *db.PurchaseOrderItem
+	for _, it := range po.Items {
+		if it.ItemID == itemID {
+			target = it
+			break
+		}
+	}
+	if target == nil {
+		return nil, db.ErrNotFound
+	}
+
+	existingReturns, err := extRepo.ListVendorReturns(ctx, poID)
+	if err != nil {
+		return nil, err
+	}
+	var alreadyReturned int32
+	for _, vr := range existingReturns {
+		if vr.ItemID == itemID {
+			alreadyReturned += vr.Quantity
+		}
+	}
+	if alreadyReturned+returnQty > target.ReceivedQuantity {
+		return nil, db.ErrOverReturn
+	}
+
+	if s.inventory != nil {
+		res, err := s.inventory.ReserveStock(ctx, &inventoryv1.ReserveStockRequest{
+			ItemId:      itemID,
+			Quantity:    returnQty,
+			WarehouseId: warehouseID,
+			Operator:    operator,
+		})
+		if err != nil || (res != nil && !res.Success) {
+			return nil, fmt.Errorf("insufficient stock for vendor return: %w", db.ErrInsufficientStock)
+		}
+		if _, err := s.inventory.DeductStock(ctx, &inventoryv1.DeductStockRequest{
+			ItemId:   itemID,
+			Quantity: returnQty,
+			OrderId:  fmt.Sprintf("vret_%s_%s", poID, id.New()),
+			Operator: operator,
+		}); err != nil {
+			return nil, fmt.Errorf("deduct stock for vendor return: %w", err)
+		}
+	}
+
+	returnAmount := int64(returnQty) * target.UnitPrice
+	jeID := id.NewWithPrefix("je_")
+	if returnAmount > 0 && (s.postingEngine != nil || s.billingRepo != nil) {
+		entry := &db.JournalEntry{
+			ID:          jeID,
+			Description: fmt.Sprintf("Vendor Return AP Offset for PO %s: %s", po.PONumber, reason),
+			TotalAmount: returnAmount,
+			CreatedBy:   operator,
+			UpdatedBy:   operator,
+		}
+		lines := []*db.JournalLine{
+			{
+				ID:             id.NewWithPrefix("jl_"),
+				JournalEntryID: jeID,
+				AccountCode:    "2100",
+				AccountName:    "외상매입금 (Accounts Payable Offset)",
+				DebitAmount:    returnAmount,
+				CreditAmount:   0,
+				CreatedBy:      operator,
+				UpdatedBy:      operator,
+			},
+			{
+				ID:             id.NewWithPrefix("jl_"),
+				JournalEntryID: jeID,
+				AccountCode:    "1200",
+				AccountName:    "재고자산 (Inventory Return)",
+				DebitAmount:    0,
+				CreditAmount:   returnAmount,
+				CreatedBy:      operator,
+				UpdatedBy:      operator,
+			},
+		}
+		if err := s.postProcurementJournal(ctx, entry, lines, operator); err != nil {
+			return nil, fmt.Errorf("post vendor return AP offset journal: %w", err)
+		}
+		if s.financeRepo != nil {
+			_, _ = s.financeRepo.AdjustAccountBalance(ctx, "2100", -returnAmount, operator)
+			_, _ = s.financeRepo.AdjustAccountBalance(ctx, "1200", -returnAmount, operator)
+		}
+	}
+
+	vr := &db.VendorReturn{
+		ID:             id.NewWithPrefix("vret_"),
+		POID:           po.ID,
+		GRID:           grID,
+		VendorID:       po.VendorID,
+		ItemID:         itemID,
+		WarehouseID:    warehouseID,
+		Quantity:       returnQty,
+		ReturnAmount:   returnAmount,
+		Reason:         reason,
+		Status:         "COMPLETED",
+		JournalEntryID: jeID,
+		CreatedBy:      operator,
+		UpdatedBy:      operator,
+	}
+	if err := extRepo.CreateVendorReturn(ctx, vr); err != nil {
+		return nil, fmt.Errorf("persist vendor return: %w", err)
+	}
+	return vr, nil
+}
+
+func (s *Service) postProcurementJournal(ctx context.Context, entry *db.JournalEntry, lines []*db.JournalLine, actor string) error {
+	if s.postingEngine != nil {
+		return s.postingEngine.Post(ctx, db.PostingRequest{
+			ActorID: actor,
+			Entry:   entry,
+			Lines:   lines,
+		})
+	}
+	if err := db.ValidateJournalEntry(entry, lines); err != nil {
+		return err
+	}
+	if s.billingRepo != nil {
+		return s.billingRepo.CreateJournal(ctx, entry, lines)
+	}
+	return nil
 }
 
 // Converters

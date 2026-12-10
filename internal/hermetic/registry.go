@@ -2,6 +2,7 @@ package hermetic
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -64,6 +65,7 @@ func NewMemoryRegistry() *MemoryRegistry {
 	defaultAccounts := []*db.Account{
 		{Code: "1001", Name: "보통예금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "1100", Name: "외상매출금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "1200", Name: "재고자산", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "2100", Name: "외상매입금", Type: "LIABILITY", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "4001", Name: "상품매출", Type: "REVENUE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "5001", Name: "매출원가", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
@@ -387,6 +389,7 @@ type memoryOrderRepo struct {
 	orders     map[string]*db.Order
 	items      map[string][]*db.OrderItem
 	byIK       map[string]*db.Order
+	rmas       map[string][]*db.ReturnAuthorization
 	outboxRepo *memoryOutboxRepo
 }
 
@@ -475,6 +478,80 @@ func (r *memoryOrderRepo) UpdateStatus(ctx context.Context, id string, status st
 	ord.UpdatedBy = updatedBy
 	ord.UpdatedAt = time.Now()
 	return nil
+}
+
+func (r *memoryOrderRepo) FulfillOrderItem(ctx context.Context, orderID, itemID string, fulfillQty int32, updatedBy string) (*db.OrderItem, string, error) {
+	if fulfillQty <= 0 {
+		return nil, "", db.ErrInvalidFulfillmentQty
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ord, ok := r.orders[orderID]
+	if !ok {
+		return nil, "", db.ErrNotFound
+	}
+	items := r.items[orderID]
+	var target *db.OrderItem
+	for _, it := range items {
+		if it.ItemID == itemID {
+			target = it
+			break
+		}
+	}
+	if target == nil {
+		return nil, "", db.ErrNotFound
+	}
+	if target.FulfilledQuantity+fulfillQty > target.Quantity {
+		return nil, "", db.ErrOverFulfillment
+	}
+	target.FulfilledQuantity += fulfillQty
+	target.UpdatedBy = updatedBy
+	target.UpdatedAt = time.Now()
+
+	allDone := true
+	for _, it := range items {
+		if it.FulfilledQuantity < it.Quantity {
+			allDone = false
+			break
+		}
+	}
+	newStatus := "PARTIALLY_FULFILLED"
+	if allDone {
+		newStatus = "FULFILLED"
+	}
+	ord.Status = newStatus
+	ord.UpdatedBy = updatedBy
+	ord.UpdatedAt = time.Now()
+	cp := *target
+	return &cp, newStatus, nil
+}
+
+func (r *memoryOrderRepo) CreateReturnAuthorization(ctx context.Context, rma *db.ReturnAuthorization) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rmas == nil {
+		r.rmas = make(map[string][]*db.ReturnAuthorization)
+	}
+	now := time.Now()
+	cp := *rma
+	cp.CreatedAt = now
+	cp.UpdatedAt = now
+	r.rmas[rma.OrderID] = append(r.rmas[rma.OrderID], &cp)
+	rma.CreatedAt = now
+	rma.UpdatedAt = now
+	return nil
+}
+
+func (r *memoryOrderRepo) ListReturnAuthorizations(ctx context.Context, orderID string) ([]*db.ReturnAuthorization, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	list := r.rmas[orderID]
+	res := make([]*db.ReturnAuthorization, len(list))
+	for i, item := range list {
+		cp := *item
+		res[i] = &cp
+	}
+	return res, nil
 }
 
 // --- In-Memory Billing ---
@@ -570,6 +647,31 @@ func (r *memoryBillingRepo) GetJournal(ctx context.Context, id string) (*db.Jour
 		}
 	}
 	return &jCopy, nil
+}
+
+func (r *memoryBillingRepo) ApplyInvoicePayment(ctx context.Context, invoiceID string, amount int64, updatedBy string) (*db.Invoice, error) {
+	if amount <= 0 {
+		return nil, errors.New("payment amount must be positive")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	inv, ok := r.invoices[invoiceID]
+	if !ok {
+		return nil, db.ErrNotFound
+	}
+	if inv.PaidAmount+amount > inv.Amount {
+		return nil, db.ErrOverPayment
+	}
+	inv.PaidAmount += amount
+	if inv.PaidAmount >= inv.Amount {
+		inv.Status = "PAID"
+	} else {
+		inv.Status = "PARTIALLY_PAID"
+	}
+	inv.UpdatedBy = updatedBy
+	inv.UpdatedAt = time.Now()
+	cp := *inv
+	return &cp, nil
 }
 
 // --- In-Memory Outbox ---
@@ -1332,13 +1434,14 @@ func (r *memoryHRMRepo) ListAttendances(ctx context.Context, employeeID string, 
 // --- In-Memory Procurement ---
 
 type memoryProcurementRepo struct {
-	mu       sync.RWMutex
-	vendors  map[string]*db.Vendor
-	byCode   map[string]*db.Vendor
-	orders   map[string]*db.PurchaseOrder
-	byPONum  map[string]*db.PurchaseOrder
-	poItems  map[string][]*db.PurchaseOrderItem
-	receipts map[string]*db.GoodsReceipt
+	mu            sync.RWMutex
+	vendors       map[string]*db.Vendor
+	byCode        map[string]*db.Vendor
+	orders        map[string]*db.PurchaseOrder
+	byPONum       map[string]*db.PurchaseOrder
+	poItems       map[string][]*db.PurchaseOrderItem
+	receipts      map[string]*db.GoodsReceipt
+	vendorReturns map[string][]*db.VendorReturn
 }
 
 func newMemoryProcurementRepo() *memoryProcurementRepo {
@@ -1572,6 +1675,77 @@ func (r *memoryProcurementRepo) ListGoodsReceipts(ctx context.Context, poID stri
 		end = len(list)
 	}
 	return list[start:end], total, nil
+}
+
+func (r *memoryProcurementRepo) ReceivePOItem(ctx context.Context, poID, itemID string, qty int32, updatedBy string) (*db.PurchaseOrderItem, string, error) {
+	if qty <= 0 {
+		return nil, "", db.ErrInvalidFulfillmentQty
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	po, ok := r.orders[poID]
+	if !ok {
+		return nil, "", db.ErrNotFound
+	}
+	items := r.poItems[poID]
+	var target *db.PurchaseOrderItem
+	for _, it := range items {
+		if it.ItemID == itemID {
+			target = it
+			break
+		}
+	}
+	if target == nil {
+		return nil, "", db.ErrNotFound
+	}
+	if target.ReceivedQuantity+qty > target.Quantity {
+		return nil, "", db.ErrOverFulfillment
+	}
+	target.ReceivedQuantity += qty
+	allDone := true
+	for _, it := range items {
+		if it.ReceivedQuantity < it.Quantity {
+			allDone = false
+			break
+		}
+	}
+	newStatus := "PARTIALLY_RECEIVED"
+	if allDone {
+		newStatus = "RECEIVED"
+	}
+	po.Status = newStatus
+	po.UpdatedBy = updatedBy
+	po.UpdatedAt = time.Now()
+	cp := *target
+	return &cp, newStatus, nil
+}
+
+func (r *memoryProcurementRepo) CreateVendorReturn(ctx context.Context, vr *db.VendorReturn) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.vendorReturns == nil {
+		r.vendorReturns = make(map[string][]*db.VendorReturn)
+	}
+	now := time.Now()
+	cp := *vr
+	cp.CreatedAt = now
+	cp.UpdatedAt = now
+	r.vendorReturns[vr.POID] = append(r.vendorReturns[vr.POID], &cp)
+	vr.CreatedAt = now
+	vr.UpdatedAt = now
+	return nil
+}
+
+func (r *memoryProcurementRepo) ListVendorReturns(ctx context.Context, poID string) ([]*db.VendorReturn, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	list := r.vendorReturns[poID]
+	res := make([]*db.VendorReturn, len(list))
+	for i, item := range list {
+		cp := *item
+		res[i] = &cp
+	}
+	return res, nil
 }
 
 // --- In-Memory Payroll ---

@@ -409,6 +409,8 @@ func TestMigrationsParityAndAuditColumnsRegression(t *testing.T) {
 		"idx_journal_entries_created_at",
 		"idx_journal_lines_account_created",
 		"idx_invoices_status_created",
+		"return_authorizations",
+		"vendor_returns",
 		"created_at",
 		"created_by",
 		"updated_at",

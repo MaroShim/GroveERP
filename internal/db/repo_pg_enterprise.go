@@ -803,6 +803,89 @@ func (r *pgProcurementRepo) ListGoodsReceipts(ctx context.Context, poID string, 
 	return res, total, nil
 }
 
+func (r *pgProcurementRepo) ReceivePOItem(ctx context.Context, poID, itemID string, qty int32, updatedBy string) (*PurchaseOrderItem, string, error) {
+	if qty <= 0 {
+		return nil, "", ErrInvalidFulfillmentQty
+	}
+	if updatedBy == "" {
+		updatedBy = "system"
+	}
+	item := &PurchaseOrderItem{}
+	var createdAt pgtype.Timestamptz
+	err := r.router.masterPool.QueryRow(ctx,
+		`UPDATE purchase_order_items
+		 SET received_quantity = received_quantity + $3
+		 WHERE po_id = $1 AND item_id = $2 AND received_quantity + $3 <= quantity
+		 RETURNING id, po_id, item_id, quantity, received_quantity, unit_price, subtotal, created_at, created_by`,
+		poID, itemID, qty,
+	).Scan(&item.ID, &item.POID, &item.ItemID, &item.Quantity, &item.ReceivedQuantity, &item.UnitPrice, &item.Subtotal, &createdAt, &item.CreatedBy)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			var cnt int
+			_ = r.router.masterPool.QueryRow(ctx, `SELECT COUNT(*) FROM purchase_order_items WHERE po_id = $1 AND item_id = $2`, poID, itemID).Scan(&cnt)
+			if cnt == 0 {
+				return nil, "", ErrNotFound
+			}
+			return nil, "", ErrOverFulfillment
+		}
+		return nil, "", err
+	}
+	item.CreatedAt = createdAt.Time
+
+	var remaining int
+	if err := r.router.masterPool.QueryRow(ctx, `SELECT COUNT(*) FROM purchase_order_items WHERE po_id = $1 AND received_quantity < quantity`, poID).Scan(&remaining); err != nil {
+		return nil, "", err
+	}
+	newStatus := "PARTIALLY_RECEIVED"
+	if remaining == 0 {
+		newStatus = "RECEIVED"
+	}
+	if _, err := r.router.masterPool.Exec(ctx, `UPDATE purchase_orders SET status = $2, updated_at = CURRENT_TIMESTAMP, updated_by = $3 WHERE id = $1`, poID, newStatus, updatedBy); err != nil {
+		return nil, "", err
+	}
+	return item, newStatus, nil
+}
+
+func (r *pgProcurementRepo) CreateVendorReturn(ctx context.Context, vr *VendorReturn) error {
+	var createdAt, updatedAt pgtype.Timestamptz
+	err := r.router.masterPool.QueryRow(ctx,
+		`INSERT INTO vendor_returns (id, po_id, gr_id, vendor_id, item_id, warehouse_id, quantity, return_amount, reason, status, journal_entry_id, created_by, updated_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		 RETURNING created_at, updated_at`,
+		vr.ID, vr.POID, vr.GRID, vr.VendorID, vr.ItemID, vr.WarehouseID, vr.Quantity, vr.ReturnAmount, vr.Reason, vr.Status, vr.JournalEntryID, vr.CreatedBy, vr.UpdatedBy,
+	).Scan(&createdAt, &updatedAt)
+	if err != nil {
+		return err
+	}
+	vr.CreatedAt = createdAt.Time
+	vr.UpdatedAt = updatedAt.Time
+	return nil
+}
+
+func (r *pgProcurementRepo) ListVendorReturns(ctx context.Context, poID string) ([]*VendorReturn, error) {
+	rows, err := r.router.readPool().Query(ctx,
+		`SELECT id, po_id, gr_id, vendor_id, item_id, warehouse_id, quantity, return_amount, reason, status, journal_entry_id, created_at, created_by, updated_at, updated_by
+		 FROM vendor_returns WHERE po_id = $1 ORDER BY created_at ASC`, poID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var res []*VendorReturn
+	for rows.Next() {
+		vr := &VendorReturn{}
+		var createdAt, updatedAt pgtype.Timestamptz
+		if err := rows.Scan(&vr.ID, &vr.POID, &vr.GRID, &vr.VendorID, &vr.ItemID, &vr.WarehouseID,
+			&vr.Quantity, &vr.ReturnAmount, &vr.Reason, &vr.Status, &vr.JournalEntryID,
+			&createdAt, &vr.CreatedBy, &updatedAt, &vr.UpdatedBy); err != nil {
+			return nil, err
+		}
+		vr.CreatedAt = createdAt.Time
+		vr.UpdatedAt = updatedAt.Time
+		res = append(res, vr)
+	}
+	return res, rows.Err()
+}
+
 func toDomainPostgresVendor(v postgres.Vendor) *Vendor {
 	return &Vendor{
 		ID:           v.ID,

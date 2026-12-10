@@ -12,9 +12,15 @@ var (
 	ErrInsufficientStock = errors.New("insufficient inventory stock")
 	ErrUnbalancedJournal = errors.New("unbalanced journal entry: total debits must equal total credits")
 	ErrInvalidJournal    = errors.New("invalid journal entry: entry must be non-nil with positive amount and at least two valid lines")
-	ErrCreditLimitExceeded = errors.New("credit limit exceeded: outstanding balance plus order amount exceeds credit limit")
-	ErrCustomerNotFound    = errors.New("customer not found")
-	ErrCustomerAlreadyExists = errors.New("customer with given tax_id already exists")
+	ErrCreditLimitExceeded    = errors.New("credit limit exceeded: outstanding balance plus order amount exceeds credit limit")
+	ErrCustomerNotFound       = errors.New("customer not found")
+	ErrCustomerAlreadyExists  = errors.New("customer with given tax_id already exists")
+	ErrInvalidFulfillmentQty  = errors.New("invalid fulfillment quantity: must be positive")
+	ErrOverFulfillment        = errors.New("fulfillment quantity exceeds remaining order quantity")
+	ErrOverPayment            = errors.New("payment amount exceeds remaining invoice balance")
+	ErrInvalidReturnQty       = errors.New("invalid return quantity: must be positive")
+	ErrOverReturn             = errors.New("return quantity exceeds fulfilled or received quantity")
+	ErrMatchToleranceExceeded = errors.New("3-way matching tolerance exceeded: billed quantity or amount exceeds goods receipt")
 )
 
 // ValidateJournalEntry enforces the fundamental double-entry balancing laws (WORM invariants):
@@ -122,6 +128,25 @@ type OrderRepository interface {
 	ListByCustomer(ctx context.Context, customerID string, limit, offset int32) ([]*Order, error)
 	ListItems(ctx context.Context, orderID string) ([]*OrderItem, error)
 	UpdateStatus(ctx context.Context, id string, status string, updatedBy string) error
+}
+
+// OrderFulfillmentRepository provides partial fulfillment and RMA persistence extensions.
+type OrderFulfillmentRepository interface {
+	FulfillOrderItem(ctx context.Context, orderID, itemID string, fulfillQty int32, updatedBy string) (*OrderItem, string, error)
+	CreateReturnAuthorization(ctx context.Context, rma *ReturnAuthorization) error
+	ListReturnAuthorizations(ctx context.Context, orderID string) ([]*ReturnAuthorization, error)
+}
+
+// InvoiceExtensionRepository provides partial payment tracking on invoices.
+type InvoiceExtensionRepository interface {
+	ApplyInvoicePayment(ctx context.Context, invoiceID string, amount int64, updatedBy string) (*Invoice, error)
+}
+
+// ProcurementExtensionRepository provides partial GRN receiving and vendor return persistence.
+type ProcurementExtensionRepository interface {
+	ReceivePOItem(ctx context.Context, poID, itemID string, qty int32, updatedBy string) (*PurchaseOrderItem, string, error)
+	CreateVendorReturn(ctx context.Context, vr *VendorReturn) error
+	ListVendorReturns(ctx context.Context, poID string) ([]*VendorReturn, error)
 }
 
 // OrderCursorRepository provides O(1) ULID keyset pagination for large order tables.
@@ -266,14 +291,15 @@ type Vendor struct {
 }
 
 type PurchaseOrderItem struct {
-	ID        string
-	POID      string
-	ItemID    string
-	Quantity  int32
-	UnitPrice int64
-	Subtotal  int64
-	CreatedAt time.Time
-	CreatedBy string
+	ID               string
+	POID             string
+	ItemID           string
+	Quantity         int32
+	ReceivedQuantity int32
+	UnitPrice        int64
+	Subtotal         int64
+	CreatedAt        time.Time
+	CreatedBy        string
 }
 
 type PurchaseOrder struct {
