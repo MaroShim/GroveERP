@@ -813,10 +813,14 @@ func (r *pgProcurementRepo) ReceivePOItem(ctx context.Context, poID, itemID stri
 	item := &PurchaseOrderItem{}
 	var createdAt pgtype.Timestamptz
 	err := r.router.masterPool.QueryRow(ctx,
-		`UPDATE purchase_order_items
-		 SET received_quantity = received_quantity + $3
-		 WHERE po_id = $1 AND item_id = $2 AND received_quantity + $3 <= quantity
-		 RETURNING id, po_id, item_id, quantity, received_quantity, unit_price, subtotal, created_at, created_by`,
+		`WITH upd AS (
+			UPDATE purchase_order_items
+			SET received_quantity = received_quantity + $3
+			WHERE po_id = $1 AND item_id = $2 AND received_quantity + $3 <= quantity
+			RETURNING id, po_id, item_id, quantity, received_quantity, unit_price, subtotal, created_at, created_by
+		)
+		SELECT id, po_id, item_id, quantity, received_quantity, unit_price, subtotal, created_at, created_by
+		FROM upd`,
 		poID, itemID, qty,
 	).Scan(&item.ID, &item.POID, &item.ItemID, &item.Quantity, &item.ReceivedQuantity, &item.UnitPrice, &item.Subtotal, &createdAt, &item.CreatedBy)
 	if err != nil {

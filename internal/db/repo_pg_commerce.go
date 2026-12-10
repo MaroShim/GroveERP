@@ -805,10 +805,14 @@ func (r *pgOrderRepo) FulfillOrderItem(ctx context.Context, orderID, itemID stri
 	item := &OrderItem{}
 	var createdAt, updatedAt pgtype.Timestamptz
 	err := r.router.masterPool.QueryRow(ctx,
-		`UPDATE order_items
-		 SET fulfilled_quantity = fulfilled_quantity + $3, updated_at = CURRENT_TIMESTAMP, updated_by = $4
-		 WHERE order_id = $1 AND item_id = $2 AND fulfilled_quantity + $3 <= quantity
-		 RETURNING id, order_id, item_id, quantity, fulfilled_quantity, unit_price, created_at, created_by, updated_at, updated_by`,
+		`WITH upd AS (
+			UPDATE order_items
+			SET fulfilled_quantity = fulfilled_quantity + $3, updated_at = CURRENT_TIMESTAMP, updated_by = $4
+			WHERE order_id = $1 AND item_id = $2 AND fulfilled_quantity + $3 <= quantity
+			RETURNING id, order_id, item_id, quantity, fulfilled_quantity, unit_price, created_at, created_by, updated_at, updated_by
+		)
+		SELECT id, order_id, item_id, quantity, fulfilled_quantity, unit_price, created_at, created_by, updated_at, updated_by
+		FROM upd`,
 		orderID, itemID, fulfillQty, updatedBy,
 	).Scan(&item.ID, &item.OrderID, &item.ItemID, &item.Quantity, &item.FulfilledQuantity, &item.UnitPrice,
 		&createdAt, &item.CreatedBy, &updatedAt, &item.UpdatedBy)
@@ -890,13 +894,17 @@ func (r *pgBillingRepo) ApplyInvoicePayment(ctx context.Context, invoiceID strin
 	inv := &Invoice{}
 	var createdAt, updatedAt pgtype.Timestamptz
 	err := r.router.masterPool.QueryRow(ctx,
-		`UPDATE invoices
-		 SET paid_amount = paid_amount + $2,
-		     status = CASE WHEN paid_amount + $2 >= amount THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
-		     updated_at = CURRENT_TIMESTAMP,
-		     updated_by = $3
-		 WHERE id = $1 AND paid_amount + $2 <= amount
-		 RETURNING id, order_id, idempotency_key, amount, paid_amount, invoice_type, parent_invoice_id, status, created_at, created_by, updated_at, updated_by`,
+		`WITH upd AS (
+			UPDATE invoices
+			SET paid_amount = paid_amount + $2,
+			    status = CASE WHEN paid_amount + $2 >= amount THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
+			    updated_at = CURRENT_TIMESTAMP,
+			    updated_by = $3
+			WHERE id = $1 AND paid_amount + $2 <= amount
+			RETURNING id, order_id, idempotency_key, amount, paid_amount, invoice_type, parent_invoice_id, status, created_at, created_by, updated_at, updated_by
+		)
+		SELECT id, order_id, idempotency_key, amount, paid_amount, invoice_type, parent_invoice_id, status, created_at, created_by, updated_at, updated_by
+		FROM upd`,
 		invoiceID, amount, updatedBy,
 	).Scan(&inv.ID, &inv.OrderID, &inv.IdempotencyKey, &inv.Amount, &inv.PaidAmount,
 		&inv.InvoiceType, &inv.ParentInvoiceID, &inv.Status,

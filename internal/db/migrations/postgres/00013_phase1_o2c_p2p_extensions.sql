@@ -13,7 +13,7 @@ ALTER TABLE invoices
 ALTER TABLE purchase_order_items
     ADD COLUMN IF NOT EXISTS received_quantity INT NOT NULL DEFAULT 0;
 
-INSERT INTO chart_of_accounts (code, name, account_type, balance, status, created_by, updated_by)
+INSERT INTO chart_of_accounts (code, name, type, balance, status, created_by, updated_by)
 VALUES ('1200', '재고자산', 'ASSET', 0, 'ACTIVE', 'system', 'system')
 ON CONFLICT (code) DO NOTHING;
 
