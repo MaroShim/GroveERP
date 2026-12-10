@@ -55,7 +55,7 @@
 | **26** | **Treasury** | 은행 거래내역 자동 대사(Bank Reconciliation) | 입출금 거래내역과 AR/AP 전표 자동 매칭(완전/부분/미확인), 은행 수수료 자동 기표 및 장부-잔액 0 오차 대사 |
 | **27** | **External Tax** | 전자세금계산서(ASP) 연동 및 부가세 신고 포맷 | 국세청 수정세금계산서·부가세 합계표 전자신고 포맷 생성, 외부 ASP 전송 실패 시 Outbox/DLQ 재시도 및 상태 동기화 |
 | **28** | **Privacy / Security** | 민감정보 필드 암호화·마스킹 및 파기 정책 | 개인정보보호법 대상 컬럼(계좌·식별번호) AES-GCM 암호화 저장, RBAC 권한별 마스킹 출력, 보존연한 만료 데이터 익명화 |
-| **29** | **Scale / Partition** | 대용량 원장 파티셔닝 및 100만 행 회귀 게이트 | `journal_lines`·`inventory_transactions` 기간 파티셔닝 적용 및 100만+ 행 환경에서 키셋 페이징/시산표 쿼리 지연 예산 준수 |
+| **29** | **Scale / Partition** | 대용량 원장 파티셔닝 및 100만 행 회귀 게이트 | `journal_lines`·`inventory_transactions` 기간 파티셔닝 적용(PG/LionSQL 각 방언별 파티셔닝 DDL 분리 적용) 및 100만+ 행 환경에서 키셋 페이징/시산표 쿼리 지연 예산 준수 |
 | **30** | **HA / Chaos** | 장애 주입(Failover · NATS 단절) 무손실 복구 | DB Read Replica 장애 시 Master 자동 전환, NATS 단절 중 Outbox 적재 후 재연결 시 유실/중복 0건(`0 duplicate`, `0 lost`) 검증 |
 
 ---
