@@ -319,7 +319,7 @@
 - [x] Phase 1 (Scenario 01 ~ 05): 분할 출고/백오더, 여신 차단/부분수금, 반품(RMA)+Credit Note, 3-Way Tolerance 차단, 매입 반품
 - [x] Phase 2 (Scenario 06 ~ 10): 창고 이동/실사, 이동평균/FIFO COGS 기표, 월마감 잠금(`Period Close`), 시산표/재무제표 항등식, KR/US 세무 정합성
 
-### [ ] `v0.3.0` Stage 2: 엔터프라이즈 풀 스위트 확장 (Scenario 11 ~ 20)
+### [x] `v0.3.0` Stage 2: 엔터프라이즈 풀 스위트 확장 (Scenario 11 ~ 20)
 - [x] Phase 3 (Scenario 11 ~ 13, 18): 다단계 BOM/MRP, 작업지시/WIP 원가 대체, 고정자산 감가상각, Lot/FEFO 추적
 - [x] Phase 4 (Scenario 14 ~ 16): 다중 통화 환평가, 다법인 내부거래 상계 제거, 부서/계정별 예산 통제
-- [ ] Phase 5 (Scenario 17, 19, 20): 다단계 전자결재, 직무분리(SoD)/전수 감사 로그, htmx 업무 화면/API 패리티
+- [x] Phase 5 (Scenario 17, 19, 20): 다단계 전자결재, 직무분리(SoD)/전수 감사 로그, htmx 업무 화면/API 패리티

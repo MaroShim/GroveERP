@@ -975,6 +975,8 @@ type memoryFinanceRepo struct {
 	fxOpenItems  map[string]*db.FXOpenItem
 	intercompany []*db.IntercompanyTransaction
 	budgets      map[string]*db.Budget
+	approvals    map[string]*db.ApprovalRequest
+	auditLogs    []db.AuditRecord
 }
 
 func (r *memoryFinanceRepo) GetAccount(ctx context.Context, code string) (*db.Account, error) {

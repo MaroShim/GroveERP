@@ -225,6 +225,20 @@ type BudgetRepository interface {
 	GetBudget(ctx context.Context, departmentID, accountCode, fiscalPeriod string) (*Budget, error)
 }
 
+// ApprovalRepository manages multi-step approval workflows (Scenario 17).
+type ApprovalRepository interface {
+	CreateApprovalRequest(ctx context.Context, req *ApprovalRequest, steps []*ApprovalStep) error
+	GetApprovalRequest(ctx context.Context, id string) (*ApprovalRequest, error)
+	UpdateApprovalStepAndRequest(ctx context.Context, requestID string, stepOrder int32, approverID, decision, comment, nextStatus string, nextStep int32) (*ApprovalRequest, error)
+	SetApprovalDelegation(ctx context.Context, requestID, delegatedTo, actor string) (*ApprovalRequest, error)
+}
+
+// AuditLogRepository persists and queries immutable audit trail records (Scenario 19).
+type AuditLogRepository interface {
+	AuditSink
+	ListAuditLogs(ctx context.Context, entityType, entityID string) ([]AuditRecord, error)
+}
+
 // OrderCursorRepository provides O(1) ULID keyset pagination for large order tables.
 type OrderCursorRepository interface {
 	ListByCursor(ctx context.Context, cursorID string, limit int32) ([]*Order, error)
