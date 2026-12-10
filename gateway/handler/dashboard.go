@@ -1019,6 +1019,13 @@ func (h *DashboardHandler) GetDLQBadge(ctx context.Context, c *app.RequestContex
 	})
 }
 
+func (h *DashboardHandler) invalidateDLQCache() {
+	h.dlqMu.Lock()
+	h.dlqExpiry = time.Time{}
+	h.dlqCache = nil
+	h.dlqMu.Unlock()
+}
+
 // ReplayDLQ handles POST /dashboard/events/dlq/:id/replay from the web UI.
 func (h *DashboardHandler) ReplayDLQ(ctx context.Context, c *app.RequestContext) {
 	id := c.Param("id")
@@ -1040,6 +1047,7 @@ func (h *DashboardHandler) ReplayDLQ(ctx context.Context, c *app.RequestContext)
 		return
 	}
 
+	h.invalidateDLQCache()
 	records, _ := h.fetchDLQRecords(ctx)
 	_ = web.Render(c, h.templates, "dlq_table", DLQTableViewData{
 		Records: records,
@@ -1058,6 +1066,7 @@ func (h *DashboardHandler) PurgeDLQ(ctx context.Context, c *app.RequestContext) 
 		return
 	}
 
+	h.invalidateDLQCache()
 	_ = web.Render(c, h.templates, "dlq_table", DLQTableViewData{
 		Records: []*DLQRecordViewData{},
 		Alert:   &AlertData{Type: "success", Message: "Successfully purged all DLQ records"},

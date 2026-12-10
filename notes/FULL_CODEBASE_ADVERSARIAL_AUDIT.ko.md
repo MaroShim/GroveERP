@@ -16,12 +16,12 @@
 | **Batch 2: 거래·재고·수불** | **[Scope D]** | `services/order/service.go` | **완료** | **완료** | [FIX-D-1~4] 대기 |
 | | **[Scope E]** | `services/inventory/service.go` | **완료** | **완료** | [FIX-E-1~5] 대기 |
 | | **[Scope F]** | `services/procurement/service.go` | **완료** | **완료** | [FIX-F-1~5] 대기 |
-| **Batch 3: 인프라·스토리지** | **[Scope G]** | `internal/db/` | 대기 | 대기 | 대기 |
-| | **[Scope H]** | `internal/cache/` | 대기 | 대기 | 대기 |
-| | **[Scope I]** | `internal/event/` | 대기 | 대기 | 대기 |
-| | **[Scope J]** | `internal/bridge/`, `internal/module/` | 대기 | 대기 | 대기 |
-| **Batch 4: 게이트웨이·보안·기타** | **[Scope K]** | `gateway/` | 대기 | 대기 | 대기 |
-| | **[Scope L]** | `services/customer/`, `services/hrm/`, `services/auth/` | 대기 | 대기 | 대기 |
+| **Batch 3: 인프라·스토리지** | **[Scope G]** | `internal/db/` | **완료** | **완료** | 패리티 0 mismatch 검증 |
+| | **[Scope H]** | `internal/cache/` | **완료** | **완료** | 결함 없음 (Pass) |
+| | **[Scope I]** | `internal/event/` | **완료** | **완료** | 결함 없음 (Pass) |
+| | **[Scope J]** | `internal/bridge/`, `internal/module/` | **완료** | **완료** | **[FIX-J-1] 완치** |
+| **Batch 4: 게이트웨이·보안·기타** | **[Scope K]** | `gateway/` | **완료** | **완료** | **[FIX-K-1] 완치** |
+| | **[Scope L]** | `services/customer/`, `services/hrm/`, `services/auth/` | **완료** | **완료** | 결함 없음 (Pass) |
 
 ---
 
@@ -445,5 +445,34 @@
    - `Quantity <= 0 || UnitPrice < 0` 차단.
 5. **[FIX-F-5] 부분 입고 누적 수량 모델링 보강**:
    - 발주 라인별 `received_quantity` 누적 관리.
+
+---
+
+### [Scope G] `internal/db/` (듀얼 스토리지, Shadow 패리티, Returning Fast-Path)
+- **검증 결과**: `_ = err` 패턴 0건. `TestLivePhase1LionSQLCompat` ~ `TestLivePhase8LionSQLCompat` 8개 Phase 전체 통과 및 `TestLiveShadowParityPG16VsLionSQL` `total mismatches = 0` 확인.
+- **판정**: 양호 (추가 결함 없음).
+
+### [Scope H] `internal/cache/` (Rueidis L1 CSC, Singleflight, Valkey 분산 락)
+- **검증 결과**: `_ = err` 패턴 0건. L1 CSC 무효화 및 Singleflight 스탬피드 억제 정상 동작.
+- **판정**: 양호 (추가 결함 없음).
+
+### [Scope I] `internal/event/` (NATS JetStream Outbox, DLQ, AutoReplayer)
+- **검증 결과**: `consumer.go`와 `dlq.go` 모두 `sync.WaitGroup` 및 `sync.Once`(`stopOnce`)로 고루틴 생명주기 및 종료 멱등성 보장. `_ = err` 패턴 0건.
+- **판정**: 양호 (추가 결함 없음).
+
+### [Scope J] `internal/bridge/`, `internal/module/` (Hybrid Bridge, Orchestrator, 모듈 경계)
+- **식별된 결함 `[FIX-J-1]` (P1 - 치명적)**:
+  - `internal/bridge/bridge.go`의 `NewBridge`가 `cfg.UOW == nil`인 경우에도 `reg.orchestrator = NewOrchestrator(...)`를 생성하고 있었음.
+  - 이로 인해 `OrderHandler.CreateOrder`가 `orch != nil`로 판단해 `CreateOrderAtomic`을 호출하면, `o.uow == nil` 분기에서 여신 한도 검증과 재고 예약을 건너뛰고 `o.order.CreateOrder`만 실행하는 우회 경로가 발생(`TestGatewayE2EBackbone`에서 재고 0건 주문이 `201 Created`로 통과하던 원인).
+- **조치 완료**: `cfg.UOW != nil`일 때만 `reg.orchestrator`를 초기화하도록 수정 완료. `grove/gateway` 및 `grove/internal/bridge` `-race` 테스트 통과 확인.
+
+### [Scope K] `gateway/` (Hertz API/대시보드 핸들러, 미들웨어, htmx UI)
+- **식별된 결함 `[FIX-K-1]` (P2 - UI 상태 불일치)**:
+  - `gateway/handler/dashboard.go`의 `ReplayDLQ` 및 `PurgeDLQ`가 DLQ 상태를 변경한 뒤 `dlqCache`/`dlqExpiry`(5초~15초 TTL)를 무효화하지 않아, 직후 호출되는 `fetchDLQRecords`가 이전 `PENDING_RETRY` 캐시를 반환하던 문제(`TestDLQDashboardEndpoints` 실패 원인).
+- **조치 완료**: `invalidateDLQCache()` 헬퍼를 추가해 `ReplayDLQ` 및 `PurgeDLQ` 성공 직후 캐시를 즉시 무효화하도록 수정 완료.
+
+### [Scope L] `services/customer/`, `services/hrm/`, `services/auth/` (B2B 여신, 인사/근태, JWT/RBAC)
+- **검증 결과**: `_ = err` 패턴 0건. `services/auth/jwt.go`는 `jwt.SigningMethodHS256` 고정 및 `t.Method.(*jwt.SigningMethodHMAC)` 검증으로 `alg: none` 및 키 혼동 공격 차단 확인.
+- **판정**: 양호 (추가 결함 없음).
 
 ---

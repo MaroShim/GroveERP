@@ -236,15 +236,17 @@ func NewBridge(cfg Config) (BridgeRegistry, error) {
 			reg.payroll = &localPayrollBridge{svc: cfg.LocalPayroll}
 		}
 
-		reg.orchestrator = NewOrchestrator(
-			cfg.UOW,
-			reg.order,
-			reg.inventory,
-			reg.billing,
-			reg.customer,
-			reg.procurement,
-			reg.payroll,
-		)
+		if cfg.UOW != nil {
+			reg.orchestrator = NewOrchestrator(
+				cfg.UOW,
+				reg.order,
+				reg.inventory,
+				reg.billing,
+				reg.customer,
+				reg.procurement,
+				reg.payroll,
+			)
+		}
 		return reg, nil
 	}
 

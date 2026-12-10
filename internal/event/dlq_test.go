@@ -3,6 +3,7 @@ package event
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -163,6 +164,9 @@ func TestOrderFulfillmentConsumer_DLQIsolation(t *testing.T) {
 }
 
 func TestNatsDLQManager_LiveLifecycle(t *testing.T) {
+	if os.Getenv("GROVE_LIVE_NATS") != "1" {
+		t.Skip("set GROVE_LIVE_NATS=1 to run live NATS JetStream DLQ test")
+	}
 	nc, err := nats.Connect("nats://localhost:4222")
 	if err != nil {
 		t.Skipf("skipping live NATS test: %v", err)

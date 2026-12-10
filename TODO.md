@@ -273,7 +273,7 @@
 - [x] **Phase 4: 분산 인프라 부채 삭제 및 방어 (Radical KISS)**: 내부 도메인 동기화용 중복 컨슈머 바이패스 및 DLQ 에러 루프 원천 차단
 - [x] **Phase 5: Hermetic E2E 테스트 및 벤치마크 검증**: `grove test --hermetic` (< 2ms) 100% 패스, `go test -race` 통과, 실측 5,050.4 TPS 달성 및 리포트 확정
 
-### [ ] 6.10 전 코드베이스 적대적 제네시스 감사 (Full Codebase Adversarial Genesis Audit)
+### [x] 6.10 전 코드베이스 적대적 제네시스 감사 (Full Codebase Adversarial Genesis Audit)
 > 진행 기록: [`notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md`](notes/FULL_CODEBASE_ADVERSARIAL_AUDIT.ko.md)
 - [x] **[Scope A] `services/billing/`** (복식부기 전표, WORM 분개장, 대차평형, AR/AP/경비) - 완료 ([FIX-A-1~4] 도출)
 - [x] **[Scope B] `services/payroll/`** (급여 대장 산출, 4대보험 공제, 전표 기표, 급여 승인) - 완료 ([FIX-B-1~5] 도출)
@@ -281,7 +281,7 @@
 - [x] **[Scope D] `services/order/`** (주문 생성, 원자적 Outbox, 취소 Saga) - 완료 ([FIX-D-1~4] 도출)
 - [x] **[Scope E] `services/inventory/`** (재고 선점, 실시간 차감, 동시성 락, 복원) - 완료 ([FIX-E-1~5] 도출)
 - [x] **[Scope F] `services/procurement/`** (공급사, 발주, 입고 검수, 3-Way Matching) - 완료 ([FIX-F-1~5] 도출)
-- [ ] **Batch 3 ~ Batch 4 잔여 스코프 순차 감사 (Scope G ~ Scope L)** - 대기
+- [x] **Batch 3 ~ Batch 4 잔여 스코프 순차 감사 (Scope G ~ Scope L)** - 완료 ([FIX-J-1], [FIX-K-1] 완치 포함)
 
 ---
 
