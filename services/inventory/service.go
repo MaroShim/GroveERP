@@ -25,6 +25,7 @@ type Service struct {
 	outbox        db.OutboxRepository
 	locker        *cache.Locker
 	cache         cache.Cache
+	postingEngine *db.PostingEngine
 }
 
 // ServiceOption configures the Inventory Service.
@@ -62,6 +63,13 @@ func WithWarehouseRepo(w db.WarehouseRepository) ServiceOption {
 func WithOutbox(o db.OutboxRepository) ServiceOption {
 	return func(s *Service) {
 		s.outbox = o
+	}
+}
+
+// WithPostingEngine binds a centralized PostingEngine for shrinkage & COGS journal postings.
+func WithPostingEngine(pe *db.PostingEngine) ServiceOption {
+	return func(s *Service) {
+		s.postingEngine = pe
 	}
 }
 

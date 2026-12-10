@@ -149,6 +149,33 @@ type ProcurementExtensionRepository interface {
 	ListVendorReturns(ctx context.Context, poID string) ([]*VendorReturn, error)
 }
 
+// FiscalPeriodRepository manages accounting period open/close lifecycle and PeriodLockChecker.
+type FiscalPeriodRepository interface {
+	PeriodLockChecker
+	OpenPeriod(ctx context.Context, companyID, fiscalPeriod, actor string) (*FiscalPeriod, error)
+	ClosePeriod(ctx context.Context, companyID, fiscalPeriod, actor string) (*FiscalPeriod, error)
+	GetPeriod(ctx context.Context, companyID, fiscalPeriod string) (*FiscalPeriod, error)
+}
+
+// StockTransferRepository manages two-phase inter-warehouse stock transfers.
+type StockTransferRepository interface {
+	CreateStockTransfer(ctx context.Context, tr *StockTransfer) error
+	CompleteStockTransfer(ctx context.Context, transferID, actor string) (*StockTransfer, error)
+	GetStockTransfer(ctx context.Context, transferID string) (*StockTransfer, error)
+}
+
+// CostingRepository manages inventory cost layers and Moving Average / FIFO COGS consumption.
+type CostingRepository interface {
+	AddCostLayer(ctx context.Context, layer *InventoryCostLayer) error
+	ConsumeCostLayers(ctx context.Context, itemID string, qty int32, method CostingMethod, actor string) (int64, error)
+	ListCostLayers(ctx context.Context, itemID string) ([]*InventoryCostLayer, error)
+}
+
+// ReportingRepository aggregates journal lines against COA for Trial Balance & Financial Statements.
+type ReportingRepository interface {
+	GetTrialBalance(ctx context.Context) ([]*TrialBalanceRow, error)
+}
+
 // OrderCursorRepository provides O(1) ULID keyset pagination for large order tables.
 type OrderCursorRepository interface {
 	ListByCursor(ctx context.Context, cursorID string, limit int32) ([]*Order, error)

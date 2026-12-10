@@ -66,9 +66,14 @@ func NewMemoryRegistry() *MemoryRegistry {
 		{Code: "1001", Name: "보통예금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "1100", Name: "외상매출금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "1200", Name: "재고자산", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "1350", Name: "선급세금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "2100", Name: "외상매입금", Type: "LIABILITY", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "2550", Name: "부가세예수금", Type: "LIABILITY", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "2560", Name: "부가세대급금", Type: "ASSET", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "3100", Name: "자본금", Type: "EQUITY", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "4001", Name: "상품매출", Type: "REVENUE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "5001", Name: "매출원가", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "5002", Name: "재고감모손실", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "6001", Name: "여비교통비", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "6002", Name: "복리후생비", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "6003", Name: "급여", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
@@ -94,6 +99,7 @@ func NewMemoryRegistry() *MemoryRegistry {
 			byIK:     make(map[string]*db.Invoice),
 			journals: make(map[string]*db.JournalEntry),
 			lines:    make(map[string][]*db.JournalLine),
+			finRepo:  finRepo,
 		},
 		finance: finRepo,
 		customers: &memoryCustomerRepo{
@@ -188,9 +194,11 @@ func (r *memoryItemRepo) Update(ctx context.Context, id string, name string, pri
 // --- In-Memory Inventory ---
 
 type memoryInventoryRepo struct {
-	mu     sync.RWMutex
-	data   map[string]*db.Inventory
-	txRepo *memoryInventoryTxRepo
+	mu         sync.RWMutex
+	data       map[string]*db.Inventory
+	transfers  map[string]*db.StockTransfer
+	costLayers []*db.InventoryCostLayer
+	txRepo     *memoryInventoryTxRepo
 }
 
 func (r *memoryInventoryRepo) Get(ctx context.Context, itemID string) (*db.Inventory, error) {
@@ -562,6 +570,7 @@ type memoryBillingRepo struct {
 	byIK     map[string]*db.Invoice
 	journals map[string]*db.JournalEntry
 	lines    map[string][]*db.JournalLine
+	finRepo  *memoryFinanceRepo
 }
 
 func (r *memoryBillingRepo) CreateInvoice(ctx context.Context, invoice *db.Invoice) error {
@@ -944,6 +953,7 @@ type memoryFinanceRepo struct {
 	receipts map[string]*db.PaymentReceipt
 	payments map[string]*db.VendorPayment
 	claims   map[string]*db.ExpenseClaim
+	periods  map[string]*db.FiscalPeriod
 }
 
 func (r *memoryFinanceRepo) GetAccount(ctx context.Context, code string) (*db.Account, error) {

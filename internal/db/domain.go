@@ -267,4 +267,79 @@ type ExpenseClaim struct {
 	UpdatedBy      string    `json:"updated_by"`
 }
 
+// FiscalPeriod represents an accounting period lock boundary (YYYY-MM).
+type FiscalPeriod struct {
+	ID           string     `json:"id"`
+	CompanyID    string     `json:"company_id"`
+	FiscalPeriod string     `json:"fiscal_period"`
+	Status       string     `json:"status"` // "OPEN", "CLOSED"
+	ClosedAt     *time.Time `json:"closed_at,omitempty"`
+	ClosedBy     string     `json:"closed_by,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	CreatedBy    string     `json:"created_by"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	UpdatedBy    string     `json:"updated_by"`
+}
+
+// StockTransfer represents a two-stage inter-warehouse transfer (IN_TRANSIT -> RECEIVED).
+type StockTransfer struct {
+	ID              string     `json:"id"`
+	ItemID          string     `json:"item_id"`
+	FromWarehouseID string     `json:"from_warehouse_id"`
+	ToWarehouseID   string     `json:"to_warehouse_id"`
+	Quantity        int32      `json:"quantity"`
+	Status          string     `json:"status"` // "IN_TRANSIT", "RECEIVED"
+	ReceivedAt      *time.Time `json:"received_at,omitempty"`
+	ReceivedBy      string     `json:"received_by,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	CreatedBy       string     `json:"created_by"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	UpdatedBy       string     `json:"updated_by"`
+}
+
+// CostingMethod selects inventory valuation methodology for COGS.
+type CostingMethod string
+
+const (
+	CostingMovingAvg CostingMethod = "MOVING_AVG"
+	CostingFIFO      CostingMethod = "FIFO"
+)
+
+// InventoryCostLayer tracks receipt lot unit cost and remaining quantity for Moving Average & FIFO.
+type InventoryCostLayer struct {
+	ID           string    `json:"id"`
+	ItemID       string    `json:"item_id"`
+	WarehouseID  string    `json:"warehouse_id"`
+	UnitCost     int64     `json:"unit_cost"`
+	RemainingQty int32     `json:"remaining_qty"`
+	ReceivedAt   time.Time `json:"received_at"`
+	CreatedAt    time.Time `json:"created_at"`
+	CreatedBy    string    `json:"created_by"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	UpdatedBy    string    `json:"updated_by"`
+}
+
+// TrialBalanceRow aggregates posted debit and credit totals per COA account.
+type TrialBalanceRow struct {
+	AccountCode string `json:"account_code"`
+	AccountName string `json:"account_name"`
+	AccountType string `json:"account_type"`
+	TotalDebit  int64  `json:"total_debit"`
+	TotalCredit int64  `json:"total_credit"`
+}
+
+// FinancialStatements aggregates Trial Balance, Income Statement, and Balance Sheet.
+type FinancialStatements struct {
+	TrialBalance       []*TrialBalanceRow `json:"trial_balance"`
+	TotalDebit         int64              `json:"total_debit"`
+	TotalCredit        int64              `json:"total_credit"`
+	TotalRevenue       int64              `json:"total_revenue"`
+	TotalCOGS          int64              `json:"total_cogs"`
+	TotalOtherExpenses int64              `json:"total_other_expenses"`
+	NetIncome          int64              `json:"net_income"`
+	TotalAssets        int64              `json:"total_assets"`
+	TotalLiabilities   int64              `json:"total_liabilities"`
+	TotalEquity        int64              `json:"total_equity"`
+}
+
 

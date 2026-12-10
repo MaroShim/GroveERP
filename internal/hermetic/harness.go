@@ -61,16 +61,24 @@ type Result struct {
 func NewHarness() (*Harness, error) {
 	mem := NewMemoryRegistry()
 
+	var lockChecker db.PeriodLockChecker
+	if lc, ok := mem.Finance().(db.PeriodLockChecker); ok {
+		lockChecker = lc
+	}
+	pe := db.NewPostingEngine(mem.Billing(), lockChecker, nil)
+
 	prodSvc := product.NewService(mem.Items())
 	invSvc := inventory.NewService(mem.Inventories(),
 		inventory.WithTransactionRepo(mem.InventoryTransactions()),
 		inventory.WithWarehouseRepo(mem.Warehouses()),
 		inventory.WithOutbox(mem.Outbox()),
+		inventory.WithPostingEngine(pe),
 	)
 	billSvc := billing.NewService(
 		billing.WithRepository(mem.Billing()),
 		billing.WithFinanceRepo(mem.Finance()),
 		billing.WithCustomerRepo(mem.Customers()),
+		billing.WithPostingEngine(pe),
 	)
 	orderSvc := order.NewService(mem.Orders(), mem.Outbox(),
 		order.WithInventory(invSvc),
@@ -84,6 +92,7 @@ func NewHarness() (*Harness, error) {
 		procurement.WithBilling(billSvc),
 		procurement.WithBillingRepo(mem.Billing()),
 		procurement.WithFinanceRepo(mem.Finance()),
+		procurement.WithPostingEngine(pe),
 	)
 	paySvc := payroll.NewService(mem.Payroll(),
 		payroll.WithBillingRepo(mem.Billing()),
