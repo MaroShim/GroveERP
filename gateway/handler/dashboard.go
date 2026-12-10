@@ -85,6 +85,11 @@ type DashboardHandler struct {
 	statusCache StatusViewData
 	cacheExpiry time.Time
 	statusTTL   time.Duration
+
+	dlqMu     sync.RWMutex
+	dlqCache  []*DLQRecordViewData
+	dlqCount  int
+	dlqExpiry time.Time
 }
 
 func NewDashboardHandler(b bridge.BridgeRegistry, opts ...DashboardOption) (*DashboardHandler, error) {
@@ -949,9 +954,30 @@ func (h *DashboardHandler) fetchDLQRecords(ctx context.Context) ([]*DLQRecordVie
 	if h.dlq == nil {
 		return []*DLQRecordViewData{}, 0
 	}
-	records, err := h.dlq.List(ctx)
+
+	now := time.Now()
+	h.dlqMu.RLock()
+	if now.Before(h.dlqExpiry) && h.dlqCache != nil {
+		cached, cnt := h.dlqCache, h.dlqCount
+		h.dlqMu.RUnlock()
+		return cached, cnt
+	}
+	h.dlqMu.RUnlock()
+
+	// Bound NATS JetStream KV lookup to 100ms so dashboard rendering never stalls when NATS is slow/offline.
+	qctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+
+	records, err := h.dlq.List(qctx)
 	if err != nil {
-		return []*DLQRecordViewData{}, 0
+		h.dlqMu.Lock()
+		if h.dlqCache == nil {
+			h.dlqCache = []*DLQRecordViewData{}
+		}
+		h.dlqExpiry = time.Now().Add(15 * time.Second)
+		cached, cnt := h.dlqCache, h.dlqCount
+		h.dlqMu.Unlock()
+		return cached, cnt
 	}
 	activeCount := 0
 	views := make([]*DLQRecordViewData, 0, len(records))
@@ -976,6 +1002,13 @@ func (h *DashboardHandler) fetchDLQRecords(ctx context.Context) ([]*DLQRecordVie
 			FailedAt:        r.FailedAt.Format("2006-01-02 15:04:05"),
 		})
 	}
+
+	h.dlqMu.Lock()
+	h.dlqCache = views
+	h.dlqCount = activeCount
+	h.dlqExpiry = time.Now().Add(5 * time.Second)
+	h.dlqMu.Unlock()
+
 	return views, activeCount
 }
 

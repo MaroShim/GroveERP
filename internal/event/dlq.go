@@ -196,7 +196,7 @@ func (m *NatsDLQManager) Isolate(
 
 // List returns all active DeadLetterRecords from KV storage.
 func (m *NatsDLQManager) List(ctx context.Context) ([]*DeadLetterRecord, error) {
-	keys, err := m.kv.Keys()
+	keys, err := m.kv.Keys(nats.Context(ctx))
 	if err != nil {
 		if errorsIsNoKeys(err) {
 			return []*DeadLetterRecord{}, nil
@@ -206,6 +206,9 @@ func (m *NatsDLQManager) List(ctx context.Context) ([]*DeadLetterRecord, error) 
 
 	records := make([]*DeadLetterRecord, 0, len(keys))
 	for _, k := range keys {
+		if ctx.Err() != nil {
+			break
+		}
 		entry, err := m.kv.Get(k)
 		if err != nil {
 			continue
