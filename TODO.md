@@ -286,6 +286,32 @@
 
 ---
 
+## Priority 7. 원점 재평가 기반 전략적 개선 로드맵 (Phase A ~ D)
+
+> 설계 문서: [`notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md`](notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md)
+
+### [x] 7.1 Phase A: 품질 및 신뢰성 마감 (`v0.5.x` Baseline Hardening) — **[완료]**
+- [x] `NewBridge` UOW 미설정 Orchestrator 우회 결함(`[FIX-J-1]`) 및 DLQ 재처리/삭제 캐시 미무효화 결함(`[FIX-K-1]`) 수정
+- [x] 라이브 NATS 테스트 가드 적용 및 `go test -race ./...` 전 패키지 100% PASS 달성
+- [x] 전 코드베이스 적대적 감사(`Scope G ~ Scope L`) 마무리 및 LionSQL Shadow 패리티 (`total mismatches = 0`) 확인
+- [x] 최종 사용자 매뉴얼([`doc/USER_MANUAL.ko.md`](doc/USER_MANUAL.ko.md)) 작성 완료
+
+### [ ] 7.2 Phase B: 실사용 검증(Dogfooding) 및 현업형 UI/UX 다듬기 — **[단기 1순위]**
+- [ ] 웹 UI 8개 LNB 탭 실사용 전수 점검 (`v0.2.0~v0.5.0` 신규 기능 노출, 검색/필터/페이지네이션, 빈 상태 및 에러 안내)
+- [ ] 고밀도 입력 화면(다중 행 전표 입력, 재고 실사 등)용 경량 JS(`Alpine.js` 등 `//go:embed`) 부분 도입으로 키보드 내비게이션·즉시 합계 검증 지원
+- [ ] 기초 세팅부터 월말 마감까지 브라우저 E2E 시뮬레이션 완주 및 `v0.5.0` 공개 릴리스(`README.md` 매뉴얼/데모 링크) 정비
+
+### [ ] 7.3 Phase C: `JSONB` 기반 동적 확장 계층 (`custom_fields`) 도입 — **[중기 2순위]**
+- [ ] `products`, `customers`, `orders`, `journal_entries`, `employees` 등에 `custom_fields JSONB` 확장 컬럼 추가 (MariaDB `JSON` 듀얼 방언 매핑)
+- [ ] 엔티티별 커스텀 필드 메타데이터 레지스트리(키, 라벨, 타입, 필수 검증) 구현
+- [ ] 재컴파일 없는 `htmx` 동적 폼/테이블 및 Sonic API JSON 자동 바인딩 구현
+
+### [ ] 7.4 Phase D: 타겟 시장 집중 및 차세대 아키텍처 연동 — **[중장기 3순위]**
+- [ ] 고경합 커머스/물류/핀테크 백오피스 및 K-ERP 경량 고성능 ERP 특화 규정·자동화 심화
+- [ ] `6.1`~`6.5` 차세대 R&D 연동 (`pglogrepl` WAL CDC, DuckDB/Arrow OLAP, Wasm 플러그인, 무중단 핫 리로드)
+
+---
+
 ## Completed Milestones Archive (완료된 작업 이력)
 
 ### [x] M1. 코어 아키텍처 & 고성능 엔지니어링 베이스라인 [INVARIANT:HighThroughputBaseline]
