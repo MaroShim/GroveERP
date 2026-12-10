@@ -1,15 +1,12 @@
 package db
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"embed"
 	"fmt"
-	"io"
 	"io/fs"
 	"strings"
-	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -62,9 +59,6 @@ func GetMigrationFS(driver string) (fs.FS, string, string, error) {
 		sub, err := fs.Sub(postgresMigrations, "migrations/postgres")
 		if err != nil {
 			return nil, "", "", fmt.Errorf("failed to get postgres migration fs: %w", err)
-		}
-		if strings.EqualFold(strings.TrimSpace(driver), DriverLionSQL) {
-			return &lionSQLMigrationFS{base: sub}, ".", "postgres", nil
 		}
 		return sub, ".", "postgres", nil
 	}
@@ -150,73 +144,3 @@ func RunWithDB(ctx context.Context, driver string, db *sql.DB, command string, a
 		return goose.RunContext(ctx, cmd, db, dir, args...)
 	}
 }
-
-// lionSQLMigrationFS adapts PostgreSQL DDL migrations (such as 00020 ClickHouse-style
-// dynamic PARTITION BY syntax) for LionSQL without duplicating the entire migrations tree.
-type lionSQLMigrationFS struct {
-	base fs.FS
-}
-
-func rewriteLionSQL00020(raw []byte) []byte {
-	s := string(raw)
-	s = strings.Replace(s, ") PARTITION BY RANGE (fiscal_year);", ") PARTITION BY fiscal_year;", 1)
-	const pgChildren = `CREATE TABLE IF NOT EXISTS ledger_archive_2025 PARTITION OF ledger_archive_partitioned
-    FOR VALUES FROM (2025) TO (2026);
-CREATE TABLE IF NOT EXISTS ledger_archive_2026 PARTITION OF ledger_archive_partitioned
-    FOR VALUES FROM (2026) TO (2027);
-CREATE TABLE IF NOT EXISTS ledger_archive_2027 PARTITION OF ledger_archive_partitioned
-    FOR VALUES FROM (2027) TO (2028);`
-	s = strings.Replace(s, pgChildren, "-- LionSQL auto-creates partitions dynamically on insert (PARTITION BY fiscal_year).", 1)
-	return []byte(s)
-}
-
-func (f *lionSQLMigrationFS) Open(name string) (fs.File, error) {
-	if name == "00020_phase8_privacy_and_partitioning.sql" {
-		raw, err := fs.ReadFile(f.base, name)
-		if err != nil {
-			return nil, err
-		}
-		rewritten := rewriteLionSQL00020(raw)
-		return &memReadFile{name: name, data: rewritten, r: bytes.NewReader(rewritten)}, nil
-	}
-	return f.base.Open(name)
-}
-
-func (f *lionSQLMigrationFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	return fs.ReadDir(f.base, name)
-}
-
-func (f *lionSQLMigrationFS) ReadFile(name string) ([]byte, error) {
-	raw, err := fs.ReadFile(f.base, name)
-	if err != nil {
-		return nil, err
-	}
-	if name == "00020_phase8_privacy_and_partitioning.sql" {
-		return rewriteLionSQL00020(raw), nil
-	}
-	return raw, nil
-}
-
-type memReadFile struct {
-	name string
-	data []byte
-	r    *bytes.Reader
-}
-
-func (m *memReadFile) Stat() (fs.FileInfo, error) { return memFileInfo{name: m.name, size: int64(len(m.data))}, nil }
-func (m *memReadFile) Read(p []byte) (int, error) { return m.r.Read(p) }
-func (m *memReadFile) Close() error               { return nil }
-
-type memFileInfo struct {
-	name string
-	size int64
-}
-
-func (i memFileInfo) Name() string       { return i.name }
-func (i memFileInfo) Size() int64        { return i.size }
-func (i memFileInfo) Mode() fs.FileMode  { return 0444 }
-func (i memFileInfo) ModTime() time.Time { return time.Time{} }
-func (i memFileInfo) IsDir() bool        { return false }
-func (i memFileInfo) Sys() any           { return nil }
-
-var _ io.Reader = (*memReadFile)(nil)
