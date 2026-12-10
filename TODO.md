@@ -15,7 +15,7 @@
 
 ---
 
-## Priority 1. Grove Module Architecture 기반 완성 (Foundation First)
+## Phase 1. Grove Module Architecture 기반 완성 (Foundation First)
 
 > 설계 문서: [`notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md`](notes/GROVE_MODULE_ARCHITECTURE_PLAN.ko.md)  
 > 목표: 도메인 모듈을 본격적으로 찍어내기 전에 모듈 생명주기, 라우트 위임, 경계 검사 자동화를 먼저 완성합니다.
@@ -33,7 +33,7 @@
 
 ---
 
-## Priority 2. Grove ERP 도메인 모듈 단계적 확장 (Clean-Room Modules)
+## Phase 2. Grove ERP 도메인 모듈 단계적 확장 (Clean-Room Modules)
 
 > 설계 문서: [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md)  
 > 방식: 외부 코드는 복사하지 않고 도메인 개념·필드 구성·검증 규칙만 참고하여 Grove 표준 파이프라인(`.proto` ➔ `hermetic` 0.5ms 검증 ➔ `sqlc` 듀얼 DB ➔ `Module` & `Bridge` ➔ `htmx` UI)으로 100% 새로 작성합니다.
@@ -134,7 +134,7 @@
 
 ---
 
-## Priority 3. 벤치마크 편의성 및 런타임 / IPC 튜닝 (Performance & Ops)
+## Phase 3. 벤치마크 편의성 및 런타임 / IPC 튜닝 (Performance & Ops)
 
 ### [ ] 3.1 벤치마크 사전 재고 자동 주입 및 진단 보강
 - [ ] `grove bench --concurrency` 실행 시 대상 품목(`HERMAN-AERON-B`)의 재고를 사전 검사하고 부족 시 자동 충전하는 옵션 추가
@@ -166,7 +166,7 @@
 
 ---
 
-## Priority 4. v1.0.0 공식 릴리즈 & 프로덕션 패키징 (Production Packaging & Release)
+## Phase 4. v1.0.0 공식 릴리즈 & 프로덕션 패키징 (Production Packaging & Release)
 
 ### [ ] 4.1 초경량 프로덕션 Dockerfile 최적화
 - [ ] 멀티스테이지 정적 컴파일(`CGO_ENABLED=0`) 기반의 30MB 이하 순수 스크래치 컨테이너 이미지 패키징
@@ -192,7 +192,7 @@
 
 ---
 
-## Priority 5. 대규모 트래픽 확장 백로그 (Future Scale-Out)
+## Phase 5. 대규모 트래픽 확장 백로그 (Future Scale-Out)
 
 ### [x] 5.0 품목 분산(100+ SKU) 경량 JSON REST API 고부하 벤치마크 및 1,000+ TPS 검증 (완료)
 - [x] `internal/benchmark/load.go`: `LoadConfig` 구조체 도입, `--endpoint=api` (JSON REST `POST /api/orders`) 및 다중 SKU 분산 워커 파이프라인 구현
@@ -222,7 +222,7 @@
 
 ---
 
-## Priority 6. 차세대 기술 혁신 및 플랫폼 고도화 (Technical Innovations & Advanced Platform)
+## Phase 6. 차세대 기술 혁신 및 플랫폼 고도화 (Technical Innovations & Advanced Platform)
 
 > 상세 설계 및 전체 10대 혁신안: [`notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md`](notes/GROVE_TECHNICAL_INNOVATION_PLAN.ko.md)
 
@@ -286,7 +286,7 @@
 
 ---
 
-## Priority 7. 원점 재평가 기반 전략적 개선 로드맵 (Phase A ~ D)
+## Phase 7. 원점 재평가 기반 전략적 개선 로드맵 (Stage A ~ D)
 
 > 설계 문서: [`notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md`](notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md)
 
