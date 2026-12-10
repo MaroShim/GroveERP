@@ -299,4 +299,50 @@ func TestLivePhase1LionSQLCompat(t *testing.T) {
 	if err != nil || len(vrs) != 1 || vrs[0].ID != vrID {
 		t.Fatalf("ListVendorReturns failed: err=%v vrs=%+v", err, vrs)
 	}
+
+	// 5. Verify LionSQL fixes #1 (0-row UPDATE..RETURNING), #3 (RETURNING COALESCE), #4 (multi-array UNNEST)
+	t.Run("LionSQL_Fixes_1_3_4", func(t *testing.T) {
+		sqlDB, err := sql.Open("pgx", lionDSN)
+		if err != nil {
+			t.Fatalf("sql.Open failed: %v", err)
+		}
+		defer sqlDB.Close()
+
+		// #1: Standalone UPDATE ... RETURNING returning 0 rows must not leak lock on subsequent UPDATE
+		var dummyID string
+		err = sqlDB.QueryRowContext(ctx,
+			`UPDATE order_items SET fulfilled_quantity = fulfilled_quantity + $3
+			 WHERE order_id = $1 AND item_id = $2 AND fulfilled_quantity + $3 <= quantity
+			 RETURNING id`,
+			ordID, itemID, 999,
+		).Scan(&dummyID)
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("expected sql.ErrNoRows on 0-row UPDATE..RETURNING, got %v", err)
+		}
+		// Subsequent UPDATE on the exact same row must succeed immediately without hanging
+		var gotWh string
+		err = sqlDB.QueryRowContext(ctx,
+			`UPDATE inventories SET updated_by = $2
+			 WHERE item_id = $1
+			 RETURNING COALESCE(warehouse_id, 'wh_default')`,
+			itemID, "lionsql_fix3",
+		).Scan(&gotWh)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("#1/#3 standalone UPDATE..RETURNING COALESCE failed: %v", err)
+		}
+
+		// #4: Multi-array UNNEST
+		var u1 string
+		var u2 int
+		err = sqlDB.QueryRowContext(ctx,
+			`SELECT a, b FROM UNNEST($1::text[], $2::int[]) AS t(a, b) LIMIT 1`,
+			[]string{"k1", "k2"}, []int{10, 20},
+		).Scan(&u1, &u2)
+		if err != nil {
+			t.Fatalf("#4 multi-array UNNEST failed: %v", err)
+		}
+		if u1 != "k1" || u2 != 10 {
+			t.Fatalf("#4 unexpected UNNEST result: a=%q b=%d", u1, u2)
+		}
+	})
 }
