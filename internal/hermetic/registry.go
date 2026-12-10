@@ -78,6 +78,7 @@ func NewMemoryRegistry() *MemoryRegistry {
 		{Code: "5150", Name: "내부매입", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "6030", Name: "외환차손", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "6035", Name: "외화환산손실", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
+		{Code: "6040", Name: "지급수수료", Type: "EXPENSE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "7010", Name: "외환차익", Type: "REVENUE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "7015", Name: "외화환산이익", Type: "REVENUE", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
 		{Code: "2550", Name: "부가세예수금", Type: "LIABILITY", Status: "ACTIVE", CreatedAt: now, UpdatedAt: now, CreatedBy: "system", UpdatedBy: "system"},
@@ -986,6 +987,8 @@ type memoryFinanceRepo struct {
 	wbsProjects  map[string]*db.WBSProject
 	inspections  map[string]*db.QualityInspection
 	subs         map[string]*db.SubscriptionContract
+	bankLines    map[string]*db.BankStatementLine
+	etaxInvoices map[string]*db.ETaxInvoice
 }
 
 func (r *memoryFinanceRepo) GetAccount(ctx context.Context, code string) (*db.Account, error) {

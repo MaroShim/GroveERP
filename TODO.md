@@ -326,5 +326,5 @@
 
 ### [ ] `v0.4.0` Stage 3: 엔터프라이즈 운영·대외 연동·고가용성 확장 (Scenario 21 ~ 30)
 - [x] Phase 6 (Scenario 21 ~ 25): 표준원가/PPV, 공정 라우팅(CRP), 프로젝트(WBS/POC), 품질검사(QMS), 구독 이연수익
-- [ ] Phase 7 (Scenario 26 ~ 27): 은행 자동 대사, 전자세금계산서(ASP)/부가세 전자신고
+- [x] Phase 7 (Scenario 26 ~ 27): 은행 자동 대사, 전자세금계산서(ASP)/부가세 전자신고
 - [ ] Phase 8 (Scenario 28 ~ 30): 개인정보 암호화/마스킹, 100만 행 파티셔닝(PG/LionSQL 방언 분리), HA/Chaos 무손실 검증

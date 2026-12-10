@@ -252,6 +252,16 @@ type EnterpriseOpsRepository interface {
 	RecognizeSubscriptionMonth(ctx context.Context, id, actor string) (*SubscriptionContract, int64, error)
 }
 
+// TreasuryTaxRepository manages Phase 7 Bank Reconciliation and E-Tax Invoices (Scenarios 26-27).
+type TreasuryTaxRepository interface {
+	CreateBankLine(ctx context.Context, line *BankStatementLine) error
+	UpdateBankLineMatch(ctx context.Context, id, matchStatus, matchedDocID, journalID, actor string) (*BankStatementLine, error)
+	ListBankLines(ctx context.Context, bankAccount string) ([]*BankStatementLine, error)
+	CreateETaxInvoice(ctx context.Context, etax *ETaxInvoice) error
+	UpdateETaxStatus(ctx context.Context, id, status, ntsIssueID, lastError string, retryDelta int32, actor string) (*ETaxInvoice, error)
+	ListETaxInvoices(ctx context.Context) ([]*ETaxInvoice, error)
+}
+
 // OrderCursorRepository provides O(1) ULID keyset pagination for large order tables.
 type OrderCursorRepository interface {
 	ListByCursor(ctx context.Context, cursorID string, limit int32) ([]*Order, error)

@@ -431,6 +431,8 @@ func TestMigrationsParityAndAuditColumnsRegression(t *testing.T) {
 		"wbs_projects",
 		"quality_inspections",
 		"subscription_contracts",
+		"bank_statement_lines",
+		"e_tax_invoices",
 		"created_at",
 		"created_by",
 		"updated_at",
