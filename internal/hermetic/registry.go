@@ -989,6 +989,7 @@ type memoryFinanceRepo struct {
 	subs         map[string]*db.SubscriptionContract
 	bankLines    map[string]*db.BankStatementLine
 	etaxInvoices map[string]*db.ETaxInvoice
+	piiRecords   map[string]*db.PIIRecord
 }
 
 func (r *memoryFinanceRepo) GetAccount(ctx context.Context, code string) (*db.Account, error) {

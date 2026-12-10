@@ -433,6 +433,8 @@ func TestMigrationsParityAndAuditColumnsRegression(t *testing.T) {
 		"subscription_contracts",
 		"bank_statement_lines",
 		"e_tax_invoices",
+		"pii_vault_records",
+		"ledger_archive_partitioned",
 		"created_at",
 		"created_by",
 		"updated_at",

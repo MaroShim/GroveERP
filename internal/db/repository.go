@@ -262,6 +262,13 @@ type TreasuryTaxRepository interface {
 	ListETaxInvoices(ctx context.Context) ([]*ETaxInvoice, error)
 }
 
+// PrivacyRepository manages encrypted PII storage and retention anonymization (Scenario 28).
+type PrivacyRepository interface {
+	StorePIIRecord(ctx context.Context, rec *PIIRecord) error
+	GetPIIRecord(ctx context.Context, entityType, entityID, fieldName string) (*PIIRecord, error)
+	AnonymizeExpiredPII(ctx context.Context, asOf time.Time, actor string) (int64, error)
+}
+
 // OrderCursorRepository provides O(1) ULID keyset pagination for large order tables.
 type OrderCursorRepository interface {
 	ListByCursor(ctx context.Context, cursorID string, limit int32) ([]*Order, error)
