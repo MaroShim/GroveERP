@@ -206,7 +206,7 @@ type tdsUOW struct {
 }
 
 func (u *tdsUOW) Execute(ctx context.Context, fn func(tx Tx) error) error {
-	return retryOnTDSConflict(ctx, 5, func() error {
+	return retryOnTDSConflict(ctx, 8, func() error {
 		sqlTx, err := u.reg.db.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("failed to begin lionsql tds tx: %w", err)
@@ -249,7 +249,7 @@ func (r *tdsRegistry) CreateOrderAtomicTDS(ctx context.Context, req AtomicOrderT
 	}
 
 	var inv Inventory
-	err = retryOnTDSConflict(ctx, 5, func() error {
+	err = retryOnTDSConflict(ctx, 8, func() error {
 		qErr := r.db.QueryRowContext(ctx, "sp_CreateOrderAtomic",
 			sql.Named("item_id", req.ItemID),
 			sql.Named("qty", req.Quantity),

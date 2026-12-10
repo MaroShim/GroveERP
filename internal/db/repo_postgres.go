@@ -317,7 +317,7 @@ type pgUOW struct {
 }
 
 func (u *pgUOW) Execute(ctx context.Context, fn func(tx Tx) error) error {
-	return retryOnConflict(ctx, 5, isPGRetryableConflict, func() error {
+	return retryOnConflict(ctx, 8, isPGRetryableConflict, func() error {
 		tx, err := u.pool.Begin(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to begin postgres transaction: %w", err)
