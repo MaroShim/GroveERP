@@ -510,6 +510,37 @@ func (r *memoryOrderRepo) UpdateStatus(ctx context.Context, id string, status st
 	return nil
 }
 
+func (r *memoryOrderRepo) ListByCursor(ctx context.Context, cursorID string, limit int32) ([]*db.Order, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var ids []string
+	for id := range r.orders {
+		if cursorID == "" || id < cursorID {
+			ids = append(ids, id)
+		}
+	}
+	// Descending ULID order
+	for i := 0; i < len(ids); i++ {
+		for j := i + 1; j < len(ids); j++ {
+			if ids[j] > ids[i] {
+				ids[i], ids[j] = ids[j], ids[i]
+			}
+		}
+	}
+	if int32(len(ids)) > limit {
+		ids = ids[:limit]
+	}
+	res := make([]*db.Order, len(ids))
+	for i, id := range ids {
+		cp := *r.orders[id]
+		res[i] = &cp
+	}
+	return res, nil
+}
+
 func (r *memoryOrderRepo) FulfillOrderItem(ctx context.Context, orderID, itemID string, fulfillQty int32, updatedBy string) (*db.OrderItem, string, error) {
 	if fulfillQty <= 0 {
 		return nil, "", db.ErrInvalidFulfillmentQty

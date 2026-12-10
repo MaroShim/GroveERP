@@ -328,3 +328,7 @@
 - [x] Phase 6 (Scenario 21 ~ 25): 표준원가/PPV, 공정 라우팅(CRP), 프로젝트(WBS/POC), 품질검사(QMS), 구독 이연수익
 - [x] Phase 7 (Scenario 26 ~ 27): 은행 자동 대사, 전자세금계산서(ASP)/부가세 전자신고
 - [x] Phase 8 (Scenario 28 ~ 30): 개인정보 암호화/마스킹, 100만 행 파티셔닝(PG/LionSQL 방언 분리), HA/Chaos 무손실 검증
+
+### [x] `v0.5.0` Stage 4: 실사용자 UX · 문서 출력 · 일괄 입출력 (Scenario 31 ~ 36)
+- [x] Phase 9 (Scenario 31 ~ 34): 거래증빙/급여/재무제표 PDF 출력 엔진(`internal/docgen`), CSV Dry-Run 일괄 업로드, Keyset 스트리밍 내보내기(UTF-8 BOM)
+- [x] Phase 10 (Scenario 35 ~ 36): htmx 다중 품목 입력 그리드 실시간 계산/검증, 통합 검색·필터 및 경영진 KPI 대시보드
