@@ -121,6 +121,7 @@ GroveERP는 Bytedance CloudWeGo 스택(Hertz, Kitex, Netpoll, Sonic)과 HashiCor
 - 기간 잠금·환율·세율·RBAC 조회는 `Rueidis L1 CSC (~100ns)`로 처리하고, 무거운 감사 JSON diff 적재 및 집계는 Outbox 비동기로 분리합니다.
 - 다건 품목·Lot·BOM은 `N+1` 루프 대신 `VALUES (...)`/`ANY($1)` 1-roundtrip 집합 쿼리를 사용하며, Phase 완료 시 `TestLiveRealisticERP3WayCompare` / `TestLive3WayCompare`로 성능 회귀를 점검합니다.
 - 모든 `v0.2.0`/`v0.3.0` 시나리오마다 예외·경계값·금지 전이를 포함한 독립 단위 테스트(Unit Test)와 PostgreSQL/MariaDB 마이그레이션 패리티·`-race` 회귀 테스트(Regression Test)를 필수 동반합니다(정상 경로만 테스트 금지).
+- **`[INVARIANT:LionSQLCompatibility]` LionSQL 호환성 필수**: 모든 신규 기능, DDL 마이그레이션, SQL 쿼리 및 Writable CTE는 반드시 LionSQL(PGWire/TDS)과 100% 호환되어야 하며, `ShadowRegistry` / `TestLiveShadowParityPG16VsLionSQL` 패리티 검증(`total mismatches = 0`)을 통과해야 합니다 (다중 배열 `UNNEST` 대신 다중 행 `VALUES` 사용, `UPDATE ... RETURNING` 내 `COALESCE` 배제 등).
 
 ---
 
