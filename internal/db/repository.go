@@ -21,6 +21,7 @@ var (
 	ErrInvalidReturnQty       = errors.New("invalid return quantity: must be positive")
 	ErrOverReturn             = errors.New("return quantity exceeds fulfilled or received quantity")
 	ErrMatchToleranceExceeded = errors.New("3-way matching tolerance exceeded: billed quantity or amount exceeds goods receipt")
+	ErrBudgetExceeded         = errors.New("budget exceeded: requested amount exceeds remaining department budget")
 )
 
 // ValidateJournalEntry enforces the fundamental double-entry balancing laws (WORM invariants):
@@ -200,6 +201,28 @@ type LotTraceabilityRepository interface {
 	AllocateLotsFEFO(ctx context.Context, itemID, orderID, customerID string, qty int32, actor string) ([]*LotAllocation, error)
 	TraceLotRecall(ctx context.Context, itemID, lotNumber string) ([]*LotAllocation, error)
 	ListLotsByItem(ctx context.Context, itemID string) ([]*InventoryLot, error)
+}
+
+// FXRepository manages multi-currency rates and open foreign-currency items (Scenario 14).
+type FXRepository interface {
+	UpsertFXRate(ctx context.Context, rate *FXRate) error
+	GetFXRate(ctx context.Context, fromCurrency, toCurrency, effectiveDate string) (*FXRate, error)
+	CreateFXOpenItem(ctx context.Context, item *FXOpenItem) error
+	SettleFXOpenItem(ctx context.Context, id, actor string) (*FXOpenItem, error)
+	ListOpenFXItems(ctx context.Context, companyID string) ([]*FXOpenItem, error)
+}
+
+// IntercompanyRepository manages bilateral intercompany trades for group consolidation (Scenario 15).
+type IntercompanyRepository interface {
+	CreateIntercompanyTx(ctx context.Context, ic *IntercompanyTransaction) error
+	ListIntercompanyTxs(ctx context.Context) ([]*IntercompanyTransaction, error)
+}
+
+// BudgetRepository manages department/account budget allocation and enforcement (Scenario 16).
+type BudgetRepository interface {
+	UpsertBudget(ctx context.Context, b *Budget) error
+	ConsumeBudget(ctx context.Context, departmentID, accountCode, fiscalPeriod string, amount int64, actor string) (*Budget, error)
+	GetBudget(ctx context.Context, departmentID, accountCode, fiscalPeriod string) (*Budget, error)
 }
 
 // OrderCursorRepository provides O(1) ULID keyset pagination for large order tables.
