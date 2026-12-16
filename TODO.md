@@ -9,6 +9,7 @@
 > - [`notes/GROVE_PRE_CORPUS_ARCHITECTURE_HARDENING_PLAN.ko.md`](notes/GROVE_PRE_CORPUS_ARCHITECTURE_HARDENING_PLAN.ko.md) (`v0.1.0` 아키텍처 바닥 정비 계획)
 > - [`notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md`](notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md) (20단계 엔터프라이즈 코퍼스 확충 계획: `v0.2.0` / `v0.3.0`)
 > - [`notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md`](notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md) (원점 재평가 및 전략적 개선 계획: Phase A~D)
+> - [`notes/GROVE_KR_LABOR_HR_AUTOMATION_PLAN.ko.md`](notes/GROVE_KR_LABOR_HR_AUTOMATION_PLAN.ko.md) (한국 근로기준법 기반 연차·시간외수당·퇴직금 자동화 계획)
 > - [`ROADMAP.md`](ROADMAP.md) (상위 전략 로드맵)
 >
 > **엔지니어링 원칙**: Radical KISS, Deletion-First, 100% Hermetic Test Pass (`grove test --hermetic` & `go test -race ./...`)
@@ -308,6 +309,12 @@
 
 ### [ ] 7.4 Phase D: 타겟 시장 집중 및 차세대 아키텍처 연동 — **[중장기 3순위]**
 - [ ] 고경합 커머스/물류/핀테크 백오피스 및 K-ERP 경량 고성능 ERP 특화 규정·자동화 심화
+- [ ] **7.4.1 한국 근로기준법 기반 HR/노무 3대 자동화** ([`notes/GROVE_KR_LABOR_HR_AUTOMATION_PLAN.ko.md`](notes/GROVE_KR_LABOR_HR_AUTOMATION_PLAN.ko.md))
+  - [ ] Step 1: `internal/l10n/kr/labor.go` 연차·통상임금/가산수당(주 52h)·퇴직금/퇴직소득세 순수 계산 엔진 및 경계값 단위 테스트
+  - [ ] Step 2: `00021_kr_labor_hr_automation.sql` 듀얼 마이그레이션(PG/LionSQL/MariaDB) 및 Repository/Hermetic 구현
+  - [ ] Step 3: `services/hrm` 연차/초과근무 및 `services/payroll` 급여 합산·퇴직금 WORM 원장 기표 연동
+  - [ ] Step 4: 대시보드 `view_hrm.html` / `view_payroll.html` UI 및 핸들러 연결
+  - [ ] Step 5: Hermetic E2E, `go test -race ./...`, LionSQL 마이그레이션 및 매뉴얼 동기화
 - [ ] `6.1`~`6.5` 차세대 R&D 연동 (`pglogrepl` WAL CDC, DuckDB/Arrow OLAP, Wasm 플러그인, 무중단 핫 리로드)
 
 ---
