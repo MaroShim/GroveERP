@@ -206,6 +206,12 @@ B2B 고객사를 등록하고 외상 거래 한도(Credit Limit)와 결제 조�
    - `IdP User ID`: 인증 시스템(PocketBase) 사용자 ID (연동 시 입력)
    - **`Register Employee`** 클릭 시 임직원이 등록됩니다.
 
+4. **`[HRM.04] Annual Leave Entitlement` (연차 유급휴가 산정, 근로기준법 제60조)**:
+   - `Hire Date`, `Target Date`, `Attendance (0~1.0)` 입력 후 **`Calculate Leave`**를 누르면 1년 미만 월차(최대 11일) 및 1년 이상 15일+매 2년 1일 가산(최대 25일) 규칙에 따른 발생 연차를 즉시 산출합니다.
+
+5. **`[HRM.05] Overtime / Night / Holiday & 52h Cap` (시간외수당 및 주 52시간 점검)**:
+   - `Monthly Ordinary Wage`(월 통상임금), `Overtime (min)`, `Night (min)`, `Holiday (min)`, `Weekly Hrs`를 입력 후 **`Calc Overtime`**을 누르면 월 209시간 기준 통상시급, 연장(1.5x)/야간(0.5x)/휴일(1.5x) 가산수당 및 주 52시간 초과 경고(`WARNING: 52h EXCEEDED`)를 확인합니다.
+
 ---
 
 ### 5.6. `[06] Events & DLQ` (주문 백본, 이벤트, 장애 재처리)
@@ -267,6 +273,9 @@ B2B 고객사를 등록하고 외상 거래 한도(Credit Limit)와 결제 조�
 
 3. **`[PAYROLL.03] Payslip Statutory Deduction Breakdown` (명세서 및 PDF 출력)**:
    - 배치 계산된 직원별 급여명세서와 4대보험 및 소득세 공제 상세 내역을 확인하며, 각 행의 **`PDF`** 버튼을 눌러 급여명세서 PDF를 출력할 수 있습니다.
+
+4. **`[PAYROLL.04] Statutory Severance & Retirement Tax Settlement` (퇴직금 및 퇴직소득세 산정)**:
+   - `Hire Date`, `Retire Date`, `3-Month Total Wages (KRW)`, `Daily Ordinary Wage` 입력 후 **`Calc Severance`**를 누르면 1년(365일) 이상 자격 판정, 통상임금 하한 보정, 퇴직금 총액, 근속연수공제·환산급여 기반 퇴직소득세/지방소득세 및 실지급액을 산출합니다.
 
 ---
 

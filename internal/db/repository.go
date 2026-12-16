@@ -545,3 +545,31 @@ type RepositoryRegistry interface {
 	Outbox() OutboxRepository
 	Close() error
 }
+
+// KRLaborRepository defines persistence for Korean Labor Standards Act leave, overtime, and severance.
+type KRLaborRepository interface {
+	UpsertLeaveBalance(ctx context.Context, b *LeaveBalance) error
+	GetLeaveBalance(ctx context.Context, employeeID string, fiscalYear int32) (*LeaveBalance, error)
+	ListLeaveBalances(ctx context.Context, fiscalYear int32) ([]*LeaveBalance, error)
+	DeductLeaveBalanceAtomic(ctx context.Context, employeeID string, fiscalYear int32, days float64, updatedBy string) (*LeaveBalance, error)
+
+	CreateLeaveRequest(ctx context.Context, req *LeaveRequest) error
+	GetLeaveRequest(ctx context.Context, id string) (*LeaveRequest, error)
+	ListLeaveRequests(ctx context.Context, employeeID string) ([]*LeaveRequest, error)
+	ApproveLeaveRequestAtomic(ctx context.Context, id, approvedBy string) (*LeaveRequest, error)
+
+	CreateOvertimeLog(ctx context.Context, log *OvertimeLog) error
+	GetOvertimeLog(ctx context.Context, id string) (*OvertimeLog, error)
+	ListOvertimeLogs(ctx context.Context, employeeID, periodMonth string) ([]*OvertimeLog, error)
+	ApproveOvertimeLogAtomic(ctx context.Context, id, approvedBy string) (*OvertimeLog, error)
+	SumApprovedOvertimePay(ctx context.Context, employeeID, periodMonth string) (int64, error)
+
+	CreateSeveranceSettlement(ctx context.Context, s *SeveranceSettlement) error
+	GetSeveranceByEmployee(ctx context.Context, employeeID string) (*SeveranceSettlement, error)
+	ListSeveranceSettlements(ctx context.Context) ([]*SeveranceSettlement, error)
+}
+
+// KRLaborProvider is an optional interface implemented by RepositoryRegistry engines supporting KR labor persistence.
+type KRLaborProvider interface {
+	KRLabor() KRLaborRepository
+}

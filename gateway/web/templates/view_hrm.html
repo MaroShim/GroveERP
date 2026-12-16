@@ -122,5 +122,73 @@
             </div>
         </div>
     </div>
+
+    <!-- Korean LSA Annual Leave Calculator Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[HRM.04] Annual Leave Entitlement (근로기준법 제60조)</span>
+            <span class="badge badge-accent">LSA Art. 60</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/hrm/leave/calc" hx-target="#leave-calc-result" hx-swap="innerHTML">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="lv_hire">Hire Date</label>
+                        <input type="date" id="lv_hire" name="hire_date" value="2024-01-01" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="lv_target">Target Date</label>
+                        <input type="date" id="lv_target" name="target_date" value="2026-12-16">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="lv_rate">Attendance (0~1.0)</label>
+                        <input type="number" step="0.01" min="0" max="1" id="lv_rate" name="attendance_rate" value="0.95">
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Calculate Leave</button>
+                    </div>
+                </div>
+            </form>
+            <div id="leave-calc-result" style="margin-top: 8px;"></div>
+        </div>
+    </div>
+
+    <!-- Korean LSA Overtime & 52h Cap Calculator Panel -->
+    <div class="box-frame">
+        <div class="box-title">
+            <span>[HRM.05] Overtime / Night / Holiday &amp; 52h Cap (제53·56조)</span>
+            <span class="badge badge-warn">209h Ordinary</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/hrm/overtime/calc" hx-target="#overtime-calc-result" hx-swap="innerHTML">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 2;">
+                        <label for="ot_wage">Monthly Ordinary Wage</label>
+                        <input type="number" id="ot_wage" name="monthly_ordinary_wage" value="4180000" min="0" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="ot_ot">Overtime (min)</label>
+                        <input type="number" id="ot_ot" name="overtime_minutes" value="120" min="0">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="ot_night">Night (min)</label>
+                        <input type="number" id="ot_night" name="night_minutes" value="60" min="0">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="ot_hol">Holiday (min)</label>
+                        <input type="number" id="ot_hol" name="holiday_minutes" value="0" min="0">
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="ot_wk">Weekly Hrs</label>
+                        <input type="number" id="ot_wk" name="weekly_hours" value="44" min="0">
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Calc Overtime</button>
+                    </div>
+                </div>
+            </form>
+            <div id="overtime-calc-result" style="margin-top: 8px;"></div>
+        </div>
+    </div>
 </div>
 {{end}}

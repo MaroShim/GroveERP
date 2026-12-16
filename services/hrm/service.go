@@ -29,11 +29,19 @@ func WithCache(c cache.Cache) Option {
 	}
 }
 
+// WithKRLaborRepo injects KRLaborRepository (optional; falls back to repo type assertion).
+func WithKRLaborRepo(r db.KRLaborRepository) Option {
+	return func(s *Service) {
+		s.krLabor = r
+	}
+}
+
 // Service implements HRMService for Kitex RPC and monolith dispatch.
 type Service struct {
 	hrmv1.UnimplementedHRMServiceServer
-	repo  db.HRMRepository
-	cache cache.Cache
+	repo    db.HRMRepository
+	krLabor db.KRLaborRepository
+	cache   cache.Cache
 }
 
 // NewService creates a new HRM domain service backed by db.HRMRepository.

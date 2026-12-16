@@ -342,4 +342,78 @@ type FinancialStatements struct {
 	TotalEquity        int64              `json:"total_equity"`
 }
 
+// LeaveBalance tracks statutory annual paid leave accrued, used, and remaining per employee/year.
+type LeaveBalance struct {
+	ID            string    `json:"id"`
+	EmployeeID    string    `json:"employee_id"`
+	FiscalYear    int32     `json:"fiscal_year"`
+	AccruedDays   float64   `json:"accrued_days"`
+	UsedDays      float64   `json:"used_days"`
+	RemainingDays float64   `json:"remaining_days"`
+	CreatedAt     time.Time `json:"created_at"`
+	CreatedBy     string    `json:"created_by"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	UpdatedBy     string    `json:"updated_by"`
+}
+
+// LeaveRequest tracks employee annual/half-day leave requests and approval status.
+type LeaveRequest struct {
+	ID         string    `json:"id"`
+	EmployeeID string    `json:"employee_id"`
+	FiscalYear int32     `json:"fiscal_year"`
+	LeaveType  string    `json:"leave_type"`
+	StartDate  string    `json:"start_date"`
+	EndDate    string    `json:"end_date"`
+	Days       float64   `json:"days"`
+	Reason     string    `json:"reason"`
+	Status     string    `json:"status"`
+	ApprovedBy string    `json:"approved_by"`
+	CreatedAt  time.Time `json:"created_at"`
+	CreatedBy  string    `json:"created_by"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	UpdatedBy  string    `json:"updated_by"`
+}
+
+// OvertimeLog tracks employee overtime, night, and holiday minutes and computed statutory pay.
+type OvertimeLog struct {
+	ID                   string    `json:"id"`
+	EmployeeID           string    `json:"employee_id"`
+	WorkDate             string    `json:"work_date"`
+	PeriodMonth          string    `json:"period_month"`
+	OvertimeMinutes      int32     `json:"overtime_minutes"`
+	NightMinutes         int32     `json:"night_minutes"`
+	HolidayMinutes       int32     `json:"holiday_minutes"`
+	HolidayOver8hMinutes int32     `json:"holiday_over_8h_minutes"`
+	WeeklyTotalMinutes   int32     `json:"weekly_total_minutes"`
+	Weekly52hExceeded    bool      `json:"weekly_52h_exceeded"`
+	ComputedPay          int64     `json:"computed_pay"`
+	Status               string    `json:"status"`
+	ApprovedBy           string    `json:"approved_by"`
+	CreatedAt            time.Time `json:"created_at"`
+	CreatedBy            string    `json:"created_by"`
+	UpdatedAt            time.Time `json:"updated_at"`
+	UpdatedBy            string    `json:"updated_by"`
+}
+
+// SeveranceSettlement records statutory severance entitlement, retirement tax, and ledger entry ID.
+type SeveranceSettlement struct {
+	ID               string    `json:"id"`
+	EmployeeID       string    `json:"employee_id"`
+	HireDate         string    `json:"hire_date"`
+	RetireDate       string    `json:"retire_date"`
+	ServiceDays      int32     `json:"service_days"`
+	DailyAverageWage int64     `json:"daily_average_wage"`
+	AppliedDailyWage int64     `json:"applied_daily_wage"`
+	GrossSeverance   int64     `json:"gross_severance"`
+	IncomeTax        int64     `json:"income_tax"`
+	LocalIncomeTax   int64     `json:"local_income_tax"`
+	NetSeverance     int64     `json:"net_severance"`
+	JournalEntryID   string    `json:"journal_entry_id"`
+	Status           string    `json:"status"`
+	CreatedAt        time.Time `json:"created_at"`
+	CreatedBy        string    `json:"created_by"`
+	UpdatedAt        time.Time `json:"updated_at"`
+	UpdatedBy        string    `json:"updated_by"`
+}
+
 

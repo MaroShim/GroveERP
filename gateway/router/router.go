@@ -163,6 +163,9 @@ func RegisterRoutesWithConfig(h *server.Hertz, b bridge.BridgeRegistry, cfg Rout
 		h.POST("/dashboard/hrm/departments", dashHandler.CreateDepartment)
 		h.POST("/dashboard/hrm/employees", dashHandler.CreateEmployee)
 		h.POST("/dashboard/hrm/attendance", dashHandler.RecordAttendance)
+		h.POST("/dashboard/hrm/leave/calc", dashHandler.CalculateAnnualLeaveUI)
+		h.POST("/dashboard/hrm/overtime/calc", dashHandler.CalculateOvertimeUI)
+		h.POST("/dashboard/payroll/severance/calc", dashHandler.CalculateSeveranceUI)
 
 		// Dashboard Language & Notifications
 		h.GET("/dashboard/lang", dashHandler.SetLang)

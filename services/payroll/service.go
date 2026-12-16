@@ -29,12 +29,20 @@ func WithBilling(b billingv1.BillingService) Option {
 	}
 }
 
+// WithKRLaborRepo injects KRLaborRepository for overtime aggregation and severance settlement.
+func WithKRLaborRepo(r db.KRLaborRepository) Option {
+	return func(s *Service) {
+		s.krLabor = r
+	}
+}
+
 // Service implements PayrollService for Kitex RPC and monolith dispatch.
 type Service struct {
 	payrollv1.UnimplementedPayrollServiceServer
 	repo        db.PayrollRepository
 	billingRepo db.BillingRepository
 	billing     billingv1.BillingService
+	krLabor     db.KRLaborRepository
 }
 
 // NewService creates a new Payroll domain service backed by db.PayrollRepository.
@@ -168,7 +176,13 @@ func (s *Service) CreatePayrollRun(ctx context.Context, req *payrollv1.CreatePay
 	var domainPayslips []*db.Payslip
 
 	for _, st := range targetStructures {
-		payslip := CalculatePayslip(runID, st.EmployeeID, st, operator)
+		var overtimePay int64
+		if s.krLabor != nil {
+			if sum, oErr := s.krLabor.SumApprovedOvertimePay(ctx, st.EmployeeID, req.PeriodMonth); oErr == nil {
+				overtimePay = sum
+			}
+		}
+		payslip := CalculatePayslipWithOvertime(runID, st.EmployeeID, st, overtimePay, operator)
 		if err := s.repo.CreatePayslip(ctx, payslip); err != nil {
 			return nil, fmt.Errorf("failed to create payslip for employee %s: %w", st.EmployeeID, err)
 		}

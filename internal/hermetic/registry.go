@@ -26,6 +26,7 @@ type MemoryRegistry struct {
 	payroll      *memoryPayrollRepo
 	outbox       *memoryOutboxRepo
 	dlq          *event.MemoryDLQManager
+	krLabor      *memoryKRLaborRepo
 }
 
 // NewMemoryRegistry creates a fully isolated, thread-safe in-memory repository registry.
@@ -131,6 +132,7 @@ func NewMemoryRegistry() *MemoryRegistry {
 		payroll:     newMemoryPayrollRepo(),
 		outbox:      outboxRepo,
 		dlq:         event.NewMemoryDLQManager(),
+		krLabor:     newMemoryKRLaborRepo(),
 	}
 }
 
@@ -147,6 +149,7 @@ func (r *MemoryRegistry) Procurement() db.ProcurementRepository                 
 func (r *MemoryRegistry) Payroll() db.PayrollRepository                             { return r.payroll }
 func (r *MemoryRegistry) Outbox() db.OutboxRepository                               { return r.outbox }
 func (r *MemoryRegistry) DLQ() *event.MemoryDLQManager                             { return r.dlq }
+func (r *MemoryRegistry) KRLabor() db.KRLaborRepository                             { return r.krLabor }
 func (r *MemoryRegistry) Close() error                                              { return nil }
 
 // --- In-Memory Items ---

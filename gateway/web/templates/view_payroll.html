@@ -72,5 +72,39 @@
             </div>
         </div>
     </div>
+
+    <!-- Severance & Retirement Income Tax Calculator -->
+    <div class="box-frame" style="grid-column: 1 / -1;">
+        <div class="box-title">
+            <span>[PAYROLL.04] Statutory Severance &amp; Retirement Tax Settlement (퇴직금·퇴직소득세)</span>
+            <span class="badge badge-accent">Ordinary Wage Floor</span>
+        </div>
+        <div class="box-body">
+            <form hx-post="/dashboard/payroll/severance/calc" hx-target="#severance-calc-result" hx-swap="innerHTML">
+                <div class="form-row">
+                    <div class="form-group" style="flex: 1;">
+                        <label for="sev_hire">Hire Date</label>
+                        <input type="date" id="sev_hire" name="hire_date" value="2022-01-01" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="sev_retire">Retire Date</label>
+                        <input type="date" id="sev_retire" name="retire_date" value="2026-12-16" required>
+                    </div>
+                    <div class="form-group" style="flex: 2;">
+                        <label for="sev_3m">3-Month Total Wages (KRW)</label>
+                        <input type="number" id="sev_3m" name="three_month_wages" value="12000000" min="0" required>
+                    </div>
+                    <div class="form-group" style="flex: 1;">
+                        <label for="sev_ord">Daily Ordinary Wage</label>
+                        <input type="number" id="sev_ord" name="daily_ordinary_wage" value="135000" min="0">
+                    </div>
+                    <div class="form-group" style="flex: 1; justify-content: flex-end;">
+                        <button type="submit" class="btn" style="height: 31px;">Calc Severance</button>
+                    </div>
+                </div>
+            </form>
+            <div id="severance-calc-result" style="margin-top: 8px;"></div>
+        </div>
+    </div>
 </div>
 {{end}}
