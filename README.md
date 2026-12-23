@@ -8,7 +8,7 @@
 [![Hermetic E2E](https://img.shields.io/badge/E2E%20Latency-%3C%201ms%20Hermetic-brightgreen)](doc/HERMETIC_TESTING_GUIDE.ko.md)
 [![Website](https://img.shields.io/badge/Website-groveerp.com-1b5e20)](https://groveerp.com)
 
-> **Website**: [groveerp.com](https://groveerp.com) | **GitHub**: [github.com/MaroShim/GroveERP](https://github.com/MaroShim/GroveERP)  
+> **Website**: [groveerp.com](https://groveerp.com) | **GitHub**: [github.com/MaroShim/GroveERP](https://github.com/MaroShim/GroveERP) | **한국어**: [README.ko.md](README.ko.md)  
 > **Motto**: Grow services together  
 > **Core Philosophy**: Develop as a Monolith, Deploy as Microservices (Hybrid Bridge Pattern)
 
@@ -19,35 +19,35 @@ GroveERP is a high-performance, cloud-native hybrid microservice ERP platform wr
 ## Architectural Philosophy
 
 ```
-+---------------------------------------------------------------------------------+
-|                                 Grove Gateway                                   |
-|               Traefik Ingress  -->  Hertz (Netpoll I/O + Sonic JSON)            |
-|               htmx Server-Driven Web UI & OpenAPI 3.0 Interactive Swagger       |
-+---------------------------------------------------------------------------------+
+-----------------------------------------------------------------------------------
+                                  Grove Gateway
+                Traefik Ingress  -->  Hertz (Netpoll I/O + Sonic JSON)
+                htmx Server-Driven Web UI & OpenAPI 3.0 Interactive Swagger
+-----------------------------------------------------------------------------------
                                          |
                        Hybrid Bridge Registry [INVARIANT:SingleGoModMonorepo]
              [APP_MODE=monolith]                 [APP_MODE=microservice]
                       |                                     |
        In-Memory Function Calls (0ms)              Kitex Netpoll RPC (TCP/UDS)
                       |                                     |
-+---------------------------------------------------------------------------------+
-|                               Domain Services & Modules                         |
-|   Product Catalog  |  Inventory & Lock  |  Order & Outbox  |  Billing | Customer |
-+---------------------------------------------------------------------------------+
+-----------------------------------------------------------------------------------
+                              Domain Services & Modules
+    Product Catalog  |  Inventory & Lock  |  Order & Outbox  |  Billing | Customer
+-----------------------------------------------------------------------------------
            |                        |                    |         |         |
      Rueidis CSC L1           Valkey DistLock      Transactional Double  Credit Limit
      (~100ns RAM Hit)      (lock:inventory:item)       Outbox    Ledger    Control
            |                        |                    |         |         |
            +------------------------+--------------------+---------+---------+
                                          |
-+---------------------------------------------------------------------------------+
-|                        Persistence & Streaming Infrastructure                   |
-|       Dual SSOT: PostgreSQL 16 (pgx/v5)  |  MariaDB 11 (Dual Engine via sqlc)   |
-|       Read Replica CQRS Routing & Automatic Master Failover                     |
-|       Event Broker: NATS JetStream & 3-Tiered DLQ Auto-Replayer                 |
-|       Identity Provider: PocketBase Isolated IdP (Zero-Hop JWT Verification)    |
-|       Observability: OpenTelemetry OTLP Tracer & Jaeger APM (:16686)            |
-+---------------------------------------------------------------------------------+
+-----------------------------------------------------------------------------------
+                       Persistence & Streaming Infrastructure
+        Dual SSOT: PostgreSQL 16 / LionSQL (pgx/v5)  |  MariaDB 11 (Dual Engine via sqlc)
+        Read Replica CQRS Routing & Automatic Master Failover
+        Event Broker: NATS JetStream & 3-Tiered DLQ Auto-Replayer
+        Identity Provider: PocketBase Isolated IdP (Zero-Hop JWT Verification)
+        Observability: OpenTelemetry OTLP Tracer & Jaeger APM (:16686)
+-----------------------------------------------------------------------------------
 ```
 
 ### 1. Develop as a Monolith, Deploy as Microservices
@@ -56,8 +56,8 @@ Switch between in-memory zero-latency method dispatch (`0ms`) and distributed Ki
 ### 2. Single-Roundtrip Atomic CTE & Transactional Outbox [INVARIANT:HighThroughputBaseline] (3,018 TPS Baseline)
 Orders, line items, and outbox event records (`CreateWithOutbox`), as well as double-entry journal headers and debit/credit lines (`CreateJournal`), are persisted in a **single 1-roundtrip atomic PostgreSQL CTE (`WITH ... INSERT ... SELECT`)**. Combined with Rueidis L1 RAM Write-Through caching (~100ns), optimistic idempotency on `UNIQUE` constraints, and conditional `UPDATE ... RETURNING *` inventory reservations, Grove sustains **3,018.0 orders/sec (P50 18.08ms, Min 1.65ms)** with 100% double-entry ledger balance and zero distributed two-phase commits.
 
-### 3. Dual Storage SSOT with sqlc & goose
-Zero ORM overhead. Type-safe SQL generation for both PostgreSQL (`pgx/v5`) and MariaDB (`mysql`). Embedded DDL migrations via `//go:embed` allow single-binary execution with automatic schema upgrades.
+### 3. Multi-Engine Storage SSOT with sqlc & goose (PostgreSQL, LionSQL & MariaDB)
+Zero ORM overhead. Type-safe SQL generation for **PostgreSQL 16 / [LionSQL](https://lionsql.com)** ([GitHub](https://github.com/MaroShim/LionSQL), `pgx/v5` PGWire & TDS) and **MariaDB 11** (`mysql`). LionSQL operates in full PostgreSQL-compatible mode sharing the same schemas, migrations, and repository pipelines. Embedded DDL migrations via `//go:embed` allow single-binary execution with automatic schema upgrades.
 
 ### 4. Buildless Server-Driven UI [INVARIANT:BuildlessFrontend]
 Pure HTML5 and Go `html/template` paired with `htmx` for 5-second live polling and instantaneous partial DOM swaps. No Node.js, Webpack, or heavy JavaScript framework overhead.
@@ -70,7 +70,7 @@ Pure HTML5 and Go `html/template` paired with `htmx` for 5-second live polling a
 |---|---|---|
 | **API Gateway** | CloudWeGo Hertz | Multi-core Netpoll I/O multiplexing & Sonic SIMD JSON |
 | **RPC Engine** | CloudWeGo Kitex | High-throughput protobuf RPC with UDS / shmipc fallback |
-| **Persistence** | PostgreSQL 16 & MariaDB 11 | Relational SSOT with dual-dialect sqlc code generation |
+| **Persistence** | PostgreSQL 16 / [LionSQL](https://lionsql.com) & MariaDB 11 | Relational SSOT with multi-dialect sqlc code generation (PGWire, TDS & MySQL) |
 | **Migrations** | goose (`//go:embed`) | In-binary hermetic DDL schema migration |
 | **L1/L2 Caching** | Rueidis (Client-Side Caching) | 0ms in-process RAM caching for hot catalog & stock lookups |
 | **Distributed Lock** | Valkey 7 (Redis Protocol) | Non-blocking item-level concurrency control |
@@ -84,7 +84,7 @@ Pure HTML5 and Go `html/template` paired with `htmx` for 5-second live polling a
 ## 3-Minute Quickstart
 
 ### Prerequisites
-- Go 1.22 or higher
+- Go 1.24 or higher
 - Docker & Docker Compose
 - Protobuf compiler (`protoc`), `kitex`, `buf` (optional for IDL generation)
 
@@ -98,6 +98,8 @@ make dev-up
 Apply embedded Goose migrations to the local PostgreSQL database:
 ```bash
 make migrate-pg
+# Or for LionSQL:
+# ./bin/grove db migrate --driver=lionsql
 # Or for MariaDB:
 # make migrate-mariadb
 ```
@@ -133,6 +135,7 @@ Access the services:
 |---|---|---|---|
 | `:8080` | Grove Gateway | HTTP | REST API, OpenAPI Swagger UI, and htmx Dashboard |
 | `:5432` | PostgreSQL 16 | TCP | Primary ERP relational SSOT database |
+| `:5433` / `:1433` | LionSQL | PGWire / TDS | Optional PostgreSQL-compatible & T-SQL high-concurrency OLTP engine |
 | `:3306` | MariaDB 11 | TCP | Secondary dual-engine relational database |
 | `:6379` | Valkey 7 | RESP | L1/L2 client-side cache and distributed locking |
 | `:4222` | NATS JetStream | TCP | Event streaming broker and outbox dispatcher |
@@ -164,8 +167,10 @@ grove dev down                  # Gracefully stop infrastructure
 
 # 3. Database Schema Operations
 grove db migrate --driver=postgres   # Apply PostgreSQL migrations
+grove db migrate --driver=lionsql    # Apply migrations to LionSQL (PGWire)
 grove db migrate --driver=mariadb    # Apply MariaDB migrations
-grove db seed --driver=postgres      # Seed target database
+grove db seed --driver=postgres      # Seed target PostgreSQL database
+grove db seed --driver=lionsql       # Seed target LionSQL database
 
 # 4. Runtime Execution Modes
 grove run --mode=monolith                           # 0ms In-memory unified binary (:8080)
