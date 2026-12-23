@@ -8,7 +8,8 @@
 [![Hermetic E2E](https://img.shields.io/badge/E2E%20Latency-%3C%201ms%20Hermetic-brightgreen)](doc/HERMETIC_TESTING_GUIDE.ko.md)
 [![Website](https://img.shields.io/badge/Website-groveerp.com-1b5e20)](https://groveerp.com)
 
-> **Website**: [groveerp.com](https://groveerp.com) | **GitHub**: [github.com/MaroShim/GroveERP](https://github.com/MaroShim/GroveERP) | **한국어**: [README.ko.md](README.ko.md)  
+> **한국어**: [README.ko.md](README.ko.md)  
+> **Website**: [groveerp.com](https://groveerp.com) | **GitHub**: [github.com/MaroShim/GroveERP](https://github.com/MaroShim/GroveERP)  
 > **Motto**: Grow services together  
 > **Core Philosophy**: Develop as a Monolith, Deploy as Microservices (Hybrid Bridge Pattern)
 
