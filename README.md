@@ -20,35 +20,35 @@ GroveERP is a high-performance, cloud-native hybrid microservice ERP platform wr
 ## Architectural Philosophy
 
 ```
------------------------------------------------------------------------------------
-                                  Grove Gateway
-                Traefik Ingress  -->  Hertz (Netpoll I/O + Sonic JSON)
-                htmx Server-Driven Web UI & OpenAPI 3.0 Interactive Swagger
------------------------------------------------------------------------------------
++---------------------------------------------------------------------------------+
+|                                 Grove Gateway                                   |
+|               Traefik Ingress  -->  Hertz (Netpoll I/O + Sonic JSON)            |
+|               htmx Server-Driven Web UI & OpenAPI 3.0 Interactive Swagger       |
++---------------------------------------------------------------------------------+
                                          |
                        Hybrid Bridge Registry [INVARIANT:SingleGoModMonorepo]
              [APP_MODE=monolith]                 [APP_MODE=microservice]
                       |                                     |
        In-Memory Function Calls (0ms)              Kitex Netpoll RPC (TCP/UDS)
                       |                                     |
------------------------------------------------------------------------------------
-                              Domain Services & Modules
-    Product Catalog  |  Inventory & Lock  |  Order & Outbox  |  Billing | Customer
------------------------------------------------------------------------------------
++---------------------------------------------------------------------------------+
+|                               Domain Services & Modules                         |
+|   Product Catalog  |  Inventory & Lock  |  Order & Outbox  |  Billing | Customer |
++---------------------------------------------------------------------------------+
            |                        |                    |         |         |
      Rueidis CSC L1           Valkey DistLock      Transactional Double  Credit Limit
      (~100ns RAM Hit)      (lock:inventory:item)       Outbox    Ledger    Control
            |                        |                    |         |         |
            +------------------------+--------------------+---------+---------+
                                          |
------------------------------------------------------------------------------------
-                       Persistence & Streaming Infrastructure
-        Dual SSOT: PostgreSQL 16 / LionSQL (pgx/v5)  |  MariaDB 11 (Dual Engine via sqlc)
-        Read Replica CQRS Routing & Automatic Master Failover
-        Event Broker: NATS JetStream & 3-Tiered DLQ Auto-Replayer
-        Identity Provider: PocketBase Isolated IdP (Zero-Hop JWT Verification)
-        Observability: OpenTelemetry OTLP Tracer & Jaeger APM (:16686)
------------------------------------------------------------------------------------
++---------------------------------------------------------------------------------+
+|                        Persistence & Streaming Infrastructure                   |
+|       Dual SSOT: PostgreSQL 16 / LionSQL (pgx/v5) | MariaDB 11 (Dual Engine)    |
+|       Read Replica CQRS Routing & Automatic Master Failover                     |
+|       Event Broker: NATS JetStream & 3-Tiered DLQ Auto-Replayer                 |
+|       Identity Provider: PocketBase Isolated IdP (Zero-Hop JWT Verification)    |
+|       Observability: OpenTelemetry OTLP Tracer & Jaeger APM (:16686)            |
++---------------------------------------------------------------------------------+
 ```
 
 ### 1. Develop as a Monolith, Deploy as Microservices
