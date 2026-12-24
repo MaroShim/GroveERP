@@ -40,6 +40,10 @@ jobs:
         run: |
           go test -v -race ./...
 
+      - name: Run Architecture & Doc Link Guards
+        run: |
+          go test -v -race -count=1 ./test/...
+
   docker:
     name: Docker Image Build Validation
     needs: verify

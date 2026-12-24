@@ -1,6 +1,6 @@
 # Grove ERP 도메인 확장 — Phase 2: `warehouse` 모듈 상세 설계서
 > - **최초 작성일**: 2026-11-01
-> - **상위 계획**: [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md), [`TODO.md`](TODO.md) (항목 2.2)
+> - **상위 계획**: [`notes/GROVE_MODULES_PLAN.ko.md`](GROVE_MODULES_PLAN.ko.md), [`TODO.md`](../TODO.md) (항목 2.2)
 > - **목표**: 단일 수량 중심 재고(`services/inventory`)를 창고(`Warehouse`) 마스터, 품목별 안전재고 임계치(`safety_stock_threshold`), 수불 원장(입고·출고·이동), 원클릭 보충 입고(`Restock`), 대시보드 `[WARNING: REORDER NEEDED]` 실시간 경보 체계로 확장
 
 ---

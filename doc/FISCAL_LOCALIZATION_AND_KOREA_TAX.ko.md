@@ -223,4 +223,4 @@ deduction, _ := krProvider.Payroll().CalculateDeductions(l10n.PayrollDeductionIn
 ## 5. 오픈소스 라이선스 및 준수 사항
 
 - 본 대한민국 로컬라이제이션 패키지는 오픈소스 ERP 선도 프로젝트인 **Odoo Community Edition (`addons/l10n_kr/`, LGPL-3.0)**의 도메인 회계 규칙 및 세법 파라미터를 클린룸(Clean-Room) 방식으로 분석·참고하여 Go 언어로 재구현되었습니다.
-- 관련 저작권 및 오픈소스 감사의 글은 프로젝트 루트의 [`NOTICE`](NOTICE) 파일에 명시되어 있습니다.
+- 관련 저작권 및 오픈소스 감사의 글은 프로젝트 루트의 [`NOTICE`](../NOTICE) 파일에 명시되어 있습니다.

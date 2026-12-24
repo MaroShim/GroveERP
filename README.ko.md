@@ -222,7 +222,7 @@ grove events dlq purge          # 모든 DLQ 레코드 정리
 - [보안 및 위협 모델](doc/SECURITY.md): PocketBase IdP 격리, 심층 방어, 컨테이너 하드닝
 - [고가용성 및 복원력](doc/HIGH_AVAILABILITY.md): 4계층 타임아웃 격리, Graceful Shutdown, 서킷 브레이커
 - [제품 로드맵](ROADMAP.md): 코어 백본에서 엔터프라이즈 멀티테넌트 ERP까지의 진화 로드맵
-- [고처리량 이벤트 정산 아키텍처](doc/EVENT_SETTLEMENT_TUNING.md): Outbox 비동기 파이프라이닝, 적응형 폴링, NATS 이행 워커 풀
+- [고처리량 이벤트 정산 아키텍처](doc/archive/EVENT_SETTLEMENT_TUNING.md): Outbox 비동기 파이프라이닝, 적응형 폴링, NATS 이행 워커 풀
 - [분산 멱등성 및 원자적 트랜잭션](doc/IDEMPOTENCY_AND_TRANSACTIONS.md): 4계층 멱등성 방어, `CreateWithOutbox`, 재고 선점 보호
 - [이벤트 스트리밍 및 NATS JetStream 운영](doc/EVENT_STREAMING_NATS.md): 서브젝트 토폴로지, 내구성 컨슈머 불변식, 워커 풀, CLI 진단
 - [듀얼 데이터베이스 패리티 및 멀티 엔진 SQL](doc/DUAL_DATABASE_PARITY.md): PostgreSQL/MariaDB 런타임 전환, `sqlc` 멀티 엔진, 방언 차이 처리

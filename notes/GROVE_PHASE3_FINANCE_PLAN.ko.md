@@ -1,6 +1,6 @@
 # Grove ERP 도메인 확장 — Phase 3: `finance` 모듈 상세 설계서
 > - **최초 작성일**: 2026-11-01
-> - **상위 계획**: [`notes/GROVE_MODULES_PLAN.ko.md`](notes/GROVE_MODULES_PLAN.ko.md), [`TODO.md`](TODO.md) (항목 2.3)
+> - **상위 계획**: [`notes/GROVE_MODULES_PLAN.ko.md`](GROVE_MODULES_PLAN.ko.md), [`TODO.md`](../TODO.md) (항목 2.3)
 > - **목표**: 기존 청구서(`Invoice`) 및 불변 복식부기 분개(`journal_entries`) 기반 위에 표준 계정과목표(`Chart of Accounts`), 매출채권 수금(AR)·미수금 차감, 매입채무 지급(AP), 비용 전표(`Expense Claim`) 및 자동 분개 기표 체계를 클린룸으로 구축
 
 ---
