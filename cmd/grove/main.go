@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -1200,7 +1201,39 @@ func handleBenchCli(args []string) {
 	endpoint := benchCmd.String("endpoint", "api", "Target endpoint (api: JSON REST multi-SKU | dashboard: HTML form single-SKU)")
 	skuCount := benchCmd.Int("sku-count", 100, "Number of SKUs to distribute across in api mode")
 	customerID := benchCmd.String("customer", "cust_bench", "Customer ID for orders in api mode")
+	soak := benchCmd.Bool("soak", false, "Run sustained goroutine/heap stability soak check against /livez")
 	_ = benchCmd.Parse(args)
+
+	if *soak {
+		workers := *concurrency
+		if workers <= 0 {
+			workers = 4
+		}
+		fmt.Printf("[Grove Bench] Soak mode: %d workers for %s against %s/livez...\n", workers, *duration, *targetURL)
+		cli := &http.Client{Timeout: 3 * time.Second}
+		rep, err := benchmark.RunSoakCheck(context.Background(), *duration, 500*time.Millisecond, workers, 32, func(ctx context.Context) error {
+			req, rErr := http.NewRequestWithContext(ctx, http.MethodGet, *targetURL+"/livez", nil)
+			if rErr != nil {
+				return rErr
+			}
+			resp, dErr := cli.Do(req)
+			if dErr != nil {
+				return dErr
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				return fmt.Errorf("unexpected status %d", resp.StatusCode)
+			}
+			return nil
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Soak check failed: %v (report=%+v)\n", err, rep)
+			os.Exit(1)
+		}
+		fmt.Printf("[Grove Bench] Soak PASS: iters=%d errs=%d goroutines=%d->%d (peak=%d) heap=%.2fMB\n",
+			rep.Iterations, rep.Errors, rep.InitialGoroutines, rep.FinalGoroutines, rep.PeakGoroutines, rep.FinalHeapMB)
+		return
+	}
 
 	if *concurrency > 0 {
 		fmt.Printf("[Grove Bench] Load mode: %d workers for %s against %s (endpoint: %s, skus: %d)...\n",

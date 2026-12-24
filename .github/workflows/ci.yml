@@ -44,6 +44,11 @@ jobs:
         run: |
           go test -v -race -count=1 ./test/...
 
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
   docker:
     name: Docker Image Build Validation
     needs: verify

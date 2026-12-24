@@ -1,0 +1,35 @@
+name: Nightly Quality, Fuzz & Soak Gates
+
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly-fuzz-and-soak:
+    name: Fuzzing, Fault Matrix & Race Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          check-latest: true
+          cache: true
+
+      - name: Run Hermetic & Fault Injection Suite (-race)
+        run: |
+          go test -v -race -count=1 ./internal/bridge/... ./internal/benchmark/... ./test/...
+
+      - name: Run Native Fuzz Targets (10s each)
+        run: |
+          go test -fuzz=FuzzCalculateAnnualLeaveAndOvertimeAndSeverance -fuzztime=10s ./internal/l10n/kr
+          go test -fuzz=FuzzDryRunAndImportItemsCSV -fuzztime=10s ./internal/docgen
+          go test -fuzz=FuzzValidateJournalEntry -fuzztime=10s ./services/billing
