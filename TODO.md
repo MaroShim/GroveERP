@@ -10,6 +10,7 @@
 > - [`notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md`](notes/GROVE_ERP_CORPUS_TEST_EXPANSION_PLAN.ko.md) (20단계 엔터프라이즈 코퍼스 확충 계획: `v0.2.0` / `v0.3.0`)
 > - [`notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md`](notes/GROVE_STRATEGIC_IMPROVEMENT_PLAN.ko.md) (원점 재평가 및 전략적 개선 계획: Phase A~D)
 > - [`notes/GROVE_KR_LABOR_HR_AUTOMATION_PLAN.ko.md`](notes/GROVE_KR_LABOR_HR_AUTOMATION_PLAN.ko.md) (한국 근로기준법 기반 연차·시간외수당·퇴직금 자동화 계획)
+> - [`notes/GROVE_EXTERNAL_REVIEW_REMEDIATION_PLAN.ko.md`](notes/GROVE_EXTERNAL_REVIEW_REMEDIATION_PLAN.ko.md) (외부 리뷰 기반 무결성·동등성·운영 신뢰성 보강 계획)
 > - [`ROADMAP.md`](ROADMAP.md) (상위 전략 로드맵)
 >
 > **엔지니어링 원칙**: Radical KISS, Deletion-First, 100% Hermetic Test Pass (`grove test --hermetic` & `go test -race ./...`)
@@ -315,6 +316,11 @@
   - [x] Step 3: `services/hrm` 연차/초과근무 및 `services/payroll` 급여 합산·퇴직금 WORM 원장 기표 연동
   - [x] Step 4: 대시보드 `view_hrm.html` / `view_payroll.html` UI 및 핸들러 연결
   - [x] Step 5: Hermetic E2E, `go test -race ./...`, LionSQL 마이그레이션 및 매뉴얼 동기화
+- [ ] **7.5 외부 리뷰 기반 무결성·동등성·운영 신뢰성 보강** ([`notes/GROVE_EXTERNAL_REVIEW_REMEDIATION_PLAN.ko.md`](notes/GROVE_EXTERNAL_REVIEW_REMEDIATION_PLAN.ko.md))
+  - [x] 사전 완료: `Orchestrator` 에러 삼킴/롤백(`3cce4bd`), `GetInvoiceByOrderID` 직접 조회(`3cce4bd`), `Inventory` `nilerr` 수정 및 `.golangci.yml`/AST 가드(`05d41ed`, `5dafb39`)
+  - [ ] Phase 1: Read Replica 런타임 장애 감지·Master 자동 폴백 및 쓰기 직후 읽기 일관성 보강
+  - [ ] Phase 2: Monolith(UOW) vs Microservice(Saga) 실행 모드 최종 결과 동등성 및 부분 장애 보상 테스트
+  - [ ] Phase 3: `README`/`BENCHMARK` 문서-구현 정합성(`go 1.26.6` 등) 및 3-DB 핵심 불변식 회귀 검증
 - [ ] `6.1`~`6.5` 차세대 R&D 연동 (`pglogrepl` WAL CDC, DuckDB/Arrow OLAP, Wasm 플러그인, 무중단 핫 리로드)
 
 ---
