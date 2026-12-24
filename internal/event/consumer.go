@@ -192,7 +192,10 @@ func settleFailure(msg *nats.Msg) (terminated bool) {
 func (c *OrderFulfillmentConsumer) ensureConsumerPolicy() error {
 	stream, err := c.js.StreamNameBySubject(OrderCreatedSubject)
 	if err != nil {
-		return nil // stream not created yet; Subscribe will create the consumer with the new policy
+		if errors.Is(err, nats.ErrStreamNotFound) {
+			return nil // stream not created yet; Subscribe will create the consumer with the new policy
+		}
+		return fmt.Errorf("failed to inspect stream for %s: %w", OrderCreatedSubject, err)
 	}
 	info, err := c.js.ConsumerInfo(stream, DurableConsumerName)
 	if err != nil {
@@ -256,7 +259,9 @@ func (c *OrderFulfillmentConsumer) Start(ctx context.Context) error {
 		nats.MaxAckPending(maxAckPending),
 	)
 	if err != nil {
-		c.Stop()
+		if stopErr := c.Stop(); stopErr != nil {
+			return fmt.Errorf("failed to subscribe to %s: %w (stop error: %v)", OrderCreatedSubject, err, stopErr)
+		}
 		return fmt.Errorf("failed to subscribe to %s: %w", OrderCreatedSubject, err)
 	}
 

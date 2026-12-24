@@ -128,8 +128,7 @@ func (s *Service) ListInventory(ctx context.Context, req *inventoryv1.ListInvent
 
 	items, err := s.repo.List(ctx, limit)
 	if err != nil {
-		// Graceful degradation: return empty list rather than error to keep dashboard operational.
-		return &inventoryv1.ListInventoryResponse{Items: nil}, nil
+		return nil, fmt.Errorf("failed to list inventory: %w", err)
 	}
 
 	result := make([]*inventoryv1.Inventory, 0, len(items))
@@ -340,7 +339,7 @@ func (s *Service) ReleaseStock(ctx context.Context, req *inventoryv1.ReleaseStoc
 
 	inv, err := s.repo.Get(ctx, req.ItemId)
 	if err != nil {
-		return &inventoryv1.ReleaseStockResponse{Success: true}, nil
+		return nil, fmt.Errorf("failed to reload inventory after release: %w", err)
 	}
 
 	whID := req.WarehouseId

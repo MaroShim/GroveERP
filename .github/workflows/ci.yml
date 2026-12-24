@@ -29,6 +29,13 @@ jobs:
         run: |
           ./bin/grove help
 
+      - name: Enforce Zero nilerr & Production errcheck Repo-Wide
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.15
+          only-new-issues: false
+          args: --enable-only=nilerr,errcheck
+
       - name: Run Hermetic Test Suite with Race Detector (Step 2: Test)
         run: |
           go test -v -race ./...

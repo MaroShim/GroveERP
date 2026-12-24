@@ -966,7 +966,9 @@ func handleIDLCli(args []string) {
 		currPath := os.Getenv("PATH")
 		absBin, _ := filepath.Abs("bin")
 		if !strings.Contains(currPath, absBin) {
-			os.Setenv("PATH", absBin+":"+currPath)
+			if err := os.Setenv("PATH", absBin+":"+currPath); err != nil {
+				fmt.Fprintf(os.Stderr, "[Grove IDL] Warning: failed to update PATH: %v\n", err)
+			}
 		}
 
 		kitexBin := findExecutable("kitex", "bin/kitex")

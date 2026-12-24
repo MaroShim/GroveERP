@@ -206,8 +206,8 @@ func (m *NatsDLQManager) List(ctx context.Context) ([]*DeadLetterRecord, error) 
 
 	records := make([]*DeadLetterRecord, 0, len(keys))
 	for _, k := range keys {
-		if ctx.Err() != nil {
-			break
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		entry, err := m.kv.Get(k)
 		if err != nil {

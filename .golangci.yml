@@ -1,0 +1,54 @@
+version: "2"
+
+run:
+  tests: true
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    - nilerr
+    - errcheck
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (*database/sql.Rows).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Tx).Rollback
+        - (github.com/jackc/pgx/v5.Tx).Rollback
+        - (io.Closer).Close
+        - (*os.File).Close
+        - (grove/internal/db.RepositoryRegistry).Close
+        - (*grove/internal/event.OrderFulfillmentConsumer).Stop
+        - (*github.com/cloudwego/hertz/pkg/app.RequestContext).Error
+    govet:
+      enable:
+        - copylocks
+        - httpresponse
+        - lostcancel
+        - nilfunc
+        - nilness
+        - printf
+        - unmarshal
+        - unreachable
+  exclusions:
+    generated: lax
+    paths:
+      - reference
+      - kitex_gen
+      - internal/db/postgres
+      - internal/db/mariadb
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck

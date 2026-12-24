@@ -1784,7 +1784,10 @@ func (r *mariadbHRMRepo) RecordAttendance(ctx context.Context, att *Attendance) 
 		Limit:      1,
 		Offset:     0,
 	})
-	if err != nil || len(rows) == 0 {
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
 		return att, nil
 	}
 	return toDomainMariaAttendance(rows[0]), nil
