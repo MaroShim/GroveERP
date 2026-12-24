@@ -114,6 +114,7 @@ type InventoryTransactionRepository interface {
 type BillingRepository interface {
 	CreateInvoice(ctx context.Context, invoice *Invoice) error
 	GetInvoice(ctx context.Context, id string) (*Invoice, error)
+	GetInvoiceByOrderID(ctx context.Context, orderID string) (*Invoice, error)
 	GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error)
 	ListInvoices(ctx context.Context, limit int32) ([]*Invoice, error)
 	CreateJournal(ctx context.Context, entry *JournalEntry, lines []*JournalLine) error

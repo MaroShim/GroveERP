@@ -446,6 +446,26 @@ func (r *pgBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoice, er
 	return inv, nil
 }
 
+func (r *pgBillingRepo) GetInvoiceByOrderID(ctx context.Context, orderID string) (*Invoice, error) {
+	var inv Invoice
+	var ik pgtype.Text
+	var cAt, uAt pgtype.Timestamptz
+	err := r.router.readPool().QueryRow(ctx,
+		`SELECT id, order_id, idempotency_key, amount, status, created_at, created_by, updated_at, updated_by
+		 FROM invoices WHERE order_id = $1 LIMIT 1`, orderID).
+		Scan(&inv.ID, &inv.OrderID, &ik, &inv.Amount, &inv.Status, &cAt, &inv.CreatedBy, &uAt, &inv.UpdatedBy)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	inv.IdempotencyKey = ik.String
+	inv.CreatedAt = cAt.Time
+	inv.UpdatedAt = uAt.Time
+	return &inv, nil
+}
+
 func (r *pgBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error) {
 	row, err := r.router.readQueries().GetInvoiceByIdempotencyKey(ctx, key)
 	if err != nil {

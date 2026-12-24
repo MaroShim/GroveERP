@@ -942,6 +942,23 @@ func (r *mariadbBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoic
 	}, nil
 }
 
+func (r *mariadbBillingRepo) GetInvoiceByOrderID(ctx context.Context, orderID string) (*Invoice, error) {
+	var inv Invoice
+	var ik sql.NullString
+	err := r.router.readDB().QueryRowContext(ctx,
+		`SELECT id, order_id, idempotency_key, amount, status, created_at, created_by, updated_at, updated_by
+		 FROM invoices WHERE order_id = ? LIMIT 1`, orderID).
+		Scan(&inv.ID, &inv.OrderID, &ik, &inv.Amount, &inv.Status, &inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	inv.IdempotencyKey = ik.String
+	return &inv, nil
+}
+
 func (r *mariadbBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error) {
 	row, err := r.router.readQueries().GetInvoiceByIdempotencyKey(ctx, key)
 	if err != nil {

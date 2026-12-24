@@ -680,6 +680,10 @@ func (r *shadowBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoice
 	return pInv, pErr
 }
 
+func (r *shadowBillingRepo) GetInvoiceByOrderID(ctx context.Context, orderID string) (*Invoice, error) {
+	return r.p.GetInvoiceByOrderID(ctx, orderID)
+}
+
 func (r *shadowBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error) {
 	return r.p.GetInvoiceByIdempotencyKey(ctx, key)
 }

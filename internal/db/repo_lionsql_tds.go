@@ -885,6 +885,15 @@ func (r *tdsBillingRepo) GetInvoice(ctx context.Context, id string) (*Invoice, e
 	return &inv, nil
 }
 
+func (r *tdsBillingRepo) GetInvoiceByOrderID(ctx context.Context, orderID string) (*Invoice, error) {
+	const q = `SELECT TOP 1 id, order_id, COALESCE(idempotency_key, ''), amount, status, created_at, created_by, updated_at, updated_by FROM invoices WHERE order_id = @p1`
+	var inv Invoice
+	if err := r.exec.QueryRowContext(ctx, q, orderID).Scan(&inv.ID, &inv.OrderID, &inv.IdempotencyKey, &inv.Amount, &inv.Status, &inv.CreatedAt, &inv.CreatedBy, &inv.UpdatedAt, &inv.UpdatedBy); err != nil {
+		return nil, mapTDSError(err)
+	}
+	return &inv, nil
+}
+
 func (r *tdsBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*Invoice, error) {
 	const q = `SELECT id, order_id, COALESCE(idempotency_key, ''), amount, status, created_at, created_by, updated_at, updated_by FROM invoices WHERE idempotency_key = @p1`
 	var inv Invoice

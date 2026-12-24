@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"grove/internal/db"
@@ -91,7 +92,7 @@ func (o *Orchestrator) CancelOrderAtomic(ctx context.Context, orderID, reason, o
 				}
 				// Log inbound transaction
 				if tx.InventoryTransactions() != nil {
-					_ = tx.InventoryTransactions().Create(ctx, &db.InventoryTransaction{
+					if err := tx.InventoryTransactions().Create(ctx, &db.InventoryTransaction{
 						ID:              "itx_rev_" + orderID + "_" + it.ItemID,
 						ItemID:          it.ItemID,
 						WarehouseID:     "wh_default",
@@ -101,7 +102,9 @@ func (o *Orchestrator) CancelOrderAtomic(ctx context.Context, orderID, reason, o
 						ReferenceID:     orderID,
 						CreatedBy:       operator,
 						UpdatedBy:       operator,
-					})
+					}); err != nil {
+						return fmt.Errorf("failed to record reversal inventory transaction for item %s: %w", it.ItemID, err)
+					}
 				}
 			} else {
 				// Reserved order: release reservation
@@ -113,43 +116,42 @@ func (o *Orchestrator) CancelOrderAtomic(ctx context.Context, orderID, reason, o
 
 		// 5. Atomically post reversal journal entry in billing
 		if isFulfilled && tx.Billing() != nil {
-			// Find invoice by order ID
-			invoices, err := tx.Billing().ListInvoices(ctx, 100)
-			if err == nil {
-				var targetInv *db.Invoice
-				for _, inv := range invoices {
-					if inv.OrderID == orderID {
-						targetInv = inv
-						break
-					}
+			targetInv, err := tx.Billing().GetInvoiceByOrderID(ctx, orderID)
+			if err != nil && !errors.Is(err, db.ErrNotFound) {
+				return fmt.Errorf("failed to lookup invoice for order %s: %w", orderID, err)
+			}
+			if targetInv != nil {
+				origEntry, err := tx.Billing().GetJournal(ctx, "je_"+targetInv.ID)
+				if err != nil {
+					return fmt.Errorf("failed to load original journal for invoice %s: %w", targetInv.ID, err)
 				}
-				if targetInv != nil {
-					origEntry, err := tx.Billing().GetJournal(ctx, "je_"+targetInv.ID)
-					if err == nil && origEntry != nil {
-						revEntry := &db.JournalEntry{
-							ID:          "je_rev_" + orderID,
-							InvoiceID:   origEntry.InvoiceID,
-							Description: fmt.Sprintf("Reversal for Order %s: %s", orderID, reason),
-							TotalAmount: origEntry.TotalAmount,
-							CreatedBy:   operator,
-							UpdatedBy:   operator,
+				if origEntry != nil {
+					revEntry := &db.JournalEntry{
+						ID:          "je_rev_" + orderID,
+						InvoiceID:   origEntry.InvoiceID,
+						Description: fmt.Sprintf("Reversal for Order %s: %s", orderID, reason),
+						TotalAmount: origEntry.TotalAmount,
+						CreatedBy:   operator,
+						UpdatedBy:   operator,
+					}
+					revLines := make([]*db.JournalLine, len(origEntry.Lines))
+					for i, ol := range origEntry.Lines {
+						revLines[i] = &db.JournalLine{
+							ID:             fmt.Sprintf("jl_rev_%s_%d", orderID, i),
+							JournalEntryID: revEntry.ID,
+							AccountCode:    ol.AccountCode,
+							AccountName:    ol.AccountName,
+							DebitAmount:    ol.CreditAmount, // Inverted: Dr -> Cr
+							CreditAmount:   ol.DebitAmount,  // Inverted: Cr -> Dr
+							CreatedBy:      operator,
+							UpdatedBy:      operator,
 						}
-						revLines := make([]*db.JournalLine, len(origEntry.Lines))
-						for i, ol := range origEntry.Lines {
-							revLines[i] = &db.JournalLine{
-								ID:             fmt.Sprintf("jl_rev_%s_%d", orderID, i),
-								JournalEntryID: revEntry.ID,
-								AccountCode:    ol.AccountCode,
-								AccountName:    ol.AccountName,
-								DebitAmount:    ol.CreditAmount, // Inverted: Dr -> Cr
-								CreditAmount:   ol.DebitAmount,  // Inverted: Cr -> Dr
-								CreatedBy:      operator,
-								UpdatedBy:      operator,
-							}
-						}
-						if err := db.ValidateJournalEntry(revEntry, revLines); err == nil {
-							_ = tx.Billing().CreateJournal(ctx, revEntry, revLines)
-						}
+					}
+					if err := db.ValidateJournalEntry(revEntry, revLines); err != nil {
+						return fmt.Errorf("reversal journal validation failed: %w", err)
+					}
+					if err := tx.Billing().CreateJournal(ctx, revEntry, revLines); err != nil {
+						return fmt.Errorf("failed to post reversal journal entry: %w", err)
 					}
 				}
 			}
@@ -225,7 +227,7 @@ func (o *Orchestrator) ReceiveGoodsAtomic(ctx context.Context, poID, whID, opera
 				return fmt.Errorf("failed to restock inventory item %s: %w", it.ItemID, err)
 			}
 			if tx.InventoryTransactions() != nil {
-				_ = tx.InventoryTransactions().Create(ctx, &db.InventoryTransaction{
+				if err := tx.InventoryTransactions().Create(ctx, &db.InventoryTransaction{
 					ID:              "itx_po_" + poID + "_" + it.ItemID,
 					ItemID:          it.ItemID,
 					WarehouseID:     whID,
@@ -235,7 +237,9 @@ func (o *Orchestrator) ReceiveGoodsAtomic(ctx context.Context, poID, whID, opera
 					ReferenceID:     po.PONumber,
 					CreatedBy:       operator,
 					UpdatedBy:       operator,
-				})
+				}); err != nil {
+					return fmt.Errorf("failed to record inbound inventory transaction for item %s: %w", it.ItemID, err)
+				}
 			}
 		}
 
@@ -272,8 +276,11 @@ func (o *Orchestrator) ReceiveGoodsAtomic(ctx context.Context, poID, whID, opera
 					UpdatedBy:      operator,
 				},
 			}
-			if err := db.ValidateJournalEntry(entry, lines); err == nil {
-				_ = tx.Billing().CreateJournal(ctx, entry, lines)
+			if err := db.ValidateJournalEntry(entry, lines); err != nil {
+				return fmt.Errorf("goods receipt journal validation failed: %w", err)
+			}
+			if err := tx.Billing().CreateJournal(ctx, entry, lines); err != nil {
+				return fmt.Errorf("failed to post goods receipt journal entry: %w", err)
 			}
 		}
 
@@ -393,8 +400,11 @@ func (o *Orchestrator) ApprovePayrollAtomic(ctx context.Context, runID, operator
 					UpdatedBy:      operator,
 				},
 			}
-			if err := db.ValidateJournalEntry(entry, lines); err == nil {
-				_ = tx.Billing().CreateJournal(ctx, entry, lines)
+			if err := db.ValidateJournalEntry(entry, lines); err != nil {
+				return fmt.Errorf("payroll journal validation failed: %w", err)
+			}
+			if err := tx.Billing().CreateJournal(ctx, entry, lines); err != nil {
+				return fmt.Errorf("failed to post payroll journal entry: %w", err)
 			}
 		}
 
@@ -445,9 +455,14 @@ func (o *Orchestrator) CreateOrderAtomic(
 		}
 
 		// 1. Atomically check customer credit limit
+		var cust *db.Customer
 		if tx.Customers() != nil && req.CustomerId != "" {
-			cust, err := tx.Customers().Get(ctx, req.CustomerId)
-			if err == nil && cust != nil {
+			var err error
+			cust, err = tx.Customers().Get(ctx, req.CustomerId)
+			if err != nil && !errors.Is(err, db.ErrNotFound) {
+				return fmt.Errorf("failed to fetch customer %s: %w", req.CustomerId, err)
+			}
+			if cust != nil {
 				if cust.CreditLimit > 0 && cust.OutstandingBalance+orderTotal > cust.CreditLimit {
 					return fmt.Errorf("credit limit exceeded: balance %d + order %d > limit %d", cust.OutstandingBalance, orderTotal, cust.CreditLimit)
 				}
@@ -464,8 +479,10 @@ func (o *Orchestrator) CreateOrderAtomic(
 		}
 
 		// 3. Atomically adjust customer balance upon successful order placement
-		if tx.Customers() != nil && req.CustomerId != "" {
-			_, _ = tx.Customers().AdjustBalance(ctx, req.CustomerId, orderTotal, req.Operator)
+		if cust != nil && tx.Customers() != nil && req.CustomerId != "" {
+			if _, err := tx.Customers().AdjustBalance(ctx, req.CustomerId, orderTotal, req.Operator); err != nil {
+				return fmt.Errorf("failed to adjust customer balance: %w", err)
+			}
 		}
 
 		// 4. Atomically persist order

@@ -654,6 +654,17 @@ func (r *memoryBillingRepo) GetInvoice(ctx context.Context, id string) (*db.Invo
 	return inv, nil
 }
 
+func (r *memoryBillingRepo) GetInvoiceByOrderID(ctx context.Context, orderID string) (*db.Invoice, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, inv := range r.invoices {
+		if inv.OrderID == orderID {
+			return inv, nil
+		}
+	}
+	return nil, db.ErrNotFound
+}
+
 func (r *memoryBillingRepo) GetInvoiceByIdempotencyKey(ctx context.Context, key string) (*db.Invoice, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

@@ -2,6 +2,7 @@ package bridge_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -437,5 +438,64 @@ func TestOrchestrator_CreateOrderAtomic(t *testing.T) {
 	inv, _ := mem.Inventories().Get(ctx, "prod_orch_01")
 	if inv.ReservedQuantity != 2 {
 		t.Errorf("expected reserved quantity 2, got %d", inv.ReservedQuantity)
+	}
+}
+
+func TestOrchestrator_CancelOrderDirectInvoiceLookupAndErrorPropagation(t *testing.T) {
+	ctx := context.Background()
+	mem := hermetic.NewMemoryRegistry()
+
+	prodSvc := product.NewService(mem.Items())
+	invSvc := inventory.NewService(mem.Inventories(), inventory.WithTransactionRepo(mem.InventoryTransactions()))
+	orderSvc := order.NewService(mem.Orders(), mem.Outbox())
+	billSvc := billing.NewService(billing.WithRepository(mem.Billing()), billing.WithFinanceRepo(mem.Finance()), billing.WithCustomerRepo(mem.Customers()))
+
+	b, err := bridge.NewBridge(bridge.Config{
+		Mode:           bridge.ModeMonolith,
+		UOW:            mem.UnitOfWork(),
+		LocalProduct:   prodSvc,
+		LocalInventory: invSvc,
+		LocalOrder:     orderSvc,
+		LocalBilling:   billSvc,
+	})
+	if err != nil {
+		t.Fatalf("failed to create bridge: %v", err)
+	}
+	orch := b.Orchestrator()
+
+	_ = mem.Items().Create(ctx, &db.Item{ID: "item_rev_01", SKU: "SKU-REV-01", Name: "Rev Item", Price: 10000})
+	_ = mem.Inventories().Create(ctx, &db.Inventory{ItemID: "item_rev_01", Quantity: 10})
+
+	// 1. Seed >100 unrelated invoices so a 100-row ListInvoices scan would miss the target invoice.
+	for i := 0; i < 120; i++ {
+		_ = mem.Billing().CreateInvoice(ctx, &db.Invoice{
+			ID:      fmt.Sprintf("inv_noise_%03d", i),
+			OrderID: fmt.Sprintf("ord_noise_%03d", i),
+			Amount:  1000,
+			Status:  "ISSUED",
+		})
+	}
+
+	// 2. Create a confirmed order whose invoice exists without a journal (to verify error propagation)
+	orderRes, err := b.Order().CreateOrder(ctx, &orderv1.CreateOrderRequest{
+		CustomerId: "cust_rev_01",
+		Items:      []*orderv1.CreateOrderItemInput{{ItemId: "item_rev_01", Quantity: 1, UnitPrice: 10000}},
+		Operator:   "tester",
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder failed: %v", err)
+	}
+	ordID := orderRes.Order.Id
+	_ = mem.Orders().UpdateStatus(ctx, ordID, "CONFIRMED", "tester")
+	_ = mem.Billing().CreateInvoice(ctx, &db.Invoice{
+		ID:      "inv_missing_je_" + ordID,
+		OrderID: ordID,
+		Amount:  10000,
+		Status:  "ISSUED",
+	})
+
+	// 3. CancelOrderAtomic must find the invoice directly by order_id and propagate the missing-journal error (no silent swallow)
+	if _, err := orch.CancelOrderAtomic(ctx, ordID, "missing journal check", "tester"); err == nil {
+		t.Fatal("expected CancelOrderAtomic to fail and roll back when original journal is missing")
 	}
 }
