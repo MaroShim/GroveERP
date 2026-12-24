@@ -1,7 +1,7 @@
 # GroveERP
 
 [![CI Pipeline](https://github.com/MaroShim/GroveERP/actions/workflows/ci.yml/badge.svg)](https://github.com/MaroShim/GroveERP/actions)
-[![Go Version](https://img.shields.io/badge/Go-1.24%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
+[![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
 [![Architecture](https://img.shields.io/badge/Architecture-Hybrid%20Bridge%20(0ms%20%7C%20Kitex)-blueviolet)](doc/HYBRID_BRIDGE_ARCHITECTURE.ko.md)
 [![Throughput](https://img.shields.io/badge/Throughput-3%2C018%20TPS%20(P50%2018ms)-success)](doc/BENCHMARK.md)
@@ -44,15 +44,15 @@ GroveERP는 Go 언어로 작성된 고성능 클라우드 네이티브 하이브
 -----------------------------------------------------------------------------------
                          영속성 및 이벤트 스트리밍 인프라
         듀얼 SSOT: PostgreSQL 16 / LionSQL (pgx/v5)  |  MariaDB 11 (sqlc 듀얼 엔진)
-        Read Replica CQRS 라우팅 및 Master 자동 페일오버
+        Read Replica CQRS 라우팅 및 서킷 브레이커 기반 Master 자동 폴백
         이벤트 브로커: NATS JetStream & 3단계 DLQ Auto-Replayer
-        인증 공급자(IdP): PocketBase 격리형 IdP (Zero-Hop JWT 검증)
+        인증 공급자(IdP): PocketBase 격리형 IdP (로컬 JWT 서명 검증)
         관측성(Observability): OpenTelemetry OTLP Tracer & Jaeger APM (:16686)
 -----------------------------------------------------------------------------------
 ```
 
 ### 1. 개발은 모놀리스로, 배포는 마이크로서비스로
-`--mode=monolith` 또는 `--mode=microservice` 플래그 전환만으로 비즈니스 로직을 단 한 줄도 수정하지 않고 인메모리 제로 레이턴시 메서드 디스패치(`0ms`)와 분산 Kitex Netpoll RPC 사이를 자유롭게 오갈 수 있습니다.
+`--mode=monolith` 또는 `--mode=microservice` 플래그 전환만으로 인메모리 직접 메서드 디스패치(마이크로초 미만)와 분산 Kitex Netpoll RPC 사이를 전환할 수 있습니다(모놀리스는 ACID `UnitOfWork`, 분산 모드는 명시적 Saga 보상으로 동일한 업무 불변식을 보장).
 
 ### 2. 단일 왕복 원자적 CTE 및 Transactional Outbox `[INVARIANT:HighThroughputBaseline]` (3,018 TPS 기준선)
 주문, 주문 품목, Outbox 이벤트(`CreateWithOutbox`)와 복식부기 분개장 헤더 및 차변/대변 라인(`CreateJournal`)을 **단 1회 왕복의 원자적 PostgreSQL CTE(`WITH ... INSERT ... SELECT`)** 로 영속화합니다. 여기에 Rueidis L1 RAM Write-Through 캐싱(~100ns), `UNIQUE` 제약 기반 낙관적 멱등성 검사, 조건부 `UPDATE ... RETURNING *` 재고 예약을 결합하여 분산 2단계 커밋(2PC) 없이도 **초당 3,018.0건의 주문 처리량(P50 18.08ms, Min 1.65ms)** 과 100% 복식부기 대차평형을 유지합니다.
@@ -85,7 +85,7 @@ GroveERP는 Go 언어로 작성된 고성능 클라우드 네이티브 하이브
 ## 3분 빠른 시작 (Quickstart)
 
 ### 사전 요구 사항
-- Go 1.24 이상
+- Go 1.26 이상 (`go.mod`: `go 1.26.6`)
 - Docker & Docker Compose
 - Protobuf 컴파일러(`protoc`), `kitex`, `buf` (IDL 코드 생성 시 선택 사항)
 

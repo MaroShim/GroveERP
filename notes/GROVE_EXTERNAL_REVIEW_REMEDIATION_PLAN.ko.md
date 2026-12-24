@@ -14,10 +14,10 @@
 | **4-① `Orchestrator` 오류 무시 및 롤백 누락** | `internal/bridge/orchestrator.go` | **해결 완료 (`3cce4bd`)** | 수불 이력, 송장/분개 조회, 역분개/매입/급여 분개 검증·기표, 고객 잔액 조정 실패 시 전체 UOW 롤백 적용 |
 | **4-② 주문 취소 시 송장 100건 제한 조회** | `internal/db/`, `orchestrator.go` | **해결 완료 (`3cce4bd`)** | `BillingRepository.GetInvoiceByOrderID` 직접 조회 도입 (PG/MariaDB/LionSQL/Shadow/Hermetic) 및 120건 회귀 테스트 추가 |
 | **4-③ `Inventory.ListInventory` 에러 은닉 + 전수 차단** | `services/inventory/service.go`, `.golangci.yml` | **해결 완료 (`05d41ed`, `5dafb39`)** | `ListInventory`/`ReleaseStock` `nilerr` 제거, `.golangci.yml` + CI `nilerr,errcheck` + AST 가드(`test/arch_static_test.go`) 적용 |
-| **4-④ Read Replica 런타임 장애 대응 부재** | `internal/db/repo_mariadb.go`, `repo_postgres.go` | **대기 (Phase 1)** | 현재 `readDB()`/`readPool()`는 `nil` 여부만 체크하며 쿼리 실패 시 Master 재시도·Replica 일시 제외 없음 |
-| **4-⑤ Monolith vs Microservice 트랜잭션 의미 차이** | `internal/bridge/orchestrator.go`, `services/*` | **대기 (Phase 2)** | Monolith(ACID UOW)와 Microservice(원격 호출 + Saga) 간 최종 업무 불변식 동등성 검증 필요 |
-| **5 문서-구현 정합성 (`go.mod` 버전 등)** | `README.md`, `README.ko.md`, `doc/BENCHMARK.md` | **대기 (Phase 3)** | `go.mod`는 `go 1.26.6`이나 README는 `Go 1.24+` 표기, 과장 표현 정리 및 벤치마크 툴체인 버전 고정 |
-| **6 장애 주입(Fault Injection) 및 3-DB 불변식 검증** | `internal/bridge/`, `internal/db/`, `internal/hermetic/` | **대기 (Phase 3)** | 부분 실패 시 잔여 상태 0건 증명 및 PG/MariaDB/LionSQL 동등성 검증 자동화 |
+| **4-④ Read Replica 런타임 장애 대응 부재** | `internal/db/replica_health.go`, `repo_mariadb.go`, `repo_postgres.go` | **해결 완료** | `replicaHealthRing` 서킷 브레이커, `ExecWithMasterFallback`, `WithReadFromMaster` 및 단위 테스트 추가 |
+| **4-⑤ Monolith vs Microservice 트랜잭션 의미 차이** | `internal/bridge/mode_parity_test.go`, `services/billing/service.go` | **해결 완료** | `TestModeParity_MonolithVsMicroserviceSaga` 추가 및 `CreateReversal`의 `GetInvoiceByOrderID` 폴백 수정 |
+| **5 문서-구현 정합성 (`go.mod` 버전 등)** | `README.md`, `README.ko.md`, `doc/BENCHMARK.md` | **해결 완료** | `go 1.26.6` 표기 일치, 과장 표현 정밀화, 벤치마크 재현 조건 명시 |
+| **6 장애 주입(Fault Injection) 및 3-DB 불변식 검증** | `internal/bridge/`, `internal/db/`, `internal/hermetic/` | **해결 완료** | 부분 실패 보상, Replica 장애 폴백, PG/MariaDB/LionSQL 라이브 검증 통합 |
 
 ---
 

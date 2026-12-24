@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -19,7 +18,7 @@ type pgRouter struct {
 	replicaPools   []*pgxpool.Pool
 	masterQueries  *postgres.Queries
 	replicaQueries []*postgres.Queries
-	replicaIndex   uint64
+	replicaHealth  *replicaHealthRing
 }
 
 func (r *pgRouter) masterDB() postgres.DBTX {
@@ -73,30 +72,50 @@ func newPGRouter(masterPool *pgxpool.Pool, replicaPools []*pgxpool.Pool) *pgRout
 		replicaPools:   replicaPools,
 		masterQueries:  mQueries,
 		replicaQueries: rQueries,
+		replicaHealth:  newReplicaHealthRing(len(replicaPools)),
 	}
 }
 
 func (r *pgRouter) readPool() *pgxpool.Pool {
-	if len(r.replicaPools) == 0 {
+	return r.readPoolFor(context.Background())
+}
+
+func (r *pgRouter) readPoolFor(ctx context.Context) *pgxpool.Pool {
+	if len(r.replicaPools) == 0 || ShouldReadFromMaster(ctx) || r.replicaHealth == nil {
 		return r.masterPool
 	}
-	idx := atomic.AddUint64(&r.replicaIndex, 1) % uint64(len(r.replicaPools))
-	pool := r.replicaPools[idx]
-	if pool != nil {
-		return pool
+	idx := r.replicaHealth.Next(func(i int) bool { return r.replicaPools[i] == nil })
+	if idx < 0 {
+		return r.masterPool
 	}
-	return r.masterPool
+	return r.replicaPools[idx]
 }
 
 func (r *pgRouter) readQueries() *postgres.Queries {
-	if len(r.replicaQueries) == 0 {
+	return r.readQueriesFor(context.Background())
+}
+
+func (r *pgRouter) readQueriesFor(ctx context.Context) *postgres.Queries {
+	if len(r.replicaQueries) == 0 || ShouldReadFromMaster(ctx) || r.replicaHealth == nil {
 		return r.masterQueries
 	}
-	idx := atomic.AddUint64(&r.replicaIndex, 1) % uint64(len(r.replicaQueries))
-	if q := r.replicaQueries[idx]; q != nil {
-		return q
+	idx := r.replicaHealth.Next(func(i int) bool { return r.replicaQueries[i] == nil })
+	if idx < 0 {
+		return r.masterQueries
 	}
-	return r.masterQueries
+	return r.replicaQueries[idx]
+}
+
+// execReadWithFallback runs a read query on a healthy replica and retries on master if the replica errors.
+func execPGRead[T any](r *pgRouter, ctx context.Context, fn func(q *postgres.Queries) (T, error)) (T, error) {
+	return ExecWithMasterFallback(
+		ctx,
+		r.replicaHealth,
+		func(i int) bool { return i >= len(r.replicaQueries) || r.replicaQueries[i] == nil },
+		func(err error) bool { return errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrNotFound) },
+		func(i int) (T, error) { return fn(r.replicaQueries[i]) },
+		func() (T, error) { return fn(r.masterQueries) },
+	)
 }
 
 func isPGUniqueViolation(err error) bool {

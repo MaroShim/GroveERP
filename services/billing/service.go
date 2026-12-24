@@ -431,6 +431,9 @@ func (s *Service) CreateReversal(ctx context.Context, req *billingv1.CreateRever
 		invKey := fmt.Sprintf("inv_auto_%s", req.OrderId)
 		if s.repo != nil {
 			inv, err := s.repo.GetInvoiceByIdempotencyKey(ctx, invKey)
+			if err != nil || inv == nil {
+				inv, err = s.repo.GetInvoiceByOrderID(ctx, req.OrderId)
+			}
 			if err == nil && inv != nil {
 				invoiceID = inv.ID
 			}

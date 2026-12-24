@@ -1,7 +1,8 @@
 # Grove Platform Performance & Latency Benchmark (`doc/BENCHMARK.md`)
 
 > **Environment**: macOS Darwin arm64 (Apple Silicon)  
-> **Toolchain**: Go 1.27.1, Netpoll HTTP (Hertz), Kitex RPC, Sonic SIMD JSON, Monotonic ULID  
+> **Toolchain**: `go.mod` `go 1.26.6` (measured on Go `1.27.1` toolchain), Netpoll HTTP (Hertz), Kitex RPC, Sonic SIMD JSON, Monotonic ULID  
+> **Reproducibility Conditions**: Identical hardware/OS, 10s steady load window, PostgreSQL `READ COMMITTED` / LionSQL WiredTiger snapshot isolation (`MaxConnections=512`), identical schema (`00001`~`00021`)
 > **Track A (DB-Layer SSOT)**: Native Homebrew PostgreSQL 16 (`-N 512`) vs LionSQL PGWire (`5433`) vs LionSQL TDS (`1433`) — 상세: [`doc/DB_BENCHMARK_GUIDE.ko.md`](DB_BENCHMARK_GUIDE.ko.md)  
 > **Track B (HTTP API Stack)**: `grove bench` via 7 Containers on OrbStack (PostgreSQL 16, MariaDB 11, Valkey 7, NATS 2.10, Consul 1.18, PocketBase, Jaeger 1.57)
 

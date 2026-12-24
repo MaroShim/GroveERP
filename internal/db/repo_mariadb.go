@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -19,7 +18,7 @@ type mariadbRouter struct {
 	masterDB      *sql.DB
 	replicaDBs    []*sql.DB
 	masterQueries *mariadb.Queries
-	replicaIndex  uint64
+	replicaHealth *replicaHealthRing
 }
 
 func newMariaDBRouter(masterDB *sql.DB, replicaDBs []*sql.DB) *mariadbRouter {
@@ -27,27 +26,46 @@ func newMariaDBRouter(masterDB *sql.DB, replicaDBs []*sql.DB) *mariadbRouter {
 		masterDB:      masterDB,
 		replicaDBs:    replicaDBs,
 		masterQueries: mariadb.New(masterDB),
+		replicaHealth: newReplicaHealthRing(len(replicaDBs)),
 	}
 }
 
 func (r *mariadbRouter) readDB() *sql.DB {
-	if len(r.replicaDBs) == 0 {
+	return r.readDBFor(context.Background())
+}
+
+func (r *mariadbRouter) readDBFor(ctx context.Context) *sql.DB {
+	if len(r.replicaDBs) == 0 || ShouldReadFromMaster(ctx) || r.replicaHealth == nil {
 		return r.masterDB
 	}
-	idx := atomic.AddUint64(&r.replicaIndex, 1) % uint64(len(r.replicaDBs))
-	db := r.replicaDBs[idx]
-	if db != nil {
-		return db
+	idx := r.replicaHealth.Next(func(i int) bool { return r.replicaDBs[i] == nil })
+	if idx < 0 {
+		return r.masterDB
 	}
-	return r.masterDB
+	return r.replicaDBs[idx]
 }
 
 func (r *mariadbRouter) readQueries() *mariadb.Queries {
-	db := r.readDB()
+	return r.readQueriesFor(context.Background())
+}
+
+func (r *mariadbRouter) readQueriesFor(ctx context.Context) *mariadb.Queries {
+	db := r.readDBFor(ctx)
 	if db == r.masterDB {
 		return r.masterQueries
 	}
 	return mariadb.New(db)
+}
+
+func execMariaDBRead[T any](r *mariadbRouter, ctx context.Context, fn func(q *mariadb.Queries) (T, error)) (T, error) {
+	return ExecWithMasterFallback(
+		ctx,
+		r.replicaHealth,
+		func(i int) bool { return i >= len(r.replicaDBs) || r.replicaDBs[i] == nil },
+		func(err error) bool { return errors.Is(err, sql.ErrNoRows) || errors.Is(err, ErrNotFound) },
+		func(i int) (T, error) { return fn(mariadb.New(r.replicaDBs[i])) },
+		func() (T, error) { return fn(r.masterQueries) },
+	)
 }
 
 type mariadbRegistry struct {

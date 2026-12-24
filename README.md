@@ -1,7 +1,7 @@
 # GroveERP
 
 [![CI Pipeline](https://github.com/MaroShim/GroveERP/actions/workflows/ci.yml/badge.svg)](https://github.com/MaroShim/GroveERP/actions)
-[![Go Version](https://img.shields.io/badge/Go-1.24%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
+[![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg?logo=go&logoColor=white)](go.mod)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
 [![Architecture](https://img.shields.io/badge/Architecture-Hybrid%20Bridge%20(0ms%20%7C%20Kitex)-blueviolet)](doc/HYBRID_BRIDGE_ARCHITECTURE.ko.md)
 [![Throughput](https://img.shields.io/badge/Throughput-3%2C018%20TPS%20(P50%2018ms)-success)](doc/BENCHMARK.md)
@@ -44,15 +44,15 @@ GroveERP is a high-performance, cloud-native hybrid microservice ERP platform wr
 +---------------------------------------------------------------------------------+
 |                        Persistence & Streaming Infrastructure                   |
 |       Dual SSOT: PostgreSQL 16 / LionSQL (pgx/v5) | MariaDB 11 (Dual Engine)    |
-|       Read Replica CQRS Routing & Automatic Master Failover                     |
+|       Read Replica CQRS Routing & Circuit-Broken Master Fallback                  |
 |       Event Broker: NATS JetStream & 3-Tiered DLQ Auto-Replayer                 |
-|       Identity Provider: PocketBase Isolated IdP (Zero-Hop JWT Verification)    |
+|       Identity Provider: PocketBase Isolated IdP (Local JWT Verification)         |
 |       Observability: OpenTelemetry OTLP Tracer & Jaeger APM (:16686)            |
 +---------------------------------------------------------------------------------+
 ```
 
 ### 1. Develop as a Monolith, Deploy as Microservices
-Switch between in-memory zero-latency method dispatch (`0ms`) and distributed Kitex Netpoll RPC without changing a single line of business logic via the `--mode=monolith` or `--mode=microservice` flag.
+Switch between in-memory direct method dispatch (sub-microsecond) and distributed Kitex Netpoll RPC via the `--mode=monolith` or `--mode=microservice` flag (using ACID `UnitOfWork` in monolith mode and explicit Saga compensation in distributed mode).
 
 ### 2. Single-Roundtrip Atomic CTE & Transactional Outbox [INVARIANT:HighThroughputBaseline] (3,018 TPS Baseline)
 Orders, line items, and outbox event records (`CreateWithOutbox`), as well as double-entry journal headers and debit/credit lines (`CreateJournal`), are persisted in a **single 1-roundtrip atomic PostgreSQL CTE (`WITH ... INSERT ... SELECT`)**. Combined with Rueidis L1 RAM Write-Through caching (~100ns), optimistic idempotency on `UNIQUE` constraints, and conditional `UPDATE ... RETURNING *` inventory reservations, Grove sustains **3,018.0 orders/sec (P50 18.08ms, Min 1.65ms)** with 100% double-entry ledger balance and zero distributed two-phase commits.
@@ -85,7 +85,7 @@ Pure HTML5 and Go `html/template` paired with `htmx` for 5-second live polling a
 ## 3-Minute Quickstart
 
 ### Prerequisites
-- Go 1.24 or higher
+- Go 1.26 or higher (`go.mod`: `go 1.26.6`)
 - Docker & Docker Compose
 - Protobuf compiler (`protoc`), `kitex`, `buf` (optional for IDL generation)
 
