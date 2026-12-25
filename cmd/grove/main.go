@@ -1306,6 +1306,15 @@ func handleSeedCli(args []string) {
 	fmt.Printf("  - Catalog Items:       %d created, %d skipped\n", res.ItemsCreated, res.ItemsSkipped)
 	fmt.Printf("  - Inventory Records:   %d created, %d skipped\n", res.InventoriesCreated, res.InventoriesSkipped)
 	fmt.Printf("  - Accounting Invoices: %d created, %d skipped\n", res.InvoicesCreated, res.InvoicesSkipped)
+	fmt.Printf("  - B2B Customers:       %d created, %d skipped\n", res.CustomersCreated, res.CustomersSkipped)
+	fmt.Printf("  - Vendors:             %d created, %d skipped\n", res.VendorsCreated, res.VendorsSkipped)
+	fmt.Printf("  - Purchase Orders:     %d created, %d skipped\n", res.PurchaseOrdersCreated, res.PurchaseOrdersSkipped)
+	fmt.Printf("  - HRM Departments:     %d created, %d skipped\n", res.DepartmentsCreated, res.DepartmentsSkipped)
+	fmt.Printf("  - HRM Employees:       %d created, %d skipped\n", res.EmployeesCreated, res.EmployeesSkipped)
+	fmt.Printf("  - Salary Structures:   %d created, %d skipped\n", res.SalaryStructuresCreated, res.SalaryStructuresSkipped)
+	fmt.Printf("  - Payroll Runs:        %d created, %d skipped\n", res.PayrollRunsCreated, res.PayrollRunsSkipped)
+	fmt.Printf("  - Payslips:            %d created, %d skipped\n", res.PayslipsCreated, res.PayslipsSkipped)
+	fmt.Printf("  - KR Labor Records:    %d created, %d skipped\n", res.KRLaborCreated, res.KRLaborSkipped)
 }
 
 func handleDoctorCli(args []string) {
